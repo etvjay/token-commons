@@ -1,0 +1,170 @@
+# Token Commons
+
+A Solana market-intelligence network where every token has a living feed of sourced market context and **Takes** — attributable, evidence-linked theses with a declared stance, horizon and invalidation conditions. Takes can be endorsed, challenged, forked into independent arguments, scored when their horizon ends, and used as context for a wallet-authorized swap.
+
+Built for the Superteam × CoinGecko **Long Tail / Trading & Financial Markets** track.
+
+The product is not a feed you scroll. Its defining object is the Take: a claim that names what would prove it wrong, and is scored against that claim rather than against how many people agreed with it.
+
+---
+
+## The core loop
+
+`Discover → Interpret → Challenge / Endorse / Fork → Evaluate → Discover again`
+
+Trading is an optional action attached to a Take, not a required step. A token may carry **any number of competing root Takes at the same time** — including contradictory ones. There is deliberately no single canonical Take per asset. The token page is the index that brings the arguments together.
+
+---
+
+## How CoinGecko drives the product
+
+This is not a decorative price widget. CoinGecko data is the evidence substrate the whole argument rests on.
+
+| Endpoint | What it drives |
+|---|---|
+| `/coins/markets` | Token page price, 24h/7d change, market cap, volume, 24h high/low. Also the **publication baseline** captured when a Take is created. |
+| `/coins/{id}/market_chart` | The token chart, and each Take's own performance view since its baseline. |
+| `/search` | Token resolution, so a user can find a token by name and land on its canonical network + mint. |
+
+Three rules are enforced in code, not just documented:
+
+1. **The API key never reaches the browser.** Every CoinGecko call happens in a route handler or server component (`lib/coingecko.ts`). The key is read from `COINGECKO_API_KEY` server-side only.
+2. **Freshness is explicit.** A value is `live`, `cached` (with its retrieval time), or `unavailable`. A stale number is never rendered as if it were current — `lib/market.ts` and the `FreshnessNote` component enforce this.
+3. **Attribution is always visible.** Provider and retrieval time accompany any CoinGecko-derived figure.
+
+Every Take stores the snapshot id it was published against, so its performance is measured from the point it was actually argued, not from a convenient later date.
+
+---
+
+## How Solana is used
+
+**Wallet identity (working).** A user proves control of a Solana address by signing a plain-text login message. No transaction, no funds moved.
+
+Flow (`lib/auth.ts`, `lib/session.ts`):
+1. `POST /api/auth/nonce` issues a single-use nonce bound to the address and a 5-minute expiry.
+2. The wallet signs the exact message text with `signMessage`.
+3. `POST /api/auth/verify` verifies the ed25519 signature with `tweetnacl`, consumes the nonce (so a captured signature cannot be replayed), creates the account if the wallet is new, and issues an HMAC-signed `httpOnly` session cookie containing no wallet address or signature.
+
+**Wallet-authorized swap (working, on devnet).** A real, confirmed, user-signed swap against a live devnet liquidity pool.
+
+> **Deviation, stated plainly:** the architecture specifies Jupiter. Jupiter has **no devnet deployment** — verified directly, `devnet-api.jup.ag` and `quote-api.jup.ag` do not respond, while `lite-api.jup.ag` and `api.jup.ag` serve mainnet quotes only. Because the demo was committed to devnet (no real funds at risk), execution goes directly to a **Raydium CPMM** pool deployed on devnet. Jupiter remains the intended mainnet venue and is used here only as a labelled quote preview.
+
+Flow (`lib/devnet-swap.ts`):
+1. `POST /api/trades/quote` — reads pool reserves **live** from the vault token accounts and quotes with the constant-product formula including the 25 bps CPMM fee. Returns output amount, minimum received after slippage, and price impact.
+2. `POST /api/trades/build` — builds the swap instruction (13-account CPMM ABI, authority PDA derived from `vault_and_lp_mint_auth_seed`), wraps SOL when the input is native, **simulates**, and returns an unsigned transaction. If simulation fails it says so and refuses to ask for a signature.
+3. The user's wallet signs. The server never holds a private key and never signs.
+4. `POST /api/trades/submit` — broadcasts, polls `getSignatureStatuses`, and only records a `trade_receipts` row after confirmation. The intent row is written *before* broadcast so a landed transaction can never go unrecorded.
+
+Two swaps were executed and independently verified against `getTransaction` during development; the pool's reserve movement matched the quoted amounts exactly.
+
+---
+
+## Architecture
+
+```
+app/
+  page.tsx                              feed
+  token/[network]/[address]/page.tsx    market header, events, competing Takes
+  take/[takeId]/page.tsx                thesis, evidence, invalidation, challenges, forks
+  new/page.tsx                          structured Take composer
+  api/
+    auth/{nonce,verify,session}         wallet identity
+    takes, takes/[takeId]/{endorse,challenges}
+    outcomes/evaluate                   horizon-gated forecast scoring
+    trades/{quote,build,submit}         devnet CPMM execution
+    health
+lib/
+  db.ts          PostgreSQL pool, idempotent schema application
+  repo.ts        async repository layer
+  coingecko.ts   server-side market client
+  market.ts      freshness-aware market reads
+  evaluate.ts    forecast evaluation (never uses endorsement count)
+  auth.ts        nonce + ed25519 verification
+  session.ts     HMAC-signed session cookie
+  devnet-swap.ts CPMM quote, instruction build, simulation, confirmation
+  schema.sql     the 17-table data model
+```
+
+**Data model** (PostgreSQL, `lib/schema.sql`): `accounts`, `wallet_identities`, `tokens`, `market_snapshots`, `token_events`, `take_event_links`, `takes`, `take_evidence`, `take_endorsements`, `take_challenges`, `agents`, `agent_runs`, `take_evaluations`, `trade_intents`, `trade_receipts`, `support_intents`, `paper_positions`.
+
+---
+
+## Evaluation
+
+A Take is scored only after its declared horizon, and only against the forecast **it declared**. `lib/evaluate.ts`:
+
+- Horizon not reached → nothing recorded.
+- No forecast spec → `not_evaluable`, never a guessed target.
+- Price cannot be sourced → `inconclusive`, and the Take stays open for retry.
+- Otherwise → `met` / `not_met` from the stored baseline against a freshly captured evaluation snapshot.
+
+**Endorsement count is never an input.** Popularity is not correctness. The result is reproducible from stored snapshots rather than from a transient API read.
+
+---
+
+## Running locally
+
+Requires Node 20+, PostgreSQL 14+.
+
+```bash
+npm install
+
+# 1. Start PostgreSQL and create the database
+sudo pg_ctlcluster 16 main start          # or however your cluster starts
+sudo -u postgres psql -c "CREATE ROLE tokencommons WITH LOGIN PASSWORD 'yourpassword' CREATEDB;"
+sudo -u postgres psql -c "CREATE DATABASE token_commons OWNER tokencommons;"
+
+# 2. Configure
+cp .env.example .env
+# then fill in DATABASE_URL and SESSION_SECRET (openssl rand -hex 32)
+
+# 3. Seed with live CoinGecko data, then run
+npm run seed
+npm run dev            # http://localhost:3000
+```
+
+The schema is applied automatically on first connection. `npm run seed` fetches live market data and builds a demo Take graph — seeded content is flagged `is_demo`.
+
+### Environment
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `DATABASE_URL` | yes | PostgreSQL connection string. No fallback is hardcoded. |
+| `SESSION_SECRET` | yes | 32+ random bytes, signs session cookies. |
+| `COINGECKO_API_KEY` | no | Raises rate limits; works without it on the free tier. |
+| `SOLANA_RPC_URL` | no | Defaults to `https://api.devnet.solana.com`. |
+
+---
+
+## Product integrity rules
+
+These are enforced, not aspirational:
+
+- **A ticker is not an identifier.** Tokens are keyed by network + mint address.
+- **A fork is not an edit.** A fork is a new Take with its own author, baseline, horizon and evaluation. The parent is never mutated.
+- **Endorsement ≠ accuracy.** Endorsements never influence an evaluation verdict.
+- **No invented forecasts.** If a Take declared no numeric forecast, no expected path is drawn and it is marked `not_evaluable`.
+- **No fabricated market data.** A failed endpoint produces an explicit unavailable state, never a zero or a stale value presented as fresh.
+- **Demo content is marked.**
+
+---
+
+## Status
+
+Working and verified by read:
+
+- Wallet sign-in, session, sign-out
+- Token pages with live CoinGecko data, attribution and freshness
+- Take create, challenge, endorse (idempotent), fork
+- Evaluation writing reproducible verdicts
+- Devnet swap: quote → build → simulate → sign → confirm → receipt persisted
+
+In progress: token search, the token event feed layer, the bounded research agent, and the swap UI. See the open issues.
+
+Not built: contribution support (optional per spec, deliberately deferred), paper positions UI, deploy.
+
+---
+
+## Tech
+
+Next.js 16 (App Router) · React 19 · TypeScript · Tailwind v4 · PostgreSQL (`pg`) · `@solana/web3.js` · `@solana/spl-token` · `tweetnacl`
