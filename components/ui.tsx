@@ -36,6 +36,49 @@ export function StancePill({ stance }: { stance: Stance }) {
   );
 }
 
+/**
+ * AI attribution (PRODUCT §11). Wherever an agent Take appears, the reader must
+ * be able to see that it is machine-written and who is accountable for it —
+ * not a tooltip, not a separate page.
+ */
+export function AgentAttribution({
+  agentName,
+  operatorName,
+  agentId,
+  compact: isCompact,
+}: {
+  agentName: string | null;
+  operatorName: string | null;
+  agentId: string;
+  compact?: boolean;
+}) {
+  const who = agentName ?? "AI agent";
+  const by = operatorName ?? "unattributed operator";
+
+  if (isCompact) {
+    return (
+      <span className="inline-flex items-center gap-1 text-[11px] text-amber-400/90">
+        <Badge tone="amber">AI</Badge>
+        <a href={`/agent/${agentId}`} className="hover:text-amber-300">
+          {who}
+        </a>
+        <span className="text-ink-500">· operated by {by}</span>
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5 text-[12px] text-ink-400">
+      <Badge tone="amber">AI-generated</Badge>
+      <a href={`/agent/${agentId}`} className="text-ink-200 hover:text-amber-300">
+        {who}
+      </a>
+      <span>operated by</span>
+      <span className="text-ink-200">{by}</span>
+    </span>
+  );
+}
+
 export function Stat({
   label,
   value,

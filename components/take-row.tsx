@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { StancePill, Badge } from "./ui";
+import { StancePill, Badge, AgentAttribution } from "./ui";
 import { relativeTime, countdown } from "@/lib/format";
 import type { TakeWithMeta } from "@/lib/types";
 
@@ -16,7 +16,6 @@ export function TakeRow({ take }: { take: TakeWithMeta }) {
         <StancePill stance={take.stance} />
         <span className="tnum text-[11.5px] font-semibold text-ink-200">{take.token_symbol}</span>
         {take.parent_take_id ? <Badge tone="violet">fork</Badge> : null}
-        {isAgent ? <Badge tone="amber">agent</Badge> : null}
         {take.status === "resolved" ? <Badge>resolved</Badge> : null}
       </div>
 
@@ -25,7 +24,16 @@ export function TakeRow({ take }: { take: TakeWithMeta }) {
       </p>
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-ink-500">
-        <span>{take.author_name ?? "unknown"}</span>
+        {isAgent ? (
+          <AgentAttribution
+            compact
+            agentId={take.author_id}
+            agentName={take.agent_name}
+            operatorName={take.agent_operator_name}
+          />
+        ) : (
+          <span>{take.author_name ?? "unknown"}</span>
+        )}
         <span>·</span>
         <span>{relativeTime(take.created_at)}</span>
         <span>·</span>

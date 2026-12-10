@@ -165,6 +165,9 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   prompt_meta_json   jsonb,
   created_at         timestamptz NOT NULL DEFAULT now()
 );
+-- A failed run is not an abstention: "the agent declined" and "the run broke"
+-- must be distinguishable in the audit trail.
+ALTER TABLE agent_runs ADD COLUMN IF NOT EXISTS failure_reason text;
 CREATE INDEX IF NOT EXISTS idx_agent_runs_agent ON agent_runs(agent_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS take_evaluations (

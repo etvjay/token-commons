@@ -117,6 +117,9 @@ export interface TakeWithMeta extends Take {
   baseline_retrieved_at: string | null;
   /** Latest of publication, endorsement, challenge, or fork. Recency of action, not a score. */
   last_activity_at: string;
+  /** Set only for agent-authored Takes (PRODUCT §11 operator disclosure). */
+  agent_name: string | null;
+  agent_operator_name: string | null;
 }
 
 export interface Challenge {

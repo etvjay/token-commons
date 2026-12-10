@@ -12,7 +12,7 @@ import {
 import { currentAccountId } from "@/lib/session";
 import { marketForToken, priceSeriesForToken } from "@/lib/market";
 import { usd, pct, relativeTime, countdown, isoDate } from "@/lib/format";
-import { StancePill, Badge, FreshnessNote } from "@/components/ui";
+import { StancePill, Badge, FreshnessNote, AgentAttribution } from "@/components/ui";
 import { Sparkline } from "@/components/sparkline";
 import { TakeActions } from "@/components/take-actions";
 import { parseForecast, parseInvalidations } from "@/lib/types";
@@ -70,14 +70,22 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
         <div className="flex flex-wrap items-center gap-2">
           <StancePill stance={take.stance} />
           {take.parent_take_id ? <Badge tone="violet">fork</Badge> : <Badge>root take</Badge>}
-          {take.author_type === "agent" ? <Badge tone="amber">agent-authored</Badge> : null}
+          {take.author_type === "agent" ? (
+            <AgentAttribution
+              agentId={take.author_id}
+              agentName={take.agent_name}
+              operatorName={take.agent_operator_name}
+            />
+          ) : null}
           {take.status === "resolved" ? <Badge tone="jade">resolved</Badge> : null}
         </div>
         <h1 className="max-w-3xl text-[24px] font-semibold leading-snug tracking-tight text-ink-50">
           {take.title}
         </h1>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink-400">
-          <span className="text-ink-200">{take.author_name ?? "unknown"}</span>
+          <span className="text-ink-200">
+            {take.author_type === "agent" ? (take.agent_name ?? "AI agent") : (take.author_name ?? "unknown")}
+          </span>
           <span>published {relativeTime(take.created_at)}</span>
           <span>·</span>
           <span className={elapsed ? "" : "text-ink-300"}>
