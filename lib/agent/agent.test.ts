@@ -675,3 +675,9 @@ test("a genuinely invalid publish is still rejected: unknown evidence field", ()
 test("a genuinely invalid publish is still rejected: no take", () => {
   assert.equal(parsed({ decision: "publish" }).success, false);
 });
+
+test("an out-of-range confidence is dropped, not failed", () => {
+  const n = normalizeModelOutput({ decision: "publish", confidence: 75, take: completeTake }) as Record<string, unknown>;
+  assert.equal(n.confidence, undefined);
+  assert.equal(parsed({ decision: "publish", confidence: 75, take: completeTake }).success, true);
+});

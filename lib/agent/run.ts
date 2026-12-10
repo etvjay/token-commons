@@ -234,6 +234,14 @@ export function normalizeModelOutput(parsed: unknown): unknown {
     if (v === null || (typeof v === "string" && v.trim() === "")) delete out[key];
   }
 
+  // 1b. confidence is optional metadata, not a claim: an out-of-range value is
+  //     dropped rather than failing an otherwise-honest Take.
+  if (out.confidence !== undefined && out.confidence !== null) {
+    const c = typeof out.confidence === "number" ? out.confidence : Number(out.confidence);
+    if (!Number.isFinite(c) || c < 0 || c > 1) delete out.confidence;
+    else out.confidence = c;
+  }
+
   // 2. A reason-less abstention is still an abstention.
   if (out.decision === "abstain" && out.abstain_reason === undefined) {
     out = { ...out, abstain_reason: "model abstained without stating a reason" };
