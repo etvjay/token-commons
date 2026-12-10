@@ -13,6 +13,38 @@ export interface Token {
   coingecko_id: string | null;
   decimals: number | null;
   metadata_source: string;
+  is_demo: boolean;
+}
+
+export type TokenEventType =
+  | "market_observation"
+  | "protocol_update"
+  | "governance"
+  | "security"
+  | "listing"
+  | "other";
+
+/**
+ * A sourced development or observation about a token (§8).
+ *
+ * An event is never an opinion: it carries its provider, a reference to the
+ * source record, and when the data was retrieved. `is_demo` marks a fixture so
+ * the UI can label it.
+ */
+export interface TokenEvent {
+  id: string;
+  token_id: string;
+  event_type: TokenEventType;
+  title: string;
+  summary: string | null;
+  source_provider: string;
+  source_ref: string | null;
+  source_url: string | null;
+  occurred_at: string | null;
+  published_at: string | null;
+  retrieved_at: string;
+  payload_json: string | null;
+  is_demo: boolean;
 }
 
 export interface Account {
@@ -83,6 +115,8 @@ export interface TakeWithMeta extends Take {
   fork_count: number;
   baseline_price: number | null;
   baseline_retrieved_at: string | null;
+  /** Latest of publication, endorsement, challenge, or fork. Recency of action, not a score. */
+  last_activity_at: string;
 }
 
 export interface Challenge {

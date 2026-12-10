@@ -53,7 +53,7 @@ export interface PricePoint {
   p: number;
 }
 
-async function getJson<T>(path: string, revalidate = 60): Promise<T> {
+export async function getJson<T>(path: string, revalidate = 60): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     headers: headers(),
     next: { revalidate },
@@ -81,6 +81,98 @@ export async function searchCoins(q: string) {
     thumb: c.thumb as string,
     market_cap_rank: (c.market_cap_rank as number | null) ?? null,
   }));
+}
+
+export interface SolanaCoinIdentity {
+  coingecko_id: string;
+  name: string;
+  symbol: string;
+  /** The Solana mint address. A ticker is never an identifier on its own. */
+  address: string;
+  thumb: string | null;
+  market_cap_rank: number | null;
+}
+
+/**
+ * Resolve a CoinGecko coin id to its Solana mint.
+ *
+ * The search endpoint returns ids and tickers but never a contract address, so
+ * every candidate has to be resolved before it can be shown: a result without
+ * a mint is not a token we can open a feed for. Coins that exist only on
+ * another chain are dropped rather than displayed as unresolvable.
+ */
+export async function solanaIdentityForCoin(coingeckoId: string): Promise<SolanaCoinIdentity | null> {
+  const coin = await getJson<{
+    id: string;
+    name: string;
+    symbol: string;
+    image?: { thumb?: string } | null;
+    market_cap_rank?: number | null;
+    platforms?: Record<string, string>;
+  }>(`/coins/${encodeURIComponent(coingeckoId)}?localization=false&tickers=false&market_data=false&community_data=false&developer_data=false&sparkline=false`, 300);
+
+  const address = coin.platforms?.solana;
+  if (!address) return null;
+
+  return {
+    coingecko_id: coin.id,
+    name: coin.name,
+    symbol: coin.symbol.toUpperCase(),
+    address,
+    thumb: (typeof coin.image === "object" ? coin.image?.thumb : null) ?? null,
+    market_cap_rank: coin.market_cap_rank ?? null,
+  };
+}
+
+export interface CoinStatusUpdate {
+  created_at: string | null;
+  title: string;
+  description: string;
+  user: string | null;
+  user_title: string | null;
+}
+
+/**
+ * Status updates published on the CoinGecko coin page.
+ *
+ * These are the provider's own editorial records, so they are usable as sourced
+ * token events with an attributable publication time. Most coins have none —
+ * an empty array means "no source record", not "nothing happened".
+ */
+export async function fetchStatusUpdates(coingeckoId: string): Promise<CoinStatusUpdate[]> {
+  const coin = await getJson<{ status_updates?: CoinStatusUpdate[] }>(
+    `/coins/${encodeURIComponent(coingeckoId)}?localization=false&tickers=false&market_data=false&community_data=false&developer_data=false&sparkline=false`,
+    300,
+  );
+  return (coin.status_updates ?? []).filter((u) => (u.title || "").trim().length > 0);
+}
+
+export interface PlatformIndexEntry {
+  id: string;
+  symbol: string;
+  name: string;
+  address: string;
+}
+
+/**
+ * CoinGecko's full coin list with contract addresses, restricted to Solana.
+ *
+ * Resolving a search hit by calling `/coins/{id}` for each candidate costs one
+ * request per result and collapses under the demo tier's rate limit. One list
+ * fetch answers every candidate for an hour instead.
+ */
+export async function fetchSolanaPlatformIndex(): Promise<PlatformIndexEntry[]> {
+  const list = await getJson<Array<{ id: string; symbol: string; name: string; platforms?: Record<string, string> }>>(
+    `/coins/list?include_platform=true`,
+    3600,
+  );
+  const out: PlatformIndexEntry[] = [];
+  for (const c of list) {
+    const address = c.platforms?.solana;
+    if (!address) continue;
+    out.push({ id: c.id, symbol: c.symbol.toUpperCase(), name: c.name, address });
+  }
+  return out;
 }
 
 /** Full market snapshot for one coin, including 7d change. */

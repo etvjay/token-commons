@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AuthButton } from "./auth-button";
+import { TokenSearch } from "./token-search";
 
 export function SiteHeader() {
   return (
@@ -18,7 +19,7 @@ export function SiteHeader() {
         </Link>
 
         <div className="flex items-center gap-3">
-          <nav className="flex items-center gap-1 text-[13px] text-ink-300">
+          <nav className="hidden items-center gap-1 text-[13px] text-ink-300 md:flex">
             <Link href="/" className="rounded-md px-3 py-1.5 transition hover:bg-ink-800 hover:text-ink-50">
               Feed
             </Link>
@@ -26,6 +27,7 @@ export function SiteHeader() {
               Write a Take
             </Link>
           </nav>
+          <TokenSearch />
           <div className="h-4 w-px bg-ink-700" />
           <AuthButton />
         </div>
