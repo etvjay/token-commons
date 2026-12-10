@@ -116,14 +116,22 @@ export function TakeActions({
           Sign in with a Solana wallet to endorse this Take or challenge its reasoning. Signing proves
           you control the address; it does not approve a transaction or move funds.
         </p>
-        <button
-          type="button"
-          onClick={signIn}
-          disabled={busy === "signin"}
-          className="w-fit rounded-md border border-violet-500/40 bg-violet-500/10 px-3 py-1.5 text-[12px] font-medium text-violet-300 transition hover:bg-violet-500/20 disabled:opacity-50"
-        >
-          {busy === "signin" ? "Waiting for wallet…" : "Sign in to participate"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={signIn}
+            disabled={busy === "signin"}
+            className="w-fit rounded-md border border-violet-500/40 bg-violet-500/10 px-3 py-1.5 text-[12px] font-medium text-violet-300 transition hover:bg-violet-500/20 disabled:opacity-50"
+          >
+            {busy === "signin" ? "Waiting for wallet…" : "Sign in to participate"}
+          </button>
+          <a
+            href="#trade"
+            className="w-fit rounded-md border border-ink-600 px-3 py-1.5 text-[12px] font-medium text-ink-300 transition hover:bg-ink-800 hover:text-ink-100"
+          >
+            Act on this Take →
+          </a>
+        </div>
         {error ? <p className="text-[11.5px] text-rose-400">{error}</p> : null}
       </div>
     );
@@ -147,6 +155,12 @@ export function TakeActions({
         <span className="text-[11px] text-ink-500">
           Endorsement says a Take is worth reading. It never affects the outcome score.
         </span>
+        <a
+          href="#trade"
+          className="rounded-md border border-ink-600 px-3 py-1.5 text-[12px] font-medium text-ink-300 transition hover:bg-ink-800 hover:text-ink-100"
+        >
+          Act on it →
+        </a>
       </div>
 
       <div className="flex flex-col gap-2">

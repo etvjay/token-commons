@@ -15,6 +15,7 @@ import {
   NATIVE_MINT,
   getAccount,
 } from "@solana/spl-token";
+import { DEMO_POOL_ADDRESS, TEST_MINT_ADDRESS } from "./swap-config";
 
 /**
  * Devnet swap against a Raydium CPMM pool.
@@ -42,16 +43,14 @@ export const CPMM_PROGRAM_ID = new PublicKey(
  * Reserve balances are re-read on every quote, so this constant is an address,
  * not a promise about liquidity.
  */
-export const DEMO_POOL_ID = new PublicKey(
-  "12aukygfT6qr5KH9MeeVYb4Y9rsmTzAVzUn633BRCfd",
-);
+export const DEMO_POOL_ID = new PublicKey(DEMO_POOL_ADDRESS);
 
 export const DEMO_CONFIG_ID = new PublicKey(
   "5MxLgy9oPdTC3YgkiePHqr3EoCRD9uLVYRQS2ANAs7wy",
 );
 
 export const WSOL_MINT = NATIVE_MINT;
-export const TEST_MINT = new PublicKey("2j76mnkJEBxbYv8T9c76PbsGzf5XuhpRoK1kwwTg9MpY");
+export const TEST_MINT = new PublicKey(TEST_MINT_ADDRESS);
 
 /** Swap fee in basis points. Raydium CPMM standard pools are 25 bps. */
 const SWAP_FEE_BPS = 25n;
@@ -136,6 +135,9 @@ export interface Quote {
   slippageBps: number;
   poolId: string;
   cluster: Cluster;
+  /** Mint decimals read from the mint accounts when the pool was read. */
+  inputDecimals: number;
+  outputDecimals: number;
   reserves: { token0: string; token1: string };
   expiresAt: string;
 }
@@ -186,6 +188,8 @@ export function quoteExactIn(
     slippageBps,
     poolId: reserves.poolId,
     cluster: "devnet",
+    inputDecimals: isToken0In ? reserves.decimals0 : reserves.decimals1,
+    outputDecimals: isToken0In ? reserves.decimals1 : reserves.decimals0,
     reserves: { token0: reserves.reserve0.toString(), token1: reserves.reserve1.toString() },
     expiresAt: new Date(Date.now() + 30_000).toISOString(),
   };

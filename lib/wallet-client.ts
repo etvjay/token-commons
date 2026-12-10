@@ -10,10 +10,18 @@ import bs58 from "bs58";
  * the only thing the wallet is asked to do is sign a plain-text login message.
  */
 
+import type { Transaction } from "@solana/web3.js";
+
 export type SolanaProvider = {
   publicKey?: { toString(): string } | null;
   connect: (opts?: { onlyIfTrusted?: boolean }) => Promise<{ publicKey: { toString(): string } }>;
   signMessage: (msg: Uint8Array, display?: string) => Promise<{ signature: Uint8Array }>;
+  /**
+   * Present on wallet adapters that can sign a transaction. Signing is the only
+   * thing asked of it: the server builds the transaction, the wallet approves
+   * or refuses it, and nothing is signed on the user's behalf.
+   */
+  signTransaction?: (transaction: Transaction) => Promise<Transaction>;
   isPhantom?: boolean;
 };
 

@@ -57,6 +57,14 @@ Flow (`lib/devnet-swap.ts`):
 
 Two swaps were executed and independently verified against `getTransaction` during development; the pool's reserve movement matched the quoted amounts exactly.
 
+**The swap UI.** The same flow is reachable in the product (PRODUCT §10 screen 3, BUILD_PLAN §6), not only from a route:
+
+- `components/swap-panel.tsx` — a client panel mounted on the devnet demo token page and on a Take that trades that token. `Buy TEST` / `Sell TEST`, live quote with output, minimum received at the chosen slippage, price impact, the 25 bps pool fee, the pool address and cluster, then **Review and sign** (a server rebuild plus a fresh simulation), then the wallet's own approval, then submit. A failed simulation blocks signing and prints the program logs; only a `getSignatureStatuses` confirmation renders as success, with the explorer link.
+- `GET /api/trades/quote` returns the pool's live mints, decimals and reserves, so the panel converts a typed amount to atomic units from the mint's own decimals instead of guessing.
+- Tokens outside the devnet pool are told so plainly on their page rather than being offered a swap that would trade something else.
+
+**Paper positions (PRODUCT §5, §9 item 11).** `Record paper position` on a Take writes `paper_positions` — `supports` or `opposes`, the entry price read from the current CoinGecko snapshot, and an optional notional. It is labelled a simulation everywhere it appears, requires no wallet transaction, and is never shown beside a confirmed receipt. A position can be closed at the current observed price; an open one with no live price is left unmarked rather than marked against a stale number.
+
 ---
 
 ## Architecture
@@ -71,7 +79,8 @@ app/
     auth/{nonce,verify,session}         wallet identity
     takes, takes/[takeId]/{endorse,challenges}
     outcomes/evaluate                   horizon-gated forecast scoring
-    trades/{quote,build,submit}         devnet CPMM execution
+    trades/{quote,build,submit}         devnet CPMM execution (quote · simulate → sign → confirm)
+    paper-positions                     simulated directional records on a Take
     health
 lib/
   db.ts          PostgreSQL pool, idempotent schema application

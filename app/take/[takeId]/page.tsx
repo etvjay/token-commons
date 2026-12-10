@@ -8,6 +8,7 @@ import {
   getEvaluation,
   getSnapshot,
   hasEndorsed,
+  listPaperPositionsForTake,
 } from "@/lib/repo";
 import { currentAccountId } from "@/lib/session";
 import { marketForToken, priceSeriesForToken } from "@/lib/market";
@@ -15,6 +16,9 @@ import { usd, pct, relativeTime, countdown, isoDate } from "@/lib/format";
 import { StancePill, Badge, FreshnessNote, AgentAttribution } from "@/components/ui";
 import { Sparkline } from "@/components/sparkline";
 import { TakeActions } from "@/components/take-actions";
+import { SwapPanel } from "@/components/swap-panel";
+import { PaperPositionForm, PaperPositionsList } from "@/components/paper-positions";
+import { isDevnetDemoToken, TEST_MINT_ADDRESS } from "@/lib/swap-config";
 import { parseForecast, parseInvalidations } from "@/lib/types";
 import { parseJsonColumn } from "@/lib/repo";
 
@@ -25,13 +29,14 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
   const take = await getTake(takeId);
   if (!take) notFound();
 
-  const [evidence, challenges, forks, evaluation, accountId, baseline] = await Promise.all([
+  const [evidence, challenges, forks, evaluation, accountId, baseline, paperPositions] = await Promise.all([
     listEvidence(take.id),
     listChallenges(take.id),
     listForks(take.id),
     getEvaluation(take.id),
     currentAccountId(),
     getSnapshot(take.baseline_snapshot_id),
+    listPaperPositionsForTake(take.id),
   ]);
   const viewerEndorsed = accountId ? await hasEndorsed(take.id, accountId) : false;
   const forecast = parseForecast(take.forecast_spec_json);
@@ -59,7 +64,11 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
           ← feed
         </Link>
         <Link
-          href={`/token/${take.token_address ? "solana-mainnet-beta/" + take.token_address : ""}`}
+          href={
+            take.token_network
+              ? `/token/${take.token_network}/${take.token_address}`
+              : `/token/solana-mainnet-beta/${take.token_address}`
+          }
           className="mt-2 w-fit text-[12px] text-violet-400 hover:text-violet-300"
         >
           {take.token_symbol} · {take.token_name}
@@ -151,6 +160,53 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
               Only observed price is plotted. No expected path is drawn — this Take did not declare one,
               and inventing one would misrepresent it.
             </p>
+          </section>
+
+          <section id="trade" className="card flex flex-col gap-4 p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[13px] font-semibold text-ink-100">Trade this Take</h2>
+              <span className="text-[11px] text-ink-500">
+                optional · attached as context, never a prediction market
+              </span>
+            </div>
+            <p className="text-[11.5px] leading-relaxed text-ink-500">
+              Acting on a thesis is a separate step from arguing it. A confirmed swap records this Take
+              as its context; a paper position records a simulated side. Neither changes the Take&apos;s
+              evaluation, and neither is an endorsement.
+            </p>
+
+            {isDevnetDemoToken(take.token_network, take.token_address) ? (
+              <SwapPanel takeId={take.id} takeTitle={take.title} />
+            ) : (
+              <div className="flex flex-col gap-1.5 rounded-md border border-ink-700/80 bg-ink-850 px-3 py-3">
+                <span className="flex items-center gap-2 text-[12px] text-ink-300">
+                  <Badge tone="amber">devnet demo only</Badge>
+                  <span>
+                    Spot swaps in this build run on Solana devnet against a SOL ↔ TEST pool.{" "}
+                    {take.token_symbol} is not in that pool, so no swap is offered for this Take.
+                  </span>
+                </span>
+                <Link
+                  href={`/token/solana-devnet/${TEST_MINT_ADDRESS}`}
+                  className="w-fit text-[11.5px] text-violet-400 hover:text-violet-300"
+                >
+                  See the tradable devnet demo token →
+                </Link>
+              </div>
+            )}
+
+            <PaperPositionForm
+              takeId={take.id}
+              symbol={take.token_symbol}
+              entryPrice={currentPrice}
+              entryPriceAt={market.retrievedAt}
+              entryPriceFreshness={market.freshness}
+            />
+            <PaperPositionsList
+              positions={paperPositions}
+              currentPrice={currentPrice}
+              currentPriceAt={market.retrievedAt}
+            />
           </section>
 
           <section className="card p-5">

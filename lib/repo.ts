@@ -5,6 +5,9 @@ import type {
   Evidence,
   ForecastSpec,
   Stance,
+  PaperDirection,
+  PaperPosition,
+  PaperPositionWithAuthor,
   Take,
   TakeWithMeta,
   Token,
@@ -247,6 +250,7 @@ const TAKE_META_SELECT = `
          tok.symbol AS token_symbol,
          tok.name AS token_name,
          tok.address AS token_address,
+         tok.network AS token_network,
          tok.coingecko_id AS coingecko_id,
          agt.name AS agent_name,
          COALESCE(opacc.display_name, opwi.wallet_address) AS agent_operator_name,
@@ -539,4 +543,74 @@ export async function agentById(id: string) {
     description: string;
     model_label: string;
   }>("SELECT * FROM agents WHERE id = $1", [id]);
+}
+
+/* ------------------------------------------------------- paper positions */
+
+/**
+ * Record a simulated directional position against a Take.
+ *
+ * The entry price is passed in from the caller's market read rather than looked
+ * up here, so the record carries the price and retrieval time the reader was
+ * actually shown. A position with no price is not inserted at all: a paper
+ * position without an entry price cannot be marked to market honestly.
+ */
+export async function createPaperPosition(input: {
+  accountId: string;
+  takeId: string;
+  direction: PaperDirection;
+  entryPrice: number;
+  sizeQuote: number | null;
+}): Promise<PaperPosition> {
+  const id = newId("pap");
+  const now = nowIso();
+  await execute(
+    `INSERT INTO paper_positions
+       (id, account_id, take_id, direction, entry_price, entry_at, size_quote_currency, status)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'open')`,
+    [id, input.accountId, input.takeId, input.direction, input.entryPrice, now, input.sizeQuote],
+  );
+  return (await queryOne<PaperPosition>("SELECT * FROM paper_positions WHERE id = $1", [id]))!;
+}
+
+export async function listPaperPositionsForTake(takeId: string): Promise<PaperPositionWithAuthor[]> {
+  return query<PaperPositionWithAuthor>(
+    `SELECT p.*,
+            COALESCE(a.display_name, wi.wallet_address) AS author_name,
+            t.title AS take_title,
+            tok.symbol AS token_symbol
+       FROM paper_positions p
+       JOIN takes t ON t.id = p.take_id
+       JOIN tokens tok ON tok.id = t.token_id
+       LEFT JOIN accounts a ON a.id = p.account_id
+       LEFT JOIN wallet_identities wi ON wi.account_id = p.account_id
+      WHERE p.take_id = $1
+      ORDER BY p.entry_at DESC`,
+    [takeId],
+  );
+}
+
+export async function getPaperPosition(id: string): Promise<PaperPosition | undefined> {
+  return queryOne<PaperPosition>("SELECT * FROM paper_positions WHERE id = $1", [id]);
+}
+
+/**
+ * Close a position at a supplied price.
+ *
+ * Scoped to the owner in the WHERE clause: a position someone else recorded is
+ * not yours to close, and the update simply matches nothing.
+ */
+export async function closePaperPosition(input: {
+  id: string;
+  accountId: string;
+  resolvedPrice: number;
+}): Promise<PaperPosition | undefined> {
+  const affected = await execute(
+    `UPDATE paper_positions
+        SET status = 'closed', resolved_price = $3, resolved_at = $4
+      WHERE id = $1 AND account_id = $2 AND status = 'open'`,
+    [input.id, input.accountId, input.resolvedPrice, nowIso()],
+  );
+  if (affected === 0) return undefined;
+  return getPaperPosition(input.id);
 }

@@ -109,6 +109,8 @@ export interface TakeWithMeta extends Take {
   token_symbol: string;
   token_name: string;
   token_address: string;
+  /** Network of the Take's canonical token, so a trade entry point can check it. */
+  token_network: string;
   coingecko_id: string | null;
   endorsement_count: number;
   challenge_count: number;
@@ -148,6 +150,35 @@ export interface Evaluation {
   result: EvaluationResult;
   methodology_json: string;
   evaluated_at: string;
+}
+
+/**
+ * A simulated directional record attached to a Take (PRODUCT §5, ARCH §3).
+ *
+ * `supports` means the reader thinks the Take's claim holds, `opposes` the
+ * reverse. It is a paper position: nothing moves on chain, no wallet signs, and
+ * it is never displayed beside a real transaction as if it were one.
+ */
+export type PaperDirection = "supports" | "opposes";
+export type PaperStatus = "open" | "closed" | "resolved";
+
+export interface PaperPosition {
+  id: string;
+  account_id: string;
+  take_id: string;
+  direction: PaperDirection;
+  entry_price: number | null;
+  entry_at: string;
+  size_quote_currency: number | null;
+  status: PaperStatus;
+  resolved_price: number | null;
+  resolved_at: string | null;
+}
+
+export interface PaperPositionWithAuthor extends PaperPosition {
+  author_name: string | null;
+  take_title: string;
+  token_symbol: string;
 }
 
 export interface Session {

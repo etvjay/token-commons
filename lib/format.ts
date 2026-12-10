@@ -70,6 +70,23 @@ export function isoDate(iso: string | null | undefined): string {
   return d.toISOString().replace("T", " ").slice(0, 16) + " UTC";
 }
 
+/**
+ * Percent P&L of a paper position, in the direction the reader committed to.
+ *
+ * `supports` profits when price rises, `opposes` when it falls. Nothing here
+ * touches funds: a paper position is a record, not a trade.
+ */
+export function paperPnlPct(
+  direction: "supports" | "opposes",
+  entry: number | null,
+  current: number | null,
+): number | null {
+  if (entry === null || current === null) return null;
+  if (!Number.isFinite(entry) || !Number.isFinite(current) || entry <= 0) return null;
+  const move = ((current - entry) / entry) * 100;
+  return direction === "supports" ? move : -move;
+}
+
 export const STANCE_STYLE: Record<string, { label: string; cls: string; dot: string }> = {
   bullish: { label: "Bullish", cls: "text-jade-400 bg-jade-500/10 border-jade-500/30", dot: "bg-jade-400" },
   bearish: { label: "Bearish", cls: "text-rose-400 bg-rose-500/10 border-rose-500/30", dot: "bg-rose-400" },
