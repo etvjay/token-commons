@@ -10,6 +10,7 @@ import {
 import {
   getAssociatedTokenAddressSync,
   createAssociatedTokenAccountIdempotentInstruction,
+  createSyncNativeInstruction,
   TOKEN_PROGRAM_ID,
   NATIVE_MINT,
   getAccount,
@@ -251,6 +252,40 @@ export async function buildSwapTransaction(args: {
     ),
   );
 
+  // The CPMM program operates on SPL token accounts, never on native lamports.
+  // When the input is SOL the payer must first have a wrapped-SOL account that
+  // is funded and synced, or the program fails with AccountNotInitialized on
+  // input_token_account (verified in simulation: custom error 3012).
+  if (inputMint.equals(NATIVE_MINT)) {
+    tx.add(
+      createAssociatedTokenAccountIdempotentInstruction(
+        user,
+        userInputAta,
+        user,
+        NATIVE_MINT,
+        TOKEN_PROGRAM_ID,
+      ),
+    );
+    tx.add(
+      SystemProgram.transfer({
+        fromPubkey: user,
+        toPubkey: userInputAta,
+        lamports: BigInt(quote.inAmount),
+      }),
+    );
+    tx.add(createSyncNativeInstruction(userInputAta, TOKEN_PROGRAM_ID));
+  } else {
+    tx.add(
+      createAssociatedTokenAccountIdempotentInstruction(
+        user,
+        userInputAta,
+        user,
+        inputMint,
+        TOKEN_PROGRAM_ID,
+      ),
+    );
+  }
+
   // The pool vaults are owned by a program-derived authority PDA. Verified
   // on-chain: the WSOL vault's token-account owner is exactly this PDA.
   const [authority] = PublicKey.findProgramAddressSync(
@@ -258,7 +293,14 @@ export async function buildSwapTransaction(args: {
     CPMM_PROGRAM_ID,
   );
 
-  const observationState = poolId;
+  // observation_state is a PDA, not the pool itself. Passing the pool produced
+  // an AccountDiscriminatorMismatch (error 3002) in simulation. The real seed
+  // pair is ["observation", pool] under the CPMM program — verified on-chain:
+  // that PDA exists, is 4075 bytes, and is owned by the CPMM program.
+  const [observationState] = PublicKey.findProgramAddressSync(
+    [Buffer.from("observation"), poolId.toBuffer()],
+    CPMM_PROGRAM_ID,
+  );
 
   const data = encodeSwapBaseIn(
     BigInt(quote.inAmount),

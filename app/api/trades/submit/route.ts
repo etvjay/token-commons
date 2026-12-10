@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { Connection, Transaction } from "@solana/web3.js";
-import { DEVNET_RPC, confirmSignature } from "@/lib/devnet-swap";
+import { DEVNET_RPC, confirmSignature, WSOL_MINT, TEST_MINT } from "@/lib/devnet-swap";
 import { currentAccountId } from "@/lib/session";
 import { db, newId, nowIso } from "@/lib/db";
 
@@ -21,9 +21,12 @@ const SubmitSchema = z.object({
 /**
  * Broadcast a wallet-signed devnet transaction and verify it landed.
  *
- * The receipt is only written as `confirmed` after `getSignatureStatuses` says
- * so. A failed or unconfirmed transaction is stored as failed and never shown
- * as a success.
+ * Ordering matters for honesty: the intent row is written as `submitted`
+ * *before* the broadcast, then updated to confirmed or failed. Writing it after
+ * the broadcast (the first version of this handler) loses the record entirely
+ * when the insert throws on a constraint, even though the money moved.
+ *
+ * The receipt is only marked confirmed after `getSignatureStatuses` agrees.
  */
 export async function POST(req: NextRequest) {
   let payload: unknown;
@@ -49,72 +52,61 @@ export async function POST(req: NextRequest) {
   const p = parsed.data;
   const conn = new Connection(DEVNET_RPC, "confirmed");
 
-  let signature: string;
-  try {
-    const raw = Buffer.from(p.signedTransaction, "base64");
-    const tx = Transaction.from(raw);
-    const sig = await conn.sendRawTransaction(raw, { skipPreflight: false, maxRetries: 3 });
-    signature = sig;
-    void tx;
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "broadcast failed";
-    // Record the attempt as failed so the audit trail is complete.
-    db()
-      .prepare(
-        `INSERT INTO trade_intents (id, account_id, take_id, token_id, action, input_mint, output_mint, input_amount, quote_json, status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'failed', ?)`,
-      )
-      .run(
-        newId("trade"),
-        accountId,
-        p.takeId ?? null,
-        p.tokenId ?? null,
-        p.action,
-        p.inputMint,
-        p.outputMint,
-        p.inputAmount,
-        p.quoteJson,
-        nowIso(),
-      );
-    return NextResponse.json({ error: message }, { status: 502 });
-  }
-
-  const confirmation = await confirmSignature(conn, signature);
+  // Resolve the traded token. A devnet swap may touch a mint that is not in the
+  // curated registry, so register it on first sight rather than losing the
+  // trade to a foreign-key failure.
+  const tokenId = ensureTokenForMint(p.outputMint, p.inputMint);
 
   const intentId = newId("trade");
+
+  // Write the intent BEFORE broadcasting, so nothing can move without a record.
   db()
     .prepare(
       `INSERT INTO trade_intents (id, account_id, take_id, token_id, action, input_mint, output_mint, input_amount, quote_json, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?)`,
     )
     .run(
       intentId,
       accountId,
       p.takeId ?? null,
-      p.tokenId ?? null,
+      tokenId,
       p.action,
       p.inputMint,
       p.outputMint,
       p.inputAmount,
       p.quoteJson,
-      confirmation.confirmed ? "confirmed" : "failed",
       nowIso(),
     );
 
+  const markFailed = (reason: string) => {
+    db().prepare("UPDATE trade_intents SET status = 'failed' WHERE id = ?").run(intentId);
+    return reason;
+  };
+
+  let signature: string;
+  try {
+    const raw = Buffer.from(p.signedTransaction, "base64");
+    // Parse first so a malformed body fails before it reaches the network.
+    Transaction.from(raw);
+    signature = await conn.sendRawTransaction(raw, { skipPreflight: false, maxRetries: 3 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "broadcast failed";
+    markFailed(message);
+    return NextResponse.json({ error: message, tradeIntentId: intentId, recorded: true }, { status: 502 });
+  }
+
+  const confirmation = await confirmSignature(conn, signature);
+
   if (confirmation.confirmed) {
+    db().prepare("UPDATE trade_intents SET status = 'confirmed' WHERE id = ?").run(intentId);
     db()
       .prepare(
         `INSERT INTO trade_receipts (id, trade_intent_id, signature, slot, confirmation_status, confirmed_at)
          VALUES (?, ?, ?, ?, ?, ?)`,
       )
-      .run(
-        newId("rcpt"),
-        intentId,
-        signature,
-        confirmation.slot ?? null,
-        "confirmed",
-        nowIso(),
-      );
+      .run(newId("rcpt"), intentId, signature, confirmation.slot ?? null, "confirmed", nowIso());
+  } else {
+    db().prepare("UPDATE trade_intents SET status = 'failed' WHERE id = ?").run(intentId);
   }
 
   return NextResponse.json({
@@ -125,4 +117,36 @@ export async function POST(req: NextRequest) {
     explorer: `https://explorer.solana.com/tx/${signature}?cluster=devnet`,
     tradeIntentId: intentId,
   });
+}
+
+/**
+ * Find or create the registry row for the token a trade acquired.
+ *
+ * Devnet test mints are not part of the curated mainnet set, so they are added
+ * on demand with `metadata_source` recording that fact rather than being
+ * presented as a verified mainnet token.
+ */
+function ensureTokenForMint(primaryMint: string, fallbackMint: string): string {
+  const mint = primaryMint === WSOL_MINT.toBase58() ? fallbackMint : primaryMint;
+
+  const existing = db()
+    .prepare("SELECT id FROM tokens WHERE network = ? AND address = ?")
+    .get("solana-devnet", mint) as { id: string } | undefined;
+  if (existing) return existing.id;
+
+  const id = newId("tok");
+  const isTest = mint === TEST_MINT.toBase58();
+  db()
+    .prepare(
+      `INSERT INTO tokens (id, network, address, symbol, name, coingecko_id, decimals, metadata_source)
+       VALUES (?, 'solana-devnet', ?, ?, ?, NULL, NULL, ?)`,
+    )
+    .run(
+      id,
+      mint,
+      isTest ? "TEST" : mint.slice(0, 4),
+      isTest ? "Devnet test token (Raydium CPMM demo pool)" : `Devnet token ${mint.slice(0, 8)}`,
+      "devnet-registry:auto",
+    );
+  return id;
 }
