@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { gradeEvidence, toBoundedSnapshot, FRESHNESS_POLICY } from "./snapshot";
 import { verifyTake } from "./verify";
 import { ModelOutputSchema } from "./types";
-import { openAiCompatibleAdapter } from "./model";
+import { openAiCompatibleAdapter, resolveChatCompletionsUrl } from "./model";
 import type { MarketSnapshotPayload } from "../coingecko";
 
 /**
@@ -315,6 +315,73 @@ test("the request pins temperature 0 and json_object and mentions JSON to the pr
     assert.deepEqual(seen.response_format, { type: "json_object" });
     const allText = seen.messages.map((m: any) => m.content).join(" ");
     assert.match(allText, /json/i, "OpenAI rejects json_object when 'JSON' is absent from messages");
+  } finally {
+    restore();
+  }
+});
+
+/* ------------------------------------ base URL normalisation (no double path) */
+
+/**
+ * The owner configured `AGENT_MODEL_BASE_URL` as the full
+ * `.../v1/chat/completions`, and the old adapter interpolated `/chat/completions`
+ * onto it, producing `.../chat/completions/chat/completions` -> 404. These pin
+ * the exact URL for every shape someone might configure.
+ */
+
+test("a canonical /v1 base gets exactly one /chat/completions", () => {
+  assert.equal(
+    resolveChatCompletionsUrl("https://host.example/v1"),
+    "https://host.example/v1/chat/completions",
+  );
+});
+
+test("a trailing slash on /v1 does not double the slash or the path", () => {
+  assert.equal(
+    resolveChatCompletionsUrl("https://host.example/v1/"),
+    "https://host.example/v1/chat/completions",
+  );
+});
+
+test("a base that already ends in /chat/completions is not doubled", () => {
+  assert.equal(
+    resolveChatCompletionsUrl("https://host.example/v1/chat/completions"),
+    "https://host.example/v1/chat/completions",
+  );
+  assert.equal(
+    resolveChatCompletionsUrl("https://host.example/v1/chat/completions/"),
+    "https://host.example/v1/chat/completions",
+  );
+});
+
+test("a bare host gets /chat/completions appended", () => {
+  assert.equal(
+    resolveChatCompletionsUrl("https://host.example"),
+    "https://host.example/chat/completions",
+  );
+});
+
+test("surrounding whitespace is trimmed", () => {
+  assert.equal(
+    resolveChatCompletionsUrl("  https://host.example/v1/  "),
+    "https://host.example/v1/chat/completions",
+  );
+});
+
+test("the adapter actually requests the normalised URL for a full-path base", async () => {
+  let seenUrl = "";
+  const restore = stubFetch(async (url) => {
+    seenUrl = String(url);
+    return jsonResponse({ choices: [{ message: { content: '{"decision":"abstain","abstain_reason":"x"}' } }] });
+  });
+  try {
+    const a = openAiCompatibleAdapter({
+      baseUrl: "https://api.tokenfactory.example/v1/chat/completions",
+      apiKey: "k",
+      model: "m",
+    });
+    await a.generate(sampleRequest);
+    assert.equal(seenUrl, "https://api.tokenfactory.example/v1/chat/completions");
   } finally {
     restore();
   }

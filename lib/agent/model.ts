@@ -133,10 +133,28 @@ export const deterministicStub: ModelAdapter = {
 };
 
 /**
- * OpenAI-compatible chat endpoint. Unverified in this environment: no key is
- * configured, so this adapter is never selected here and its output has never
- * been observed. It exists so a deployment with a key can swap the text source
- * without touching verification, which is the part that must not change.
+ * Normalise a configured base URL to the exact chat-completions endpoint.
+ *
+ * Operators set `AGENT_MODEL_BASE_URL` in every shape they have seen elsewhere:
+ * `https://host/v1`, `https://host/v1/`, `https://host/v1/chat/completions`, or
+ * a bare `https://host`. Appending `/chat/completions` blindly double-appends on
+ * the third shape and 404s. Strip trailing slashes once, then append
+ * `/chat/completions` only if it is not already the path.
+ */
+export function resolveChatCompletionsUrl(baseUrl: string): string {
+  const trimmed = baseUrl.trim().replace(/\/+$/, "");
+  return /\/chat\/completions$/.test(trimmed)
+    ? trimmed
+    : `${trimmed}/chat/completions`;
+}
+
+/**
+ * OpenAI-compatible chat endpoint.
+ *
+ * Note: this adapter is exercised by unit tests against a stubbed `fetch`; it
+ * has also been run against a live OpenAI-compatible endpoint (see the seed run
+ * in the PR). Its contract is: return the raw model text, or throw. Parsing and
+ * verification happen in run.ts, unchanged.
  */
 export function openAiCompatibleAdapter(opts: {
   baseUrl: string;
@@ -146,12 +164,13 @@ export function openAiCompatibleAdapter(opts: {
   timeoutMs?: number;
 }): ModelAdapter {
   const timeoutMs = opts.timeoutMs ?? 30_000;
+  const url = resolveChatCompletionsUrl(opts.baseUrl);
   return {
     label: `openai-compatible:${opts.model}`,
     isLanguageModel: true,
     async generate(req: ModelRequest): Promise<ModelResponse> {
       const started = Date.now();
-      const res = await fetch(`${opts.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+      const res = await fetch(url, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${opts.apiKey}` },
         // A hung endpoint must reject, not hang: run.ts writes an agent_runs row
