@@ -30,10 +30,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: `verification failed: ${result.reason}` }, { status: 401 });
   }
 
-  const existing = findAccountByWallet(NETWORK, address);
+  const existing = await findAccountByWallet(NETWORK, address);
   const accountId = existing
     ? existing.id
-    : createAccountWithWallet(NETWORK, address, null);
+    : await createAccountWithWallet(NETWORK, address, null);
 
   await setSessionCookie(accountId);
   return NextResponse.json({ ok: true, accountId });

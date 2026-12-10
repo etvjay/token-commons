@@ -15,7 +15,7 @@ export default async function TokenPage({
   params: Promise<{ network: string; address: string }>;
 }) {
   const { network, address } = await params;
-  const token = getToken(decodeURIComponent(network), decodeURIComponent(address));
+  const token = await getToken(decodeURIComponent(network), decodeURIComponent(address));
   if (!token) notFound();
 
   const [market, series] = await Promise.all([
@@ -23,8 +23,10 @@ export default async function TokenPage({
     priceSeriesForToken(token.id, 7),
   ]);
 
-  const roots = listRootTakesForToken(token.id);
-  const all = listTakesForToken(token.id);
+  const [roots, all] = await Promise.all([
+    listRootTakesForToken(token.id),
+    listTakesForToken(token.id),
+  ]);
   const p = market.payload;
 
   const breadth = {

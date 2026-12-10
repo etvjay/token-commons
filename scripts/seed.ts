@@ -6,14 +6,8 @@
  *
  * Run: npm run seed
  */
-import Database from "better-sqlite3";
-import fs from "node:fs";
-import path from "node:path";
-
-const DB_PATH = path.join(process.cwd(), "data", "token-commons.db");
-fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-
-const SCHEMA = fs.readFileSync(path.join(process.cwd(), "lib", "schema.sql"), "utf8");
+import { closePool, execute, query, queryOne } from "../lib/db";
+import { createTake, insertSnapshot, upsertToken } from "../lib/repo";
 
 const TOKENS = [
   { cg: "solana", net: "solana-mainnet-beta", addr: "So11111111111111111111111111111111111111112", sym: "SOL", name: "Solana" },
@@ -38,9 +32,8 @@ async function main() {
   const markets = (await res.json()) as any[];
   const byId = new Map(markets.map((m) => [m.id, m]));
 
-  if (fs.existsSync(DB_PATH)) fs.rmSync(DB_PATH);
-  const db = new Database(DB_PATH);
-  db.exec(SCHEMA);
+  // Fresh demo: clear the tables this script owns, keep the schema.
+  await execute("TRUNCATE take_event_links, take_evidence, take_endorsements, take_challenges, take_evaluations, support_intents, paper_positions, trade_receipts, trade_intents, agent_runs, takes, market_snapshots, token_events, tokens, agents, wallet_identities, accounts RESTART IDENTITY CASCADE");
 
   const now = new Date().toISOString();
   const nowMs = Date.now();
@@ -51,23 +44,15 @@ async function main() {
     { id: uid("acc"), name: "Dele Achebe", wallet: "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM" },
     { id: uid("acc"), name: "Sana Iqbal", wallet: "3xJjKzCkFbLmMkUzLhNcz4eZQ2RZk1oRnY5aQf6zXy7b" },
   ];
-  const insAcc = db.prepare("INSERT INTO accounts (id, display_name, created_at) VALUES (?, ?, ?)");
-  const insWal = db.prepare(
-    "INSERT INTO wallet_identities (id, account_id, network, wallet_address, verified_at, is_payout_wallet) VALUES (?, ?, ?, ?, ?, 1)",
-  );
   for (const p of people) {
-    insAcc.run(p.id, p.name, now);
-    insWal.run(uid("wid"), p.id, "solana-mainnet-beta", p.wallet, now);
+    await execute("INSERT INTO accounts (id, display_name, created_at) VALUES ($1,$2,$3)", [p.id, p.name, now]);
+    await execute(
+      "INSERT INTO wallet_identities (id, account_id, network, wallet_address, verified_at, is_payout_wallet) VALUES ($1,$2,$3,$4,$5,true)",
+      [uid("wid"), p.id, "solana-mainnet-beta", p.wallet, now],
+    );
   }
 
   // ---- tokens + baseline snapshots --------------------------------------
-  const insToken = db.prepare(
-    "INSERT INTO tokens (id, network, address, symbol, name, coingecko_id, decimals, metadata_source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-  );
-  const insSnap = db.prepare(
-    "INSERT INTO market_snapshots (id, token_id, provider, payload_json, observed_at, retrieved_at, source_endpoint) VALUES (?, ?, ?, ?, ?, ?, ?)",
-  );
-
   const tokenRows: { id: string; cg: string; sym: string; price: number; snapId: string }[] = [];
   for (const t of TOKENS) {
     const m = byId.get(t.cg);
@@ -75,18 +60,23 @@ async function main() {
       console.warn(`  ! no market row for ${t.cg}, skipping`);
       continue;
     }
-    const tokenId = uid("tok");
-    insToken.run(tokenId, t.net, t.addr, t.sym, t.name, t.cg, 9, "coingecko");
-    const snapId = uid("snap");
-    insSnap.run(
-      snapId,
+    const tokenRow = await upsertToken({
+      network: t.net,
+      address: t.addr,
+      symbol: t.sym,
+      name: t.name,
+      coingecko_id: t.cg,
+      decimals: 9,
+      metadata_source: "coingecko",
+    } as any);
+    const tokenId = tokenRow.id;
+    const snapId = await insertSnapshot({
       tokenId,
-      "CoinGecko",
-      JSON.stringify(m),
-      m.last_updated ?? null,
-      now,
-      `/coins/markets?ids=${t.cg}`,
-    );
+      provider: "CoinGecko",
+      payload: m,
+      observedAt: m.last_updated ?? null,
+      endpoint: `/coins/markets?ids=${t.cg}`,
+    });
     tokenRows.push({ id: tokenId, cg: t.cg, sym: t.sym, price: m.current_price, snapId });
     console.log(`  ${t.sym} $${m.current_price}  (${m.price_change_percentage_24h?.toFixed(2)}% 24h)`);
   }
@@ -95,35 +85,26 @@ async function main() {
 
   // ---- agent ------------------------------------------------------------
   const agentId = uid("agt");
-  db.prepare(
-    "INSERT INTO agents (id, name, operator_account_id, description, model_label, mandate_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-  ).run(
-    agentId,
-    "Commons Analyst",
-    people[0].id,
-    "Reads the latest CoinGecko snapshot for one token and writes one evidence-bound Take. Abstains when the snapshot is stale or thin.",
-    "claude-sonnet-5-5",
-    JSON.stringify({
-      scope: "single_token_single_snapshot",
-      can_trade: false,
-      must_cite_snapshot: true,
-      abstain_when_stale: true,
-    }),
-    now,
+  await execute(
+    "INSERT INTO agents (id, name, operator_account_id, description, model_label, mandate_json, is_demo, created_at) VALUES ($1,$2,$3,$4,$5,$6::jsonb,true,$7)",
+    [
+      agentId,
+      "Commons Analyst",
+      people[0].id,
+      "Reads the latest CoinGecko snapshot for one token and writes one evidence-bound Take. Abstains when the snapshot is stale or thin.",
+      "claude-sonnet-5-5",
+      JSON.stringify({
+        scope: "single_token_single_snapshot",
+        can_trade: false,
+        must_cite_snapshot: true,
+        abstain_when_stale: true,
+      }),
+      now,
+    ],
   );
 
   // ---- takes ------------------------------------------------------------
-  const insTake = db.prepare(
-    `INSERT INTO takes (id, token_id, author_type, author_id, title, body, stance, horizon_type, horizon_value,
-      horizon_at, invalidation_conditions_json, forecast_spec_json, baseline_snapshot_id, status, parent_take_id,
-      version_of_take_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'timestamp', ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
-  );
-  const insEv = db.prepare(
-    "INSERT INTO take_evidence (id, take_id, kind, claim, provider, source_ref, source_url, observed_at, retrieved_at, payload_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-  );
-
-  function addTake(args: {
+  async function addTake(args: {
     sym: string;
     authorType: "human" | "agent";
     authorId: string;
@@ -135,43 +116,40 @@ async function main() {
     forecast?: { metric: string; operator: string; target?: number; quote_unit: string };
     parent?: string;
     evidence: { claim: string; ref: string }[];
-  }) {
+  }): Promise<string | null> {
     const tok = bySym.get(args.sym);
     if (!tok) return null;
-    const id = uid("take");
     const horizonAt = new Date(nowMs + args.days * 86_400_000).toISOString();
-    insTake.run(
-      id,
-      tok.id,
-      args.authorType,
-      args.authorId,
-      args.title,
-      args.body,
-      args.stance,
+    return createTake({
+      tokenId: tok.id,
+      authorType: args.authorType,
+      authorId: args.authorId,
+      title: args.title,
+      body: args.body,
+      stance: args.stance,
       horizonAt,
-      horizonAt,
-      JSON.stringify(args.invalidations),
-      args.forecast ? JSON.stringify({ ...args.forecast, quote_unit: args.forecast.quote_unit ?? "USD" }) : null,
-      tok.snapId,
-      "open",
-      args.parent ?? null,
-      now,
-    );
-    for (const e of args.evidence) {
-      insEv.run(
-        uid("ev"),
-        id,
-        "market_metric",
-        e.claim,
-        "CoinGecko",
-        `coingecko:${tok.cg}`,
-        `https://www.coingecko.com/en/coins/${tok.cg}`,
-        now,
-        now,
-        null,
-      );
-    }
-    return id;
+      invalidationConditions: args.invalidations,
+      forecast: args.forecast
+        ? {
+            metric: args.forecast.metric,
+            operator: args.forecast.operator as ">" | ">=" | "<" | "<=" | "between",
+            target: args.forecast.target,
+            quote_unit: args.forecast.quote_unit ?? "USD",
+          }
+        : null,
+      baselineSnapshotId: tok.snapId,
+      parentTakeId: args.parent ?? null,
+      isDemo: true,
+      evidence: args.evidence.map((e) => ({
+        kind: "market_metric" as const,
+        claim: e.claim,
+        provider: "CoinGecko",
+        source_ref: `coingecko:${tok.cg}`,
+        source_url: `https://www.coingecko.com/en/coins/${tok.cg}`,
+        observed_at: now,
+        retrieved_at: now,
+      })),
+    });
   }
 
   const sol = bySym.get("SOL");
@@ -180,7 +158,7 @@ async function main() {
   const pyth = bySym.get("PYTH");
 
   if (sol) {
-    const solBull = addTake({
+    const solBull = await addTake({
       sym: "SOL",
       authorType: "human",
       authorId: people[0].id,
@@ -200,7 +178,7 @@ async function main() {
     });
 
     if (solBull) {
-      addTake({
+      await addTake({
         sym: "SOL",
         authorType: "human",
         authorId: people[1].id,
@@ -215,7 +193,7 @@ async function main() {
       });
     }
 
-    addTake({
+    await addTake({
       sym: "SOL",
       authorType: "human",
       authorId: people[2].id,
@@ -228,7 +206,7 @@ async function main() {
       evidence: [{ claim: `Spot price $${sol.price}`, ref: "coingecko" }],
     });
 
-    addTake({
+    await addTake({
       sym: "SOL",
       authorType: "agent",
       authorId: agentId,
@@ -242,7 +220,7 @@ async function main() {
   }
 
   if (jup) {
-    const jupId = addTake({
+    const jupId = await addTake({
       sym: "JUP",
       authorType: "human",
       authorId: people[1].id,
@@ -256,7 +234,7 @@ async function main() {
     });
 
     if (jupId) {
-      addTake({
+      await addTake({
         sym: "JUP",
         authorType: "human",
         authorId: people[0].id,
@@ -272,7 +250,7 @@ async function main() {
   }
 
   if (jto) {
-    addTake({
+    await addTake({
       sym: "JTO",
       authorType: "human",
       authorId: people[2].id,
@@ -287,7 +265,7 @@ async function main() {
   }
 
   if (pyth) {
-    addTake({
+    await addTake({
       sym: "PYTH",
       authorType: "human",
       authorId: people[0].id,
@@ -301,38 +279,39 @@ async function main() {
   }
 
   // ---- endorsements ------------------------------------------------------
-  const takes = db.prepare("SELECT id FROM takes").all() as { id: string }[];
-  const insEndorse = db.prepare(
-    "INSERT OR IGNORE INTO take_endorsements (take_id, account_id, created_at) VALUES (?, ?, ?)",
-  );
-  takes.forEach((t, i) => {
+  const takes = await query<{ id: string }>("SELECT id FROM takes ORDER BY created_at");
+  for (let i = 0; i < takes.length; i++) {
     for (let k = 0; k < (i % 3) + 1; k++) {
-      insEndorse.run(t.id, people[k].id, now);
+      await execute(
+        "INSERT INTO take_endorsements (take_id, account_id, created_at) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
+        [takes[i].id, people[k].id, now],
+      );
     }
-  });
+  }
 
   // ---- challenges --------------------------------------------------------
   const firstTake = takes[0];
   if (firstTake) {
-    db.prepare(
-      "INSERT INTO take_challenges (id, take_id, author_type, author_id, body, evidence_refs_json, created_at) VALUES (?, ?, 'human', ?, ?, ?, ?)",
-    ).run(
-      uid("chal"),
-      firstTake.id,
-      people[2].id,
-      "The evidence cited is a price snapshot and a direction. It does not establish that sellers are exhausted — that is an interpretation layered on top. I am not disputing the price, only the inference.",
-      "[]",
-      now,
+    await execute(
+      "INSERT INTO take_challenges (id, take_id, author_type, author_id, body, evidence_refs_json, is_demo, created_at) VALUES ($1,$2,'human',$3,$4,$5::jsonb,true,$6)",
+      [
+        uid("chal"),
+        firstTake.id,
+        people[2].id,
+        "The evidence cited is a price snapshot and a direction. It does not establish that sellers are exhausted — that is an interpretation layered on top. I am not disputing the price, only the inference.",
+        "[]",
+        now,
+      ],
     );
   }
 
-  const counts = {
-    tokens: db.prepare("SELECT COUNT(*) n FROM tokens").get() as any,
-    takes: db.prepare("SELECT COUNT(*) n FROM takes").get() as any,
-    evidence: db.prepare("SELECT COUNT(*) n FROM take_evidence").get() as any,
-  };
-  console.log(`\n✓ seeded: ${counts.tokens.n} tokens, ${counts.takes.n} takes, ${counts.evidence.n} evidence rows`);
-  db.close();
+  const counts = await queryOne<{ tokens: string; takes: string; evidence: string }>(
+    `SELECT (SELECT COUNT(*) FROM tokens)::text AS tokens,
+            (SELECT COUNT(*) FROM takes)::text AS takes,
+            (SELECT COUNT(*) FROM take_evidence)::text AS evidence`,
+  );
+  console.log(`\n✓ seeded: ${counts?.tokens} tokens, ${counts?.takes} takes, ${counts?.evidence} evidence rows`);
+  await closePool();
 }
 
 main().catch((e) => {

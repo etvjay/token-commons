@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { db } from "@/lib/db";
+import { queryOne } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -8,7 +8,7 @@ export async function GET() {
   let ok = true;
 
   try {
-    db().prepare("SELECT 1 AS x").get();
+    await queryOne("SELECT 1 AS x");
     checks.database = "ok";
   } catch (e) {
     checks.database = `error: ${e instanceof Error ? e.message : String(e)}`;

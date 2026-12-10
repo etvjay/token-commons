@@ -8,8 +8,8 @@ import { TakeRow } from "@/components/take-row";
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const tokens = listTokens();
-  const takes = recentTakes(30);
+  const tokens = await listTokens();
+  const takes = await recentTakes(30);
 
   const tokenCards = await Promise.all(
     tokens.map(async (t) => {

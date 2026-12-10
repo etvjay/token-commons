@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
 
   if (!takeId) return NextResponse.json({ error: "takeId is required" }, { status: 400 });
 
-  const take = getTake(takeId);
+  const take = await getTake(takeId);
   if (!take) return NextResponse.json({ error: "unknown take" }, { status: 404 });
 
   const summary = await evaluateTake(takeId);

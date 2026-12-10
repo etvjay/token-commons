@@ -16,21 +16,24 @@ import { StancePill, Badge, FreshnessNote } from "@/components/ui";
 import { Sparkline } from "@/components/sparkline";
 import { TakeActions } from "@/components/take-actions";
 import { parseForecast, parseInvalidations } from "@/lib/types";
+import { parseJsonColumn } from "@/lib/repo";
 
 export const dynamic = "force-dynamic";
 
 export default async function TakePage({ params }: { params: Promise<{ takeId: string }> }) {
   const { takeId } = await params;
-  const take = getTake(takeId);
+  const take = await getTake(takeId);
   if (!take) notFound();
 
-  const evidence = listEvidence(take.id);
-  const challenges = listChallenges(take.id);
-  const forks = listForks(take.id);
-  const evaluation = getEvaluation(take.id);
-  const accountId = await currentAccountId();
-  const viewerEndorsed = accountId ? hasEndorsed(take.id, accountId) : false;
-  const baseline = getSnapshot(take.baseline_snapshot_id);
+  const [evidence, challenges, forks, evaluation, accountId, baseline] = await Promise.all([
+    listEvidence(take.id),
+    listChallenges(take.id),
+    listForks(take.id),
+    getEvaluation(take.id),
+    currentAccountId(),
+    getSnapshot(take.baseline_snapshot_id),
+  ]);
+  const viewerEndorsed = accountId ? await hasEndorsed(take.id, accountId) : false;
   const forecast = parseForecast(take.forecast_spec_json);
   const invalidations = parseInvalidations(take.invalidation_conditions_json);
 
@@ -43,7 +46,8 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
     priceSeriesForToken(take.token_id, Math.min(90, days + 1)),
   ]);
 
-  const baselinePrice = baseline ? (JSON.parse(baseline.payload_json).current_price as number | null) : null;
+  const baselineParsed = baseline ? parseJsonColumn<{ current_price?: number | null }>(baseline.payload_json) : null;
+  const baselinePrice = baselineParsed?.current_price ?? null;
   const currentPrice = market.payload?.current_price ?? null;
   const sincePct =
     baselinePrice && currentPrice ? ((currentPrice - baselinePrice) / baselinePrice) * 100 : null;

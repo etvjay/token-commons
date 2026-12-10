@@ -3,7 +3,7 @@ import { z } from "zod";
 import { Connection, Transaction } from "@solana/web3.js";
 import { DEVNET_RPC, confirmSignature, WSOL_MINT, TEST_MINT } from "@/lib/devnet-swap";
 import { currentAccountId } from "@/lib/session";
-import { db, newId, nowIso } from "@/lib/db";
+import { execute, newId, nowIso, queryOne } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -55,17 +55,15 @@ export async function POST(req: NextRequest) {
   // Resolve the traded token. A devnet swap may touch a mint that is not in the
   // curated registry, so register it on first sight rather than losing the
   // trade to a foreign-key failure.
-  const tokenId = ensureTokenForMint(p.outputMint, p.inputMint);
+  const tokenId = await ensureTokenForMint(p.outputMint, p.inputMint);
 
   const intentId = newId("trade");
 
   // Write the intent BEFORE broadcasting, so nothing can move without a record.
-  db()
-    .prepare(
-      `INSERT INTO trade_intents (id, account_id, take_id, token_id, action, input_mint, output_mint, input_amount, quote_json, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'submitted', ?)`,
-    )
-    .run(
+  await execute(
+    `INSERT INTO trade_intents (id, account_id, take_id, token_id, action, input_mint, output_mint, input_amount, quote_json, status, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,'submitted',$10)`,
+    [
       intentId,
       accountId,
       p.takeId ?? null,
@@ -76,10 +74,11 @@ export async function POST(req: NextRequest) {
       p.inputAmount,
       p.quoteJson,
       nowIso(),
-    );
+    ],
+  );
 
-  const markFailed = (reason: string) => {
-    db().prepare("UPDATE trade_intents SET status = 'failed' WHERE id = ?").run(intentId);
+  const markFailed = async (reason: string) => {
+    await execute("UPDATE trade_intents SET status = 'failed' WHERE id = $1", [intentId]);
     return reason;
   };
 
@@ -91,22 +90,21 @@ export async function POST(req: NextRequest) {
     signature = await conn.sendRawTransaction(raw, { skipPreflight: false, maxRetries: 3 });
   } catch (err) {
     const message = err instanceof Error ? err.message : "broadcast failed";
-    markFailed(message);
+    await markFailed(message);
     return NextResponse.json({ error: message, tradeIntentId: intentId, recorded: true }, { status: 502 });
   }
 
   const confirmation = await confirmSignature(conn, signature);
 
   if (confirmation.confirmed) {
-    db().prepare("UPDATE trade_intents SET status = 'confirmed' WHERE id = ?").run(intentId);
-    db()
-      .prepare(
-        `INSERT INTO trade_receipts (id, trade_intent_id, signature, slot, confirmation_status, confirmed_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(newId("rcpt"), intentId, signature, confirmation.slot ?? null, "confirmed", nowIso());
+    await execute("UPDATE trade_intents SET status = 'confirmed' WHERE id = $1", [intentId]);
+    await execute(
+      `INSERT INTO trade_receipts (id, trade_intent_id, signature, slot, confirmation_status, confirmed_at)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [newId("rcpt"), intentId, signature, confirmation.slot ?? null, "confirmed", nowIso()],
+    );
   } else {
-    db().prepare("UPDATE trade_intents SET status = 'failed' WHERE id = ?").run(intentId);
+    await execute("UPDATE trade_intents SET status = 'failed' WHERE id = $1", [intentId]);
   }
 
   return NextResponse.json({
@@ -126,27 +124,27 @@ export async function POST(req: NextRequest) {
  * on demand with `metadata_source` recording that fact rather than being
  * presented as a verified mainnet token.
  */
-function ensureTokenForMint(primaryMint: string, fallbackMint: string): string {
+async function ensureTokenForMint(primaryMint: string, fallbackMint: string): Promise<string> {
   const mint = primaryMint === WSOL_MINT.toBase58() ? fallbackMint : primaryMint;
 
-  const existing = db()
-    .prepare("SELECT id FROM tokens WHERE network = ? AND address = ?")
-    .get("solana-devnet", mint) as { id: string } | undefined;
+  const existing = await queryOne<{ id: string }>(
+    "SELECT id FROM tokens WHERE network = $1 AND address = $2",
+    ["solana-devnet", mint],
+  );
   if (existing) return existing.id;
 
   const id = newId("tok");
   const isTest = mint === TEST_MINT.toBase58();
-  db()
-    .prepare(
-      `INSERT INTO tokens (id, network, address, symbol, name, coingecko_id, decimals, metadata_source)
-       VALUES (?, 'solana-devnet', ?, ?, ?, NULL, NULL, ?)`,
-    )
-    .run(
+  await execute(
+    `INSERT INTO tokens (id, network, address, symbol, name, coingecko_id, decimals, metadata_source, is_demo)
+     VALUES ($1, 'solana-devnet', $2, $3, $4, NULL, NULL, $5, true)`,
+    [
       id,
       mint,
       isTest ? "TEST" : mint.slice(0, 4),
       isTest ? "Devnet test token (Raydium CPMM demo pool)" : `Devnet token ${mint.slice(0, 8)}`,
       "devnet-registry:auto",
-    );
+    ],
+  );
   return id;
 }

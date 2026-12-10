@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export async function POST(req: NextRequest, ctx: { params: Promise<{ takeId: string }> }) {
   const { takeId } = await ctx.params;
 
-  const take = getTake(takeId);
+  const take = await getTake(takeId);
   if (!take) return NextResponse.json({ error: "unknown take" }, { status: 404 });
 
   const accountId = await currentAccountId();
@@ -23,7 +23,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ takeId: st
     return NextResponse.json({ error: "sign in with a Solana wallet first" }, { status: 401 });
   }
 
-  const created = endorse(takeId, accountId);
+  const created = await endorse(takeId, accountId);
   const raw = req.headers.get("content-type") ?? "";
 
   if (raw.includes("application/json")) {
@@ -36,6 +36,6 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ takeId: st
   const { takeId } = await ctx.params;
   const accountId = await currentAccountId();
   return NextResponse.json({
-    endorsed: accountId ? hasEndorsed(takeId, accountId) : false,
+    endorsed: accountId ? await hasEndorsed(takeId, accountId) : false,
   });
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { clearSessionCookie, currentAccountId } from "@/lib/session";
 import { getAccount } from "@/lib/repo";
-import { db } from "@/lib/db";
+import { queryOne } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -15,14 +15,13 @@ export async function GET() {
   const accountId = await currentAccountId();
   if (!accountId) return NextResponse.json({ signedIn: false });
 
-  const account = getAccount(accountId);
+  const account = await getAccount(accountId);
   if (!account) return NextResponse.json({ signedIn: false });
 
-  const wallet = db()
-    .prepare(
-      "SELECT wallet_address, network FROM wallet_identities WHERE account_id = ? ORDER BY verified_at ASC LIMIT 1",
-    )
-    .get(accountId) as { wallet_address: string; network: string } | undefined;
+  const wallet = await queryOne<{ wallet_address: string; network: string }>(
+    "SELECT wallet_address, network FROM wallet_identities WHERE account_id = $1 ORDER BY verified_at ASC LIMIT 1",
+    [accountId],
+  );
 
   return NextResponse.json({
     signedIn: true,

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { currentAccountId } from "@/lib/session";
-import { createTake, getToken, insertSnapshot, listRootTakesForToken, recentTakes } from "@/lib/repo";
+import { createTake, getToken, getTokenById, insertSnapshot, listRootTakesForToken, recentTakes } from "@/lib/repo";
 import { marketForToken } from "@/lib/market";
 import type { ForecastSpec } from "@/lib/types";
 
@@ -41,7 +41,7 @@ const CreateTakeSchema = z.object({
 
 export async function GET(req: NextRequest) {
   const tokenId = req.nextUrl.searchParams.get("tokenId");
-  const takes = tokenId ? listRootTakesForToken(tokenId) : recentTakes(30);
+  const takes = tokenId ? await listRootTakesForToken(tokenId) : await recentTakes(30);
   return NextResponse.json({ takes });
 }
 
@@ -67,14 +67,18 @@ export async function POST(req: NextRequest) {
   }
   const input = parsed.data;
 
-  const token = getToken("solana-mainnet-beta", input.tokenId);
-  const tokenRow = token ?? getTokenById(input.tokenId);
+  // input.tokenId may be a row id or a mint address; resolve both without
+  // assuming the network, because devnet tokens are registered too.
+  const tokenRow =
+    (await getTokenById(input.tokenId)) ??
+    (await getToken("solana-mainnet-beta", input.tokenId)) ??
+    (await getToken("solana-devnet", input.tokenId));
   if (!tokenRow) return NextResponse.json({ error: "unknown token" }, { status: 404 });
 
   // Evidence must be anchored to a real, stored snapshot taken at publication.
   const market = await marketForToken(tokenRow.id);
   const snapshotId = market.payload
-    ? insertSnapshot({
+    ? await insertSnapshot({
         tokenId: tokenRow.id,
         provider: "CoinGecko",
         payload: market.payload,
@@ -125,7 +129,7 @@ export async function POST(req: NextRequest) {
     retrieved_at: new Date().toISOString(),
   }));
 
-  const takeId = createTake({
+  const takeId = await createTake({
     tokenId: tokenRow.id,
     authorType: "human",
     authorId: accountId,
@@ -143,9 +147,3 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ ok: true, takeId }, { status: 201 });
 }
 
-function getTokenById(id: string) {
-  const { db } = require("@/lib/db") as typeof import("@/lib/db");
-  return db().prepare("SELECT * FROM tokens WHERE id = ?").get(id) as
-    | { id: string; coingecko_id: string | null }
-    | undefined;
-}

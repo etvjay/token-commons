@@ -1,6 +1,6 @@
 import { fetchSnapshot } from "./coingecko";
-import { db, newId, nowIso } from "./db";
-import { getSnapshot, getTake, insertSnapshot, upsertEvaluation } from "./repo";
+import { execute, nowIso } from "./db";
+import { getSnapshot, getTake, getTokenById, insertSnapshot, parseJsonColumn, upsertEvaluation } from "./repo";
 import { parseForecast } from "./types";
 
 /**
@@ -22,7 +22,7 @@ export interface EvalSummary {
 }
 
 export async function evaluateTake(takeId: string): Promise<EvalSummary> {
-  const take = getTake(takeId);
+  const take = await getTake(takeId);
   if (!take) return { takeId, result: "not_evaluable", reason: "take_not_found" };
 
   const now = Date.now();
@@ -37,7 +37,7 @@ export async function evaluateTake(takeId: string): Promise<EvalSummary> {
 
   const forecast = parseForecast(take.forecast_spec_json);
   if (!forecast) {
-    upsertEvaluation({
+    await upsertEvaluation({
       take_id: takeId,
       evaluation_policy_version: POLICY_VERSION,
       baseline_snapshot_id: take.baseline_snapshot_id,
@@ -53,20 +53,19 @@ export async function evaluateTake(takeId: string): Promise<EvalSummary> {
         note: "No structured forecast_spec was declared, so no numeric outcome can be asserted. Argument quality is a separate signal.",
       }),
     });
-    db().prepare("UPDATE takes SET status = 'resolved' WHERE id = ?").run(takeId);
+    await execute("UPDATE takes SET status = 'resolved' WHERE id = $1", [takeId]);
     return { takeId, result: "not_evaluable", reason: "no_forecast_spec" };
   }
 
-  const baseline = getSnapshot(take.baseline_snapshot_id);
-  const baselineValue = baseline
-    ? (JSON.parse(baseline.payload_json).current_price as number | null)
+  const baseline = await getSnapshot(take.baseline_snapshot_id);
+  const baselinePayload = baseline
+    ? parseJsonColumn<{ current_price?: number | null }>(baseline.payload_json)
     : null;
+  const baselineValue = baselinePayload?.current_price ?? null;
 
   // Capture a *fresh* snapshot at evaluation time and store it, so the verdict
   // is reproducible from data rather than a transient API read.
-  const token = db()
-    .prepare("SELECT coingecko_id, id FROM tokens WHERE id = ?")
-    .get(take.token_id) as { coingecko_id: string | null; id: string } | undefined;
+  const token = await getTokenById(take.token_id);
 
   if (!token?.coingecko_id) {
     return { takeId, result: "not_evaluable", reason: "token_has_no_coingecko_id" };
@@ -78,7 +77,7 @@ export async function evaluateTake(takeId: string): Promise<EvalSummary> {
 
   try {
     const snap = await fetchSnapshot(token.coingecko_id);
-    evalSnapshotId = insertSnapshot({
+    evalSnapshotId = await insertSnapshot({
       tokenId: token.id,
       provider: "CoinGecko",
       payload: snap,
@@ -91,7 +90,7 @@ export async function evaluateTake(takeId: string): Promise<EvalSummary> {
   }
 
   if (observed === null || Number.isNaN(observed)) {
-    upsertEvaluation({
+    await upsertEvaluation({
       take_id: takeId,
       evaluation_policy_version: POLICY_VERSION,
       baseline_snapshot_id: take.baseline_snapshot_id,
@@ -115,7 +114,7 @@ export async function evaluateTake(takeId: string): Promise<EvalSummary> {
   const cmp = compare(observed, forecast);
   const result: "met" | "not_met" = cmp ? "met" : "not_met";
 
-  upsertEvaluation({
+  await upsertEvaluation({
     take_id: takeId,
     evaluation_policy_version: POLICY_VERSION,
     baseline_snapshot_id: take.baseline_snapshot_id,
@@ -135,7 +134,7 @@ export async function evaluateTake(takeId: string): Promise<EvalSummary> {
     }),
   });
 
-  db().prepare("UPDATE takes SET status = 'resolved' WHERE id = ?").run(takeId);
+  await execute("UPDATE takes SET status = 'resolved' WHERE id = $1", [takeId]);
   return { takeId, result, reason: "evaluated" };
 }
 

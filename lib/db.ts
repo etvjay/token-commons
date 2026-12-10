@@ -1,210 +1,116 @@
-import Database from "better-sqlite3";
+import { Pool, type PoolClient, type QueryResultRow } from "pg";
 import fs from "node:fs";
 import path from "node:path";
 
-const DB_PATH = process.env.DATABASE_PATH
-  ? path.resolve(process.cwd(), process.env.DATABASE_PATH)
-  : path.join(process.cwd(), "data", "token-commons.db");
+/**
+ * PostgreSQL access.
+ *
+ * ARCHITECTURE.md specifies a managed PostgreSQL database; this module is the
+ * only place that knows about the connection. Everything above it speaks SQL and
+ * receives plain objects.
+ *
+ * The schema is applied idempotently on first use so a fresh database boots from
+ * an empty instance, which is what makes the demo reproducible (§9).
+ */
 
-let _db: Database.Database | null = null;
+const CONNECTION_STRING =
+  process.env.DATABASE_URL ??
+  "postgresql://tokencommons:tc_dev_local_only@127.0.0.1:5432/token_commons";
 
-const SCHEMA = `
-PRAGMA journal_mode = WAL;
-PRAGMA foreign_keys = ON;
+let _pool: Pool | null = null;
+let _schemaReady: Promise<void> | null = null;
 
-CREATE TABLE IF NOT EXISTS accounts (
-  id TEXT PRIMARY KEY,
-  display_name TEXT,
-  created_at TEXT NOT NULL
-);
+function pool(): Pool {
+  if (_pool) return _pool;
+  _pool = new Pool({
+    connectionString: CONNECTION_STRING,
+    max: 10,
+    // A short timeout keeps a misconfigured database from hanging a page render.
+    connectionTimeoutMillis: 10_000,
+    idleTimeoutMillis: 30_000,
+  });
+  return _pool;
+}
 
-CREATE TABLE IF NOT EXISTS wallet_identities (
-  id TEXT PRIMARY KEY,
-  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  network TEXT NOT NULL,
-  wallet_address TEXT NOT NULL,
-  verified_at TEXT NOT NULL,
-  is_payout_wallet INTEGER NOT NULL DEFAULT 0,
-  UNIQUE (network, wallet_address)
-);
-CREATE INDEX IF NOT EXISTS idx_wallet_account ON wallet_identities(account_id);
+function schemaSql(): string {
+  // Resolve relative to this module so the schema is found regardless of cwd.
+  const candidates = [
+    path.join(process.cwd(), "lib", "schema.sql"),
+    path.join(process.cwd(), "token-commons", "lib", "schema.sql"),
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return fs.readFileSync(/*turbopackIgnore: true*/ p, "utf8");
+  }
+  throw new Error("lib/schema.sql not found");
+}
 
--- At most one payout wallet per account per network.
-CREATE UNIQUE INDEX IF NOT EXISTS uniq_payout_per_account_network
-  ON wallet_identities(account_id, network)
-  WHERE is_payout_wallet = 1;
+/**
+ * Apply the schema once per process.
+ *
+ * Every statement is `CREATE ... IF NOT EXISTS`, so this is safe to run on an
+ * already-migrated database and safe when two requests race.
+ */
+async function ensureSchema(): Promise<void> {
+  if (!_schemaReady) {
+    _schemaReady = (async () => {
+      const sql = schemaSql();
+      const client = await pool().connect();
+      try {
+        await client.query(sql);
+      } finally {
+        client.release();
+      }
+    })();
+  }
+  return _schemaReady;
+}
 
-CREATE TABLE IF NOT EXISTS tokens (
-  id TEXT PRIMARY KEY,
-  network TEXT NOT NULL,
-  address TEXT NOT NULL,
-  symbol TEXT NOT NULL,
-  name TEXT NOT NULL,
-  coingecko_id TEXT,
-  decimals INTEGER,
-  metadata_source TEXT NOT NULL,
-  UNIQUE (network, address)
-);
+/** Run a parameterised query and return the rows as typed objects. */
+export async function query<T extends QueryResultRow = QueryResultRow>(
+  sql: string,
+  params: unknown[] = [],
+): Promise<T[]> {
+  await ensureSchema();
+  const res = await pool().query<T>(sql, params as unknown[]);
+  return res.rows;
+}
 
-CREATE TABLE IF NOT EXISTS market_snapshots (
-  id TEXT PRIMARY KEY,
-  token_id TEXT NOT NULL REFERENCES tokens(id) ON DELETE CASCADE,
-  provider TEXT NOT NULL,
-  payload_json TEXT NOT NULL,
-  observed_at TEXT,
-  retrieved_at TEXT NOT NULL,
-  source_endpoint TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_snapshot_token ON market_snapshots(token_id, retrieved_at DESC);
+/** Return the first row, or undefined. Reads better than `rows[0]` at call sites. */
+export async function queryOne<T extends QueryResultRow = QueryResultRow>(
+  sql: string,
+  params: unknown[] = [],
+): Promise<T | undefined> {
+  const rows = await query<T>(sql, params);
+  return rows[0];
+}
 
-CREATE TABLE IF NOT EXISTS token_events (
-  id TEXT PRIMARY KEY,
-  token_id TEXT NOT NULL REFERENCES tokens(id) ON DELETE CASCADE,
-  event_type TEXT NOT NULL,
-  title TEXT NOT NULL,
-  summary TEXT,
-  source_provider TEXT NOT NULL,
-  source_ref TEXT,
-  source_url TEXT,
-  occurred_at TEXT,
-  published_at TEXT,
-  retrieved_at TEXT NOT NULL,
-  payload_json TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_events_token ON token_events(token_id, retrieved_at DESC);
+/** Number of rows affected by an INSERT/UPDATE/DELETE. */
+export async function execute(sql: string, params: unknown[] = []): Promise<number> {
+  await ensureSchema();
+  const res = await pool().query(sql, params as unknown[]);
+  return res.rowCount ?? 0;
+}
 
-CREATE TABLE IF NOT EXISTS takes (
-  id TEXT PRIMARY KEY,
-  token_id TEXT NOT NULL REFERENCES tokens(id) ON DELETE CASCADE,
-  author_type TEXT NOT NULL CHECK (author_type IN ('human','agent')),
-  author_id TEXT NOT NULL,
-  title TEXT NOT NULL,
-  body TEXT NOT NULL,
-  stance TEXT NOT NULL CHECK (stance IN ('bullish','bearish','neutral')),
-  horizon_type TEXT NOT NULL CHECK (horizon_type IN ('duration','timestamp')),
-  horizon_value TEXT NOT NULL,
-  horizon_at TEXT NOT NULL,
-  invalidation_conditions_json TEXT NOT NULL,
-  forecast_spec_json TEXT,
-  baseline_snapshot_id TEXT REFERENCES market_snapshots(id),
-  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved','withdrawn','superseded')),
-  parent_take_id TEXT REFERENCES takes(id),
-  version_of_take_id TEXT REFERENCES takes(id),
-  created_at TEXT NOT NULL
-);
--- No uniqueness on token_id or (token_id, author_id): many competing root Takes are allowed.
-CREATE INDEX IF NOT EXISTS idx_takes_token ON takes(token_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_takes_parent ON takes(parent_take_id);
-
-CREATE TABLE IF NOT EXISTS take_evidence (
-  id TEXT PRIMARY KEY,
-  take_id TEXT NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL,
-  claim TEXT NOT NULL,
-  provider TEXT NOT NULL,
-  source_ref TEXT,
-  source_url TEXT,
-  observed_at TEXT,
-  retrieved_at TEXT NOT NULL,
-  payload_json TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_evidence_take ON take_evidence(take_id);
-
-CREATE TABLE IF NOT EXISTS take_event_links (
-  take_id TEXT NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
-  event_id TEXT NOT NULL REFERENCES token_events(id) ON DELETE CASCADE,
-  relationship TEXT NOT NULL DEFAULT 'context',
-  created_at TEXT NOT NULL,
-  PRIMARY KEY (take_id, event_id)
-);
-
-CREATE TABLE IF NOT EXISTS take_endorsements (
-  take_id TEXT NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
-  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  created_at TEXT NOT NULL,
-  PRIMARY KEY (take_id, account_id)
-);
-
-CREATE TABLE IF NOT EXISTS take_challenges (
-  id TEXT PRIMARY KEY,
-  take_id TEXT NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
-  author_type TEXT NOT NULL CHECK (author_type IN ('human','agent')),
-  author_id TEXT NOT NULL,
-  body TEXT NOT NULL,
-  evidence_refs_json TEXT,
-  response_body TEXT,
-  responded_at TEXT,
-  created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_challenge_take ON take_challenges(take_id, created_at DESC);
-
-CREATE TABLE IF NOT EXISTS agents (
-  id TEXT PRIMARY KEY,
-  name TEXT NOT NULL,
-  operator_account_id TEXT REFERENCES accounts(id),
-  description TEXT NOT NULL,
-  model_label TEXT NOT NULL,
-  mandate_json TEXT,
-  created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS take_evaluations (
-  id TEXT PRIMARY KEY,
-  take_id TEXT NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
-  evaluation_policy_version TEXT NOT NULL,
-  baseline_snapshot_id TEXT,
-  evaluation_snapshot_id TEXT,
-  metric TEXT,
-  operator TEXT,
-  target TEXT,
-  baseline_value REAL,
-  observed_value REAL,
-  result TEXT NOT NULL CHECK (result IN ('met','not_met','inconclusive','not_evaluable')),
-  methodology_json TEXT NOT NULL,
-  evaluated_at TEXT NOT NULL
-);
-CREATE UNIQUE INDEX IF NOT EXISTS uniq_eval_take_policy ON take_evaluations(take_id, evaluation_policy_version);
-
-CREATE TABLE IF NOT EXISTS trade_intents (
-  id TEXT PRIMARY KEY,
-  account_id TEXT NOT NULL REFERENCES accounts(id),
-  take_id TEXT REFERENCES takes(id) ON DELETE SET NULL,
-  token_id TEXT NOT NULL REFERENCES tokens(id),
-  action TEXT NOT NULL CHECK (action IN ('buy','sell')),
-  input_mint TEXT NOT NULL,
-  output_mint TEXT NOT NULL,
-  input_amount TEXT NOT NULL,
-  quote_json TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'quoted'
-    CHECK (status IN ('quoted','awaiting_signature','submitted','confirmed','failed')),
-  created_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS trade_receipts (
-  id TEXT PRIMARY KEY,
-  trade_intent_id TEXT NOT NULL REFERENCES trade_intents(id) ON DELETE CASCADE,
-  signature TEXT NOT NULL UNIQUE,
-  slot INTEGER,
-  confirmation_status TEXT NOT NULL,
-  confirmed_at TEXT
-);
-
-CREATE TABLE IF NOT EXISTS nonces (
-  nonce TEXT PRIMARY KEY,
-  wallet_address TEXT NOT NULL,
-  message TEXT NOT NULL,
-  expires_at TEXT NOT NULL,
-  used_at TEXT
-);
-`;
-
-export function db(): Database.Database {
-  if (_db) return _db;
-  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-  const instance = new Database(DB_PATH);
-  instance.exec(SCHEMA);
-  _db = instance;
-  return instance;
+/**
+ * Run several statements in one transaction.
+ *
+ * Used for Take creation (take + evidence atomically) so a partial Take can
+ * never exist.
+ */
+export async function transaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
+  await ensureSchema();
+  const client = await pool().connect();
+  try {
+    await client.query("BEGIN");
+    const result = await fn(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 export function newId(prefix: string): string {
@@ -215,7 +121,16 @@ export function nowIso(): string {
   return new Date().toISOString();
 }
 
-export function isDbSeeded(): boolean {
-  const row = db().prepare("SELECT COUNT(*) AS n FROM tokens").get() as { n: number };
-  return row.n > 0;
+export async function isDbSeeded(): Promise<boolean> {
+  const row = await queryOne<{ n: string }>("SELECT COUNT(*)::text AS n FROM tokens");
+  return Number(row?.n ?? "0") > 0;
+}
+
+/** Close the pool. Used by one-shot scripts so they exit instead of hanging. */
+export async function closePool(): Promise<void> {
+  if (_pool) {
+    await _pool.end();
+    _pool = null;
+    _schemaReady = null;
+  }
 }

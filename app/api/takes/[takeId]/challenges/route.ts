@@ -20,7 +20,7 @@ const ChallengeSchema = z.object({
 export async function POST(req: NextRequest, ctx: { params: Promise<{ takeId: string }> }) {
   const { takeId } = await ctx.params;
 
-  const take = getTake(takeId);
+  const take = await getTake(takeId);
   if (!take) return NextResponse.json({ error: "unknown take" }, { status: 404 });
 
   const raw = req.headers.get("content-type") ?? "";
@@ -55,7 +55,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ takeId: st
     return NextResponse.json({ error: "sign in with a Solana wallet first" }, { status: 401 });
   }
 
-  const id = createChallenge({
+  const id = await createChallenge({
     takeId,
     authorType: "human",
     authorId: accountId,
@@ -71,5 +71,5 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ takeId: st
 
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ takeId: string }> }) {
   const { takeId } = await ctx.params;
-  return NextResponse.json({ challenges: listChallenges(takeId) });
+  return NextResponse.json({ challenges: await listChallenges(takeId) });
 }

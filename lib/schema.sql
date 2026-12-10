@@ -1,19 +1,27 @@
-PRAGMA journal_mode = WAL;
-PRAGMA foreign_keys = ON;
+-- Token Commons — PostgreSQL schema
+-- ARCHITECTURE.md §3. Managed PostgreSQL is specified at ARCHITECTURE.md:45.
+--
+-- Conventions:
+--   * text ids with a type prefix (acc_, tok_, take_, ...) generated in app code,
+--     so the same id works across environments and is readable in logs.
+--   * timestamptz everywhere; the app writes ISO-8601 UTC.
+--   * jsonb for structured payloads so they can be queried, not just stored.
+--   * booleans are real booleans, not 0/1 integers.
+--   * token amounts are numeric/text, never floating point.
 
 CREATE TABLE IF NOT EXISTS accounts (
-  id TEXT PRIMARY KEY,
-  display_name TEXT,
-  created_at TEXT NOT NULL
+  id            text PRIMARY KEY,
+  display_name  text,
+  created_at    timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS wallet_identities (
-  id TEXT PRIMARY KEY,
-  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  network TEXT NOT NULL,
-  wallet_address TEXT NOT NULL,
-  verified_at TEXT NOT NULL,
-  is_payout_wallet INTEGER NOT NULL DEFAULT 0,
+  id                      text PRIMARY KEY,
+  account_id              text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  network                 text NOT NULL,
+  wallet_address          text NOT NULL,
+  verified_at             timestamptz NOT NULL DEFAULT now(),
+  is_payout_wallet        boolean NOT NULL DEFAULT false,
   UNIQUE (network, wallet_address)
 );
 CREATE INDEX IF NOT EXISTS idx_wallet_account ON wallet_identities(account_id);
@@ -21,167 +29,233 @@ CREATE INDEX IF NOT EXISTS idx_wallet_account ON wallet_identities(account_id);
 -- At most one payout wallet per account per network.
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_payout_per_account_network
   ON wallet_identities(account_id, network)
-  WHERE is_payout_wallet = 1;
+  WHERE is_payout_wallet = true;
 
 CREATE TABLE IF NOT EXISTS tokens (
-  id TEXT PRIMARY KEY,
-  network TEXT NOT NULL,
-  address TEXT NOT NULL,
-  symbol TEXT NOT NULL,
-  name TEXT NOT NULL,
-  coingecko_id TEXT,
-  decimals INTEGER,
-  metadata_source TEXT NOT NULL,
+  id               text PRIMARY KEY,
+  network          text NOT NULL,
+  address          text NOT NULL,
+  symbol           text NOT NULL,
+  name             text NOT NULL,
+  coingecko_id     text,
+  decimals         integer,
+  metadata_source  text NOT NULL,
+  is_demo          boolean NOT NULL DEFAULT false,
   UNIQUE (network, address)
 );
 
 CREATE TABLE IF NOT EXISTS market_snapshots (
-  id TEXT PRIMARY KEY,
-  token_id TEXT NOT NULL REFERENCES tokens(id) ON DELETE CASCADE,
-  provider TEXT NOT NULL,
-  payload_json TEXT NOT NULL,
-  observed_at TEXT,
-  retrieved_at TEXT NOT NULL,
-  source_endpoint TEXT NOT NULL
+  id             text PRIMARY KEY,
+  token_id       text NOT NULL REFERENCES tokens(id) ON DELETE CASCADE,
+  provider       text NOT NULL,
+  payload_json   jsonb NOT NULL,
+  observed_at    timestamptz,
+  retrieved_at   timestamptz NOT NULL DEFAULT now(),
+  source_endpoint text NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_snapshot_token ON market_snapshots(token_id, retrieved_at DESC);
 
 CREATE TABLE IF NOT EXISTS token_events (
-  id TEXT PRIMARY KEY,
-  token_id TEXT NOT NULL REFERENCES tokens(id) ON DELETE CASCADE,
-  event_type TEXT NOT NULL,
-  title TEXT NOT NULL,
-  summary TEXT,
-  source_provider TEXT NOT NULL,
-  source_ref TEXT,
-  source_url TEXT,
-  occurred_at TEXT,
-  published_at TEXT,
-  retrieved_at TEXT NOT NULL,
-  payload_json TEXT
+  id               text PRIMARY KEY,
+  token_id         text NOT NULL REFERENCES tokens(id) ON DELETE CASCADE,
+  event_type       text NOT NULL,
+  title            text NOT NULL,
+  summary          text,
+  source_provider  text NOT NULL,
+  source_ref       text,
+  source_url       text,
+  occurred_at      timestamptz,
+  published_at     timestamptz,
+  retrieved_at     timestamptz NOT NULL DEFAULT now(),
+  payload_json     jsonb,
+  is_demo          boolean NOT NULL DEFAULT false
 );
 CREATE INDEX IF NOT EXISTS idx_events_token ON token_events(token_id, retrieved_at DESC);
 
 CREATE TABLE IF NOT EXISTS takes (
-  id TEXT PRIMARY KEY,
-  token_id TEXT NOT NULL REFERENCES tokens(id) ON DELETE CASCADE,
-  author_type TEXT NOT NULL CHECK (author_type IN ('human','agent')),
-  author_id TEXT NOT NULL,
-  title TEXT NOT NULL,
-  body TEXT NOT NULL,
-  stance TEXT NOT NULL CHECK (stance IN ('bullish','bearish','neutral')),
-  horizon_type TEXT NOT NULL CHECK (horizon_type IN ('duration','timestamp')),
-  horizon_value TEXT NOT NULL,
-  horizon_at TEXT NOT NULL,
-  invalidation_conditions_json TEXT NOT NULL,
-  forecast_spec_json TEXT,
-  baseline_snapshot_id TEXT REFERENCES market_snapshots(id),
-  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved','withdrawn','superseded')),
-  parent_take_id TEXT REFERENCES takes(id),
-  version_of_take_id TEXT REFERENCES takes(id),
-  created_at TEXT NOT NULL
+  id                            text PRIMARY KEY,
+  token_id                      text NOT NULL REFERENCES tokens(id) ON DELETE CASCADE,
+  author_type                   text NOT NULL CHECK (author_type IN ('human','agent')),
+  author_id                     text NOT NULL,
+  title                         text NOT NULL,
+  body                          text NOT NULL,
+  stance                        text NOT NULL CHECK (stance IN ('bullish','bearish','neutral')),
+  horizon_type                  text NOT NULL CHECK (horizon_type IN ('duration','timestamp')),
+  horizon_value                 text NOT NULL,
+  horizon_at                    timestamptz NOT NULL,
+  invalidation_conditions_json  jsonb NOT NULL DEFAULT '[]'::jsonb,
+  forecast_spec_json            jsonb,
+  baseline_snapshot_id          text REFERENCES market_snapshots(id),
+  status                        text NOT NULL DEFAULT 'open'
+                                  CHECK (status IN ('open','resolved','withdrawn','superseded')),
+  parent_take_id                text REFERENCES takes(id),
+  version_of_take_id            text REFERENCES takes(id),
+  is_demo                       boolean NOT NULL DEFAULT false,
+  created_at                    timestamptz NOT NULL DEFAULT now()
 );
--- No uniqueness on token_id or (token_id, author_id): many competing root Takes are allowed.
+-- No uniqueness on token_id or (token_id, author_id): many competing root Takes allowed (D-011).
 CREATE INDEX IF NOT EXISTS idx_takes_token ON takes(token_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_takes_parent ON takes(parent_take_id);
 
 CREATE TABLE IF NOT EXISTS take_evidence (
-  id TEXT PRIMARY KEY,
-  take_id TEXT NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL,
-  claim TEXT NOT NULL,
-  provider TEXT NOT NULL,
-  source_ref TEXT,
-  source_url TEXT,
-  observed_at TEXT,
-  retrieved_at TEXT NOT NULL,
-  payload_json TEXT
+  id            text PRIMARY KEY,
+  take_id       text NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
+  kind          text NOT NULL,
+  claim         text NOT NULL,
+  provider      text NOT NULL,
+  source_ref    text,
+  source_url    text,
+  observed_at   timestamptz,
+  retrieved_at  timestamptz NOT NULL DEFAULT now(),
+  payload_json  jsonb
 );
 CREATE INDEX IF NOT EXISTS idx_evidence_take ON take_evidence(take_id);
 
 CREATE TABLE IF NOT EXISTS take_event_links (
-  take_id TEXT NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
-  event_id TEXT NOT NULL REFERENCES token_events(id) ON DELETE CASCADE,
-  relationship TEXT NOT NULL DEFAULT 'context',
-  created_at TEXT NOT NULL,
+  take_id       text NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
+  event_id      text NOT NULL REFERENCES token_events(id) ON DELETE CASCADE,
+  relationship  text NOT NULL DEFAULT 'context'
+                  CHECK (relationship IN ('supports','contradicts','context')),
+  created_at    timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (take_id, event_id)
 );
 
 CREATE TABLE IF NOT EXISTS take_endorsements (
-  take_id TEXT NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
-  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-  created_at TEXT NOT NULL,
+  take_id     text NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
+  account_id  text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  created_at  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (take_id, account_id)
 );
 
 CREATE TABLE IF NOT EXISTS take_challenges (
-  id TEXT PRIMARY KEY,
-  take_id TEXT NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
-  author_type TEXT NOT NULL CHECK (author_type IN ('human','agent')),
-  author_id TEXT NOT NULL,
-  body TEXT NOT NULL,
-  evidence_refs_json TEXT,
-  response_body TEXT,
-  responded_at TEXT,
-  created_at TEXT NOT NULL
+  id                 text PRIMARY KEY,
+  take_id            text NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
+  author_type        text NOT NULL CHECK (author_type IN ('human','agent')),
+  author_id          text NOT NULL,
+  body               text NOT NULL,
+  evidence_refs_json jsonb,
+  response_body      text,
+  responded_at       timestamptz,
+  is_demo            boolean NOT NULL DEFAULT false,
+  created_at         timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_challenge_take ON take_challenges(take_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS agents (
-  id TEXT PRIMARY KEY,
-  name TEXT NOT NULL,
-  operator_account_id TEXT REFERENCES accounts(id),
-  description TEXT NOT NULL,
-  model_label TEXT NOT NULL,
-  mandate_json TEXT,
-  created_at TEXT NOT NULL
+  id                   text PRIMARY KEY,
+  name                 text NOT NULL,
+  operator_account_id  text REFERENCES accounts(id),
+  description          text NOT NULL,
+  model_label          text NOT NULL,
+  mandate_json         jsonb,
+  is_demo              boolean NOT NULL DEFAULT false,
+  created_at           timestamptz NOT NULL DEFAULT now()
 );
+
+-- ARCHITECTURE §3: trace an agent Take back to the snapshot that produced it.
+CREATE TABLE IF NOT EXISTS agent_runs (
+  id                 text PRIMARY KEY,
+  agent_id           text NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+  token_id           text NOT NULL REFERENCES tokens(id) ON DELETE CASCADE,
+  input_snapshot_id  text REFERENCES market_snapshots(id),
+  output_take_id     text REFERENCES takes(id) ON DELETE SET NULL,
+  status             text NOT NULL DEFAULT 'pending'
+                       CHECK (status IN ('pending','running','published','abstained','failed')),
+  abstain_reason     text,
+  prompt_meta_json   jsonb,
+  created_at         timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_agent_runs_agent ON agent_runs(agent_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS take_evaluations (
-  id TEXT PRIMARY KEY,
-  take_id TEXT NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
-  evaluation_policy_version TEXT NOT NULL,
-  baseline_snapshot_id TEXT,
-  evaluation_snapshot_id TEXT,
-  metric TEXT,
-  operator TEXT,
-  target TEXT,
-  baseline_value REAL,
-  observed_value REAL,
-  result TEXT NOT NULL CHECK (result IN ('met','not_met','inconclusive','not_evaluable')),
-  methodology_json TEXT NOT NULL,
-  evaluated_at TEXT NOT NULL
+  id                        text PRIMARY KEY,
+  take_id                   text NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
+  evaluation_policy_version text NOT NULL,
+  baseline_snapshot_id      text,
+  evaluation_snapshot_id    text,
+  metric                    text,
+  operator                  text,
+  target                    text,
+  baseline_value            double precision,
+  observed_value            double precision,
+  result                    text NOT NULL
+                              CHECK (result IN ('met','not_met','inconclusive','not_evaluable')),
+  methodology_json          jsonb NOT NULL,
+  evaluated_at              timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS uniq_eval_take_policy ON take_evaluations(take_id, evaluation_policy_version);
+CREATE UNIQUE INDEX IF NOT EXISTS uniq_eval_take_policy
+  ON take_evaluations(take_id, evaluation_policy_version);
 
 CREATE TABLE IF NOT EXISTS trade_intents (
-  id TEXT PRIMARY KEY,
-  account_id TEXT NOT NULL REFERENCES accounts(id),
-  take_id TEXT REFERENCES takes(id) ON DELETE SET NULL,
-  token_id TEXT NOT NULL REFERENCES tokens(id),
-  action TEXT NOT NULL CHECK (action IN ('buy','sell')),
-  input_mint TEXT NOT NULL,
-  output_mint TEXT NOT NULL,
-  input_amount TEXT NOT NULL,
-  quote_json TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'quoted'
-    CHECK (status IN ('quoted','awaiting_signature','submitted','confirmed','failed')),
-  created_at TEXT NOT NULL
+  id            text PRIMARY KEY,
+  account_id    text NOT NULL REFERENCES accounts(id),
+  take_id       text REFERENCES takes(id) ON DELETE SET NULL,
+  token_id      text NOT NULL REFERENCES tokens(id),
+  action        text NOT NULL CHECK (action IN ('buy','sell')),
+  input_mint    text NOT NULL,
+  output_mint   text NOT NULL,
+  input_amount  text NOT NULL,
+  quote_json    jsonb NOT NULL,
+  status        text NOT NULL DEFAULT 'quoted'
+                  CHECK (status IN ('quoted','awaiting_signature','submitted','confirmed','failed')),
+  created_at    timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS trade_receipts (
-  id TEXT PRIMARY KEY,
-  trade_intent_id TEXT NOT NULL REFERENCES trade_intents(id) ON DELETE CASCADE,
-  signature TEXT NOT NULL UNIQUE,
-  slot INTEGER,
-  confirmation_status TEXT NOT NULL,
-  confirmed_at TEXT
+  id                  text PRIMARY KEY,
+  trade_intent_id     text NOT NULL REFERENCES trade_intents(id) ON DELETE CASCADE,
+  signature           text NOT NULL UNIQUE,
+  slot                bigint,
+  confirmation_status text NOT NULL,
+  confirmed_at        timestamptz
+);
+
+-- ARCHITECTURE §3: direct, verified, non-custodial contribution support.
+CREATE TABLE IF NOT EXISTS support_intents (
+  id                       text PRIMARY KEY,
+  payer_account_id         text NOT NULL REFERENCES accounts(id),
+  payer_wallet_address     text NOT NULL,
+  target_type              text NOT NULL CHECK (target_type IN ('take','challenge')),
+  target_take_id           text REFERENCES takes(id) ON DELETE CASCADE,
+  target_challenge_id      text REFERENCES take_challenges(id) ON DELETE CASCADE,
+  recipient_account_id     text NOT NULL REFERENCES accounts(id),
+  recipient_wallet_address text NOT NULL,
+  network                  text NOT NULL,
+  token_mint               text NOT NULL,
+  amount_atomic            numeric(40,0) NOT NULL,
+  status                   text NOT NULL DEFAULT 'awaiting_signature'
+                             CHECK (status IN ('awaiting_signature','submitted','confirmed','failed')),
+  tx_signature             text UNIQUE,
+  created_at               timestamptz NOT NULL DEFAULT now(),
+  confirmed_at             timestamptz,
+  -- exactly one target, never both and never neither
+  CONSTRAINT support_exactly_one_target CHECK (
+    (target_take_id IS NOT NULL)::int + (target_challenge_id IS NOT NULL)::int = 1
+  ),
+  -- a payer cannot support themself
+  CONSTRAINT support_no_self_payment CHECK (payer_account_id <> recipient_account_id)
+);
+CREATE INDEX IF NOT EXISTS idx_support_target_take ON support_intents(target_take_id);
+CREATE INDEX IF NOT EXISTS idx_support_target_challenge ON support_intents(target_challenge_id);
+
+CREATE TABLE IF NOT EXISTS paper_positions (
+  id                   text PRIMARY KEY,
+  account_id           text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  take_id              text NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
+  direction            text NOT NULL CHECK (direction IN ('supports','opposes')),
+  entry_price          double precision,
+  entry_at             timestamptz NOT NULL DEFAULT now(),
+  size_quote_currency  double precision,
+  status               text NOT NULL DEFAULT 'open'
+                         CHECK (status IN ('open','closed','resolved')),
+  resolved_price       double precision,
+  resolved_at          timestamptz
 );
 
 CREATE TABLE IF NOT EXISTS nonces (
-  nonce TEXT PRIMARY KEY,
-  wallet_address TEXT NOT NULL,
-  message TEXT NOT NULL,
-  expires_at TEXT NOT NULL,
-  used_at TEXT
+  nonce           text PRIMARY KEY,
+  wallet_address  text NOT NULL,
+  message         text NOT NULL,
+  expires_at      timestamptz NOT NULL,
+  used_at         timestamptz
 );

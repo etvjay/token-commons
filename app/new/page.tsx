@@ -10,7 +10,7 @@ export default async function NewTakePage({
   searchParams: Promise<{ token?: string; parent?: string }>;
 }) {
   const params = await searchParams;
-  const tokens = listTokens().map((t) => ({ id: t.id, symbol: t.symbol, name: t.name }));
+  const tokens = (await listTokens()).map((t) => ({ id: t.id, symbol: t.symbol, name: t.name }));
 
   const preselected = params.token && tokens.some((t) => t.id === params.token) ? params.token : null;
   const parentTakeId = params.parent ?? null;
