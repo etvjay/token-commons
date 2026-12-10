@@ -506,3 +506,34 @@ test("the timeout is configurable and defaults above reasoning-model needs", asy
   assert.match(src, /DEFAULT_MODEL_TIMEOUT_MS\s*=\s*120_000/);
   assert.match(src, /AGENT_MODEL_TIMEOUT_MS/);
 });
+
+/* ------------------------------ prompt/schema: reasoning-model realities */
+
+test("a long, honest abstention reason (>400 chars) passes the schema", () => {
+  const long = "The snapshot shows the 24h and 7d windows disagreeing on direction: the daily change is positive while the weekly change is negative, so no single directional claim is supported by these fields. ".repeat(3).slice(0, 900);
+  assert.ok(long.length > 400);
+  const parsed = ModelOutputSchema.safeParse({ decision: "abstain", abstain_reason: long });
+  assert.equal(parsed.success, true, JSON.stringify(parsed.success ? [] : parsed.error.issues));
+});
+
+test("an abstention up to 1500 chars passes; beyond is rejected", () => {
+  const ok = "x".repeat(1500);
+  assert.equal(ModelOutputSchema.safeParse({ decision: "abstain", abstain_reason: ok }).success, true);
+  const tooLong = "x".repeat(1501);
+  assert.equal(ModelOutputSchema.safeParse({ decision: "abstain", abstain_reason: tooLong }).success, false);
+});
+
+test("a direction word at the head of the clause still governs the number", () => {
+  // Real GLM phrasing: the direction is separated from the figure by a clause.
+  const thesis =
+    "SOL extended its decline, and momentum deteriorated over the past week with the weekly figure reaching 12.7657% while the daily move was 4.4629% and the price held at $59.07.";
+  const r = verifyTake(solTake(thesis), { snapshot: solSnapshot(), extraAllowed: [14] });
+  assert.equal(r.ok, true, JSON.stringify(r.problems));
+});
+
+test("the system prompt tells the model to preserve the sign or add a direction", () => {
+  return import("./prompt").then(({ AGENT_SYSTEM_PROMPT }) => {
+    assert.match(AGENT_SYSTEM_PROMPT, /including any minus sign/i);
+    assert.match(AGENT_SYSTEM_PROMPT, /direction word/i);
+  });
+});

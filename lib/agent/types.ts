@@ -43,10 +43,10 @@ const NumericFieldEnum = z.enum(CITABLE_FIELDS);
 export const ModelOutputSchema = z
   .object({
     decision: z.enum(["publish", "abstain"]),
-    // Any non-empty reason is acceptable: a real abstention ("thin", "no data")
-    // is often shorter than 3 characters, and rejecting it turns a valid
-    // abstention into a failed run.
-    abstain_reason: z.string().trim().min(1).max(400).optional(),
+    // Any non-empty reason is acceptable, and a reasoning model may write a
+    // long, genuinely honest abstention: a tight cap turns that into a failed
+    // run. Keep a generous ceiling rather than a prose-length limit.
+    abstain_reason: z.string().trim().min(1).max(1500).optional(),
     confidence: z.number().min(0).max(1).optional(),
     take: z
       .object({

@@ -74,12 +74,18 @@ const SCALE: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9, t: 1e12 };
  * checked against the sign of the field, never ignored.
  */
 const NEG_DIRECTION =
-  /\b(down|fell|fall|falling|dropped|drop|drops|declin\w*|decreas\w*|lower\w*|loss|losses|below|beneath|slid|slide|slipp\w*|sank|sink\w*|plung\w*|retreat\w*|tumbl\w*|negative)\b/gi;
+  /\b(down|fell|fall|falling|dropped|drop|drops|declin\w*|decreas\w*|lower\w*|loss|losses|below|beneath|slid|slide|slipp\w*|sank|sink\w*|plung\w*|retreat\w*|tumbl\w*|negative|deteriorat\w*|weaken\w*|soften\w*|slacken\w*|erod\w*|fade\w*|shrink\w*|contract\w*|slump\w*)\b/gi;
 const POS_DIRECTION =
-  /\b(up|rose|rise|rises|rising|gained?|gains|higher|above|climb\w*|increas\w*|surge\w*|rall\w*|advanc\w*|positive)\b/gi;
+  /\b(up|rose|rise|rises|rising|gained?|gains|higher|above|climb\w*|increas\w*|surge\w*|rall\w*|advanc\w*|positive|strengthen\w*|improv\w*|firm\w*|accelerat\w*)\b/gi;
 
-/** How far from a percentage a direction word still governs it. */
-const DIRECTION_WINDOW = 60;
+/**
+ * How far from a percentage a direction word still governs it. Financial prose
+ * often puts the direction at the head of a clause ("Momentum deteriorated over
+ * the week, with the figure reaching 12.7657%"), so allow a comfortable span.
+ * The predicate is still direction-vs-sign, so a wider window cannot turn a
+ * contradiction ("up X%" against a negative field) into an acceptance.
+ */
+const DIRECTION_WINDOW = 90;
 
 /**
  * The precision the prompt prints field values at. A claim is allowed to be one
