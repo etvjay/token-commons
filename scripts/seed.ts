@@ -6,6 +6,11 @@
  *
  * Run: npm run seed
  */
+// tsx does not read .env the way Next does, so load it explicitly before the
+// db module is imported and the pool is created.
+import { config as loadEnv } from "dotenv";
+loadEnv();
+
 import { closePool, execute, query, queryOne } from "../lib/db";
 import { createTake, insertSnapshot, upsertToken } from "../lib/repo";
 

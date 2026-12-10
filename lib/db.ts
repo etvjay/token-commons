@@ -13,9 +13,22 @@ import path from "node:path";
  * an empty instance, which is what makes the demo reproducible (§9).
  */
 
-const CONNECTION_STRING =
-  process.env.DATABASE_URL ??
-  "postgresql://tokencommons:tc_dev_local_only@127.0.0.1:5432/token_commons";
+/**
+ * The connection string comes from the environment, always.
+ *
+ * There is no hardcoded fallback: a credential baked into source is one
+ * `git push` away from being public, and a silent default hides a
+ * misconfigured deployment behind a database nobody meant to connect to.
+ */
+function connectionString(): string {
+  const url = process.env.DATABASE_URL;
+  if (!url) {
+    throw new Error(
+      "DATABASE_URL is not set. Copy .env.example to .env and fill it in, or set it in the deployment environment.",
+    );
+  }
+  return url;
+}
 
 let _pool: Pool | null = null;
 let _schemaReady: Promise<void> | null = null;
@@ -23,7 +36,7 @@ let _schemaReady: Promise<void> | null = null;
 function pool(): Pool {
   if (_pool) return _pool;
   _pool = new Pool({
-    connectionString: CONNECTION_STRING,
+    connectionString: connectionString(),
     max: 10,
     // A short timeout keeps a misconfigured database from hanging a page render.
     connectionTimeoutMillis: 10_000,
