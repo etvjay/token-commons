@@ -49,13 +49,37 @@ const UNIT: Partial<Record<CitableField, string>> = {
   ath_change_percentage: "%",
 };
 
-/** Time-window labels ("24h", "7d") name a field; they are not claims. */
-const WINDOW_TOKEN = /(?<![\w.])(1|7|24|30)\s?(h|d|w|mo|y)\b/gi;
+/**
+ * Time-window labels name a field, not a claim.
+ *
+ * Models write the window as "24h", "7d", but just as often as "24-hour",
+ * "24 hours", "7-day", "the 7 days", "30-day". All of those are the same
+ * structural label and none is a market quantity, so the bare numeral must not
+ * be rejected as an unsupported claim. The unit alternation requires a real unit
+ * word, so "24 of 30 tokens" is left alone.
+ */
+const WINDOW_TOKEN =
+  /(?<![\w.])(?:1|7|14|24|30|90)[-–]?\s*(?:h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|month|months|y|yr|yrs|year|years)\b/gi;
 
 /** A numeral, optionally signed, with thousands separators and a scale suffix. */
 const NUMERAL = /-?\$?\d[\d,]*(?:\.\d+)?\s?[kmbt]?\b/gi;
 
 const SCALE: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9, t: 1e12 };
+
+/**
+ * Words that assert a direction. A percentage change is negative in the
+ * snapshot but a reader writes it as a magnitude plus a direction: "down 4.46%",
+ * "12.76% below the all-time high". The verifier has to accept that, without
+ * letting a bullish Take cite a decline as a gain — so the direction word is
+ * checked against the sign of the field, never ignored.
+ */
+const NEG_DIRECTION =
+  /\b(down|fell|fall|falling|dropped|drop|drops|declin\w*|decreas\w*|lower\w*|loss|losses|below|beneath|slid|slide|slipp\w*|sank|sink\w*|plung\w*|retreat\w*|tumbl\w*|negative)\b/gi;
+const POS_DIRECTION =
+  /\b(up|rose|rise|rises|rising|gained?|gains|higher|above|climb\w*|increas\w*|surge\w*|rall\w*|advanc\w*|positive)\b/gi;
+
+/** How far from a percentage a direction word still governs it. */
+const DIRECTION_WINDOW = 60;
 
 /**
  * The precision the prompt prints field values at. A claim is allowed to be one
@@ -74,6 +98,8 @@ interface ParsedNumeral {
   value: number;
   /** Half a unit in the last written place, after any k/m/b suffix. */
   tolerance: number;
+  /** Direction asserted by nearby words: 1 up, -1 down, 0 none/ambiguous. */
+  direction: 1 | -1 | 0;
 }
 
 function parseNumeral(raw: string): ParsedNumeral | null {
@@ -90,7 +116,33 @@ function parseNumeral(raw: string): ParsedNumeral | null {
     value: asNumber * scale,
     tolerance:
       0.5 * Math.pow(10, -decimals) * scale + 0.5 * Math.pow(10, -PROMPT_DECIMALS) * scale,
+    direction: 0,
   };
+}
+
+/**
+ * Direction asserted by the words near a numeral.
+ *
+ * The nearest direction word within DIRECTION_WINDOW characters wins. "down
+ * 4.46%", "4.46% decline", "79.8% below ATH" all read as negative; "up 2.1%"
+ * reads positive. When nothing decides, the result is 0 (undirected).
+ */
+function directionNear(text: string, index: number): 1 | -1 | 0 {
+  let best = { dist: Infinity, dir: 0 as 1 | -1 | 0 };
+  for (const [src, dir] of [
+    [NEG_DIRECTION, -1] as [RegExp, -1],
+    [POS_DIRECTION, 1] as [RegExp, 1],
+  ]) {
+    const re = new RegExp(src.source, src.flags);
+    for (const m of text.matchAll(re)) {
+      const start = m.index ?? 0;
+      const end = start + m[0].length;
+      // Distance from the numeral to this word's span (0 if it overlaps).
+      const dist = index < start ? start - index : index > end ? index - end : 0;
+      if (dist < best.dist) best = { dist, dir };
+    }
+  }
+  return best.dist <= DIRECTION_WINDOW ? best.dir : 0;
 }
 
 /**
@@ -100,26 +152,48 @@ function parseNumeral(raw: string): ParsedNumeral | null {
  * precision: "59.18" is fine for 59.18000001 and for 59.183; "$3.46B" is fine for
  * 3,460,749,776. A number that is merely near — or arithmetically derived from
  * the snapshot — is not accepted, because it cannot be read off the snapshot.
+ *
+ * Signed fields are special. A model writes a negative change as a magnitude
+ * with a direction word ("down 4.46%" for -4.46293), so a bare magnitude is
+ * accepted **only when the nearby direction agrees with the sign of the field**:
+ * "down 4.46%" against -4.46293 passes, but "up 4.46%" against -4.46293 is a
+ * lie and is rejected. Comparing magnitudes alone would let a bullish Take cite
+ * a decline as a gain, which is the exact failure this verifier exists to stop.
  */
 function matchesClaim(claim: ParsedNumeral, actual: number): boolean {
   // A little slack for float noise at the edge of a rounding step.
-  return Math.abs(actual - claim.value) <= claim.tolerance * 1.000001 + 1e-9;
+  const tol = claim.tolerance * 1.000001 + 1e-9;
+
+  // Direct match: the same signed value (covers positive fields and any prose
+  // that writes the sign explicitly, e.g. "-4.4629%").
+  if (Math.abs(actual - claim.value) <= tol) return true;
+
+  // Magnitude match for a signed field: only if the prose direction agrees.
+  if (actual < 0 && claim.value >= 0 && Math.abs(actual + claim.value) <= tol) {
+    return claim.direction === -1;
+  }
+
+  return false;
 }
 
-/** Collect numerals from free text with the surrounding sentence for a readable error. */
+/** Collect numerals from free text, attaching percent-ness and nearby direction. */
 function numeralsIn(text: string): ParsedNumeral[] {
-  const stripped = text.replace(WINDOW_TOKEN, " ");
   const out: ParsedNumeral[] = [];
-  for (const m of stripped.matchAll(NUMERAL)) {
+  for (const m of text.matchAll(NUMERAL)) {
     const parsed = parseNumeral(m[0]);
-    if (parsed) out.push(parsed);
+    if (!parsed) continue;
+    const index = m.index ?? 0;
+    parsed.direction = directionNear(text, index);
+    out.push(parsed);
   }
   return out;
 }
 
 function unsupportedIn(text: string, allowed: number[], extraAllowed: number[]): string[] {
+  // Strip window labels before scanning, but keep the original for direction.
+  const stripped = text.replace(WINDOW_TOKEN, " ");
   const pool = [...allowed, ...extraAllowed];
-  return numeralsIn(text)
+  return numeralsIn(stripped)
     .filter((n) => !pool.some((v) => matchesClaim(n, v)))
     .map((n) => n.raw.trim());
 }

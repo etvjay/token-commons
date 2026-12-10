@@ -156,6 +156,13 @@ export function resolveChatCompletionsUrl(baseUrl: string): string {
  * in the PR). Its contract is: return the raw model text, or throw. Parsing and
  * verification happen in run.ts, unchanged.
  */
+/**
+ * Default model request timeout. Reasoning models emit `reasoning_content`
+ * before `content`, so a 30s floor aborts them mid-thought. 120s default,
+ * overridable with AGENT_MODEL_TIMEOUT_MS.
+ */
+const DEFAULT_MODEL_TIMEOUT_MS = 120_000;
+
 export function openAiCompatibleAdapter(opts: {
   baseUrl: string;
   apiKey: string;
@@ -163,7 +170,7 @@ export function openAiCompatibleAdapter(opts: {
   /** Abort a stalled endpoint so the run fails closed instead of hanging. */
   timeoutMs?: number;
 }): ModelAdapter {
-  const timeoutMs = opts.timeoutMs ?? 30_000;
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS;
   const url = resolveChatCompletionsUrl(opts.baseUrl);
   return {
     label: `openai-compatible:${opts.model}`,
@@ -209,7 +216,10 @@ export function resolveAdapter(): ModelAdapter {
   const baseUrl = process.env.AGENT_MODEL_BASE_URL;
   const model = process.env.AGENT_MODEL_ID;
   if (key && baseUrl && model) {
-    return openAiCompatibleAdapter({ baseUrl, apiKey: key, model });
+    const parsedTimeout = Number(process.env.AGENT_MODEL_TIMEOUT_MS);
+    const timeoutMs =
+      Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : undefined;
+    return openAiCompatibleAdapter({ baseUrl, apiKey: key, model, timeoutMs });
   }
   return deterministicStub;
 }

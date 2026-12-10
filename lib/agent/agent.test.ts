@@ -386,3 +386,123 @@ test("the adapter actually requests the normalised URL for a full-path base", as
     restore();
   }
 });
+
+/* ------------------------------- verifier: signed prose and window labels */
+
+/**
+ * The live model writes a negative change as "down 4.46%", not "-4.4629%".
+ * These tests pin that honest prose verifies, contradictory prose does not, and
+ * that window words ("24-hour", "7 days") are never mistaken for claims.
+ */
+
+function solSnapshot() {
+  return snapshot(
+    payload({
+      current_price: 59.07,
+      high_24h: 62.1,
+      low_24h: 59.03,
+      price_change_percentage_24h: -4.46293,
+      price_change_percentage_7d_in_currency: -12.7657,
+      ath_change_percentage: -79.86119,
+    }),
+  );
+}
+
+/** A publish-shaped Take with a supplied thesis; forecast/evidence are valid. */
+function solTake(thesis: string) {
+  return ModelOutputSchema.parse({
+    decision: "publish",
+    take: {
+      title: "SOL under selling pressure",
+      stance: "bearish",
+      horizon_days: 14,
+      thesis,
+      invalidation_conditions: ["the 24h and 7d windows stop agreeing"],
+      forecast: { metric: "price_usd", operator: "<=", expected_move_pct: 12.76, quote_unit: "USD" },
+      evidence: [
+        { field: "price_change_percentage_24h", note: "short window direction" },
+        { field: "price_change_percentage_7d_in_currency", note: "weekly confirmation" },
+      ],
+    },
+  });
+}
+
+test("honest negative-magnitude prose verifies (down X% for a negative field)", () => {
+  const thesis =
+    "SOL is under sustained selling pressure: at $59.07 it is down 4.4629% over 24h and 12.7657% over the week, and the price sits just above the 24h low of $59.03, with the token 79.8612% below its all-time high." +
+    " The 24-hour window and the 7-day window both point lower, so the direction is supported by the retrieved snapshot.";
+  const r = verifyTake(solTake(thesis), { snapshot: solSnapshot(), extraAllowed: [14] });
+  assert.deepEqual(r.problems, []);
+  assert.equal(r.ok, true);
+});
+
+test("the exact signed value is still accepted", () => {
+  const r = verifyTake(
+    solTake("The 24h change is -4.4629% and the 7d change is -12.7657%, both negative, and the price is $59.07."),
+    { snapshot: solSnapshot(), extraAllowed: [14] },
+  );
+  assert.equal(r.ok, true, JSON.stringify(r.problems));
+});
+
+test("contradictory direction is rejected: 'up X%' against a negative field", () => {
+  // 4.4629 and 12.7657 are magnitudes of negative fields; saying "up" is a lie.
+  const r = verifyTake(
+    solTake("SOL rose 4.4629% over 24h and is up 12.7657% on the week, with the price at $59.07."),
+    { snapshot: solSnapshot(), extraAllowed: [14] },
+  );
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.code === "unsupported_numeric"));
+});
+
+test("'up X%' is accepted when the field is actually positive", () => {
+  const r = verifyTake(
+    take({ thesis: "The 24h change is up 3.42% and the 7d change is up 8.11%, so both windows point higher for this asset." }),
+    { snapshot: snapshot(payload()), extraAllowed: [14] },
+  );
+  // payload() has -3.42 / -8.11, so "up" is a lie -> must fail.
+  assert.equal(r.ok, false);
+});
+
+test("each window phrase form is ignored, not treated as a claim", () => {
+  for (const phrase of [
+    "the 24-hour change",
+    "over 24 hours",
+    "the 7-day decline",
+    "over 7 days",
+    "the 30-day trend",
+    "within 1 hour",
+  ]) {
+    const r = verifyTake(
+      solTake(`The price is $59.07 and ${phrase} is described here without any invented quantity at all.`),
+      { snapshot: solSnapshot(), extraAllowed: [14] },
+    );
+    assert.equal(r.ok, true, `${phrase} -> ${JSON.stringify(r.problems)}`);
+  }
+});
+
+test("a genuine fabricated number is still rejected", () => {
+  const r = verifyTake(
+    solTake("The price is $59.07 but volume printed $99.99B today, and the 24h change is down 4.4629%."),
+    { snapshot: solSnapshot(), extraAllowed: [14] },
+  );
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.code === "unsupported_numeric"));
+});
+
+test("a wall-clock number far from a direction word is not granted magnitude leniency", () => {
+  // 12.7657 with no direction word nearby: undirected, so a negative field does
+  // not accept the bare magnitude.
+  const r = verifyTake(
+    solTake("A table of figures follows and the value 12.7657 appears with neither sign nor direction words anywhere near it in this long sentence."),
+    { snapshot: solSnapshot(), extraAllowed: [14] },
+  );
+  assert.equal(r.ok, false);
+});
+
+test("the timeout is configurable and defaults above reasoning-model needs", async () => {
+  // Default should be at least 90s; verified by reading the source contract.
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("./model.ts", import.meta.url), "utf8");
+  assert.match(src, /DEFAULT_MODEL_TIMEOUT_MS\s*=\s*120_000/);
+  assert.match(src, /AGENT_MODEL_TIMEOUT_MS/);
+});

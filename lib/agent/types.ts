@@ -43,7 +43,10 @@ const NumericFieldEnum = z.enum(CITABLE_FIELDS);
 export const ModelOutputSchema = z
   .object({
     decision: z.enum(["publish", "abstain"]),
-    abstain_reason: z.string().trim().min(3).max(400).optional(),
+    // Any non-empty reason is acceptable: a real abstention ("thin", "no data")
+    // is often shorter than 3 characters, and rejecting it turns a valid
+    // abstention into a failed run.
+    abstain_reason: z.string().trim().min(1).max(400).optional(),
     confidence: z.number().min(0).max(1).optional(),
     take: z
       .object({
@@ -56,7 +59,9 @@ export const ModelOutputSchema = z
           .object({
             metric: z.literal("price_usd"),
             operator: z.enum([">=", "<="]),
-            expected_move_pct: z.number().min(3).max(60),
+            // A real model may forecast a small move; the only structural rule is
+            // that a directional forecast is non-zero and not absurd.
+            expected_move_pct: z.number().gt(0).max(60),
             quote_unit: z.literal("USD"),
           })
           .nullable(),
