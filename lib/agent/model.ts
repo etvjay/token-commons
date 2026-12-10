@@ -133,24 +133,56 @@ export const deterministicStub: ModelAdapter = {
 };
 
 /**
- * OpenAI-compatible chat endpoint. Unverified in this environment: no key is
- * configured, so this adapter is never selected here and its output has never
- * been observed. It exists so a deployment with a key can swap the text source
- * without touching verification, which is the part that must not change.
+ * Normalise a configured base URL to the exact chat-completions endpoint.
+ *
+ * Operators set `AGENT_MODEL_BASE_URL` in every shape they have seen elsewhere:
+ * `https://host/v1`, `https://host/v1/`, `https://host/v1/chat/completions`, or
+ * a bare `https://host`. Appending `/chat/completions` blindly double-appends on
+ * the third shape and 404s. Strip trailing slashes once, then append
+ * `/chat/completions` only if it is not already the path.
  */
+export function resolveChatCompletionsUrl(baseUrl: string): string {
+  const trimmed = baseUrl.trim().replace(/\/+$/, "");
+  return /\/chat\/completions$/.test(trimmed)
+    ? trimmed
+    : `${trimmed}/chat/completions`;
+}
+
+/**
+ * OpenAI-compatible chat endpoint.
+ *
+ * Note: this adapter is exercised by unit tests against a stubbed `fetch`; it
+ * has also been run against a live OpenAI-compatible endpoint (see the seed run
+ * in the PR). Its contract is: return the raw model text, or throw. Parsing and
+ * verification happen in run.ts, unchanged.
+ */
+/**
+ * Default model request timeout. Reasoning models emit `reasoning_content`
+ * before `content`, so a 30s floor aborts them mid-thought. 120s default,
+ * overridable with AGENT_MODEL_TIMEOUT_MS.
+ */
+const DEFAULT_MODEL_TIMEOUT_MS = 120_000;
+
 export function openAiCompatibleAdapter(opts: {
   baseUrl: string;
   apiKey: string;
   model: string;
+  /** Abort a stalled endpoint so the run fails closed instead of hanging. */
+  timeoutMs?: number;
 }): ModelAdapter {
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS;
+  const url = resolveChatCompletionsUrl(opts.baseUrl);
   return {
     label: `openai-compatible:${opts.model}`,
     isLanguageModel: true,
     async generate(req: ModelRequest): Promise<ModelResponse> {
       const started = Date.now();
-      const res = await fetch(`${opts.baseUrl.replace(/\/$/, "")}/chat/completions`, {
+      const res = await fetch(url, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${opts.apiKey}` },
+        // A hung endpoint must reject, not hang: run.ts writes an agent_runs row
+        // on every thrown path, and a fetch that never settles never gets there.
+        signal: AbortSignal.timeout(timeoutMs),
         body: JSON.stringify({
           model: opts.model,
           temperature: 0,
@@ -184,7 +216,10 @@ export function resolveAdapter(): ModelAdapter {
   const baseUrl = process.env.AGENT_MODEL_BASE_URL;
   const model = process.env.AGENT_MODEL_ID;
   if (key && baseUrl && model) {
-    return openAiCompatibleAdapter({ baseUrl, apiKey: key, model });
+    const parsedTimeout = Number(process.env.AGENT_MODEL_TIMEOUT_MS);
+    const timeoutMs =
+      Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : undefined;
+    return openAiCompatibleAdapter({ baseUrl, apiKey: key, model, timeoutMs });
   }
   return deterministicStub;
 }

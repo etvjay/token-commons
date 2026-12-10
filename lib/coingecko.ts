@@ -4,10 +4,81 @@
  * Server-side only. The API key never reaches the browser: every call
  * happens inside a route handler or server component.
  *
- * Free/demo tier is sufficient; an Analyst key raises rate limits.
+ * CoinGecko runs two independent tier systems with different hosts *and*
+ * different auth headers. A Pro/Analyst key sent to the demo host (or a demo key
+ * sent to the Pro host) is rejected with a 401 that looks exactly like a bad key,
+ * which is expensive to diagnose later. So host and header are decided together,
+ * in one place, from `resolveCoinGeckoConfig()` — never independently.
+ *
+ *   plan=demo (default) -> https://api.coingecko.com/api/v3       x-cg-demo-api-key
+ *   plan=pro|analyst|paid -> https://pro-api.coingecko.com/api/v3  x-cg-pro-api-key
+ *
+ * `COINGECKO_BASE_URL`, when set, overrides the host for either plan; the header
+ * pairing still follows the plan.
  */
 
-const BASE = process.env.COINGECKO_BASE_URL ?? "https://api.coingecko.com/api/v3";
+export type CoinGeckoPlan = "demo" | "pro";
+
+export type CoinGeckoAuthHeader = "x-cg-demo-api-key" | "x-cg-pro-api-key";
+
+const DEMO_BASE = "https://api.coingecko.com/api/v3";
+const PRO_BASE = "https://pro-api.coingecko.com/api/v3";
+
+/** Plans that mean "a paid tier key", whatever the provider calls it. */
+const PRO_PLAN_ALIASES = new Set(["pro", "analyst", "paid"]);
+
+export interface CoinGeckoConfig {
+  plan: CoinGeckoPlan;
+  baseUrl: string;
+  /** The header this plan expects. Derived from the plan, never from the key. */
+  authHeaderName: CoinGeckoAuthHeader;
+}
+
+/** Normalise a raw `COINGECKO_PLAN` value to a known plan. Unknown -> demo. */
+function normalizePlan(raw: string | undefined): CoinGeckoPlan {
+  const value = (raw ?? "").trim().toLowerCase();
+  return PRO_PLAN_ALIASES.has(value) ? "pro" : "demo";
+}
+
+/**
+ * Single source of truth for host and auth-header pairing.
+ *
+ * Pure with respect to its `env` argument so it can be unit-tested without
+ * mutating `process.env`.
+ */
+export function resolveCoinGeckoConfig(
+  env: Record<string, string | undefined> = process.env,
+): CoinGeckoConfig {
+  const plan = normalizePlan(env.COINGECKO_PLAN);
+  const override = env.COINGECKO_BASE_URL?.trim();
+  const baseUrl = override && override.length > 0
+    ? override
+    : plan === "pro"
+      ? PRO_BASE
+      : DEMO_BASE;
+  return {
+    plan,
+    baseUrl,
+    authHeaderName: plan === "pro" ? "x-cg-pro-api-key" : "x-cg-demo-api-key",
+  };
+}
+
+/**
+ * Headers for a resolved config.
+ *
+ * At most one auth header is ever set, and only when a key is actually present.
+ * The key length floor is the original client's: a placeholder shorter than 11
+ * characters is not a key and is dropped rather than sent to be rejected.
+ */
+export function buildCoinGeckoHeaders(
+  config: CoinGeckoConfig,
+  env: Record<string, string | undefined> = process.env,
+): Record<string, string> {
+  const h: Record<string, string> = { accept: "application/json" };
+  const key = env.COINGECKO_API_KEY?.trim();
+  if (key && key.length > 10) h[config.authHeaderName] = key;
+  return h;
+}
 
 export class MarketDataError extends Error {
   constructor(
@@ -17,13 +88,6 @@ export class MarketDataError extends Error {
     super(message);
     this.name = "MarketDataError";
   }
-}
-
-function headers(): Record<string, string> {
-  const h: Record<string, string> = { accept: "application/json" };
-  const key = process.env.COINGECKO_API_KEY;
-  if (key && key.length > 10) h["x-cg-demo-api-key"] = key;
-  return h;
 }
 
 export interface MarketSnapshotPayload {
@@ -54,8 +118,11 @@ export interface PricePoint {
 }
 
 export async function getJson<T>(path: string, revalidate = 60): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    headers: headers(),
+  // Resolve per call so the plan/host/header pairing is one decision, and so a
+  // runtime env change is picked up without a module reload.
+  const config = resolveCoinGeckoConfig();
+  const res = await fetch(`${config.baseUrl}${path}`, {
+    headers: buildCoinGeckoHeaders(config),
     next: { revalidate },
   });
   if (!res.ok) {

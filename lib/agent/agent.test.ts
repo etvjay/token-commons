@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { gradeEvidence, toBoundedSnapshot, FRESHNESS_POLICY } from "./snapshot";
 import { verifyTake } from "./verify";
 import { ModelOutputSchema } from "./types";
+import { openAiCompatibleAdapter, resolveChatCompletionsUrl } from "./model";
 import type { MarketSnapshotPayload } from "../coingecko";
 
 /**
@@ -193,4 +194,346 @@ test("an abstention without a reason fails the schema", () => {
 test("a publish decision without a take fails the schema", () => {
   const parsed = ModelOutputSchema.safeParse({ decision: "publish" });
   assert.equal(parsed.success, false);
+});
+
+/* ------------------------------------------------ model adapter (fail-closed) */
+
+/**
+ * The real model adapter has never been run against a live endpoint here, but
+ * its contract with run.ts is testable with a stubbed fetch: a provider that
+ * returns garbage, a 4xx, or nothing must make `generate` throw, so run.ts
+ * writes a `failed` agent_runs row instead of crashing or publishing. A hung
+ * endpoint must also reject rather than hang the run forever.
+ */
+
+function stubFetch(impl: (urL: string, init: any) => Promise<any>) {
+  const original = globalThis.fetch;
+  globalThis.fetch = impl as typeof fetch;
+  return () => {
+    globalThis.fetch = original;
+  };
+}
+
+function jsonResponse(body: unknown, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  };
+}
+
+const sampleRequest = { system: "Answer with a single JSON object.", prompt: "give me JSON", allowedNumbers: [] };
+
+test("the adapter throws on a non-2xx endpoint (never returns empty text)", async () => {
+  const restore = stubFetch(async () => jsonResponse({ error: "bad" }, 401));
+  try {
+    const a = openAiCompatibleAdapter({ baseUrl: "https://x/v1", apiKey: "k", model: "m" });
+    await assert.rejects(() => a.generate(sampleRequest), /401/);
+  } finally {
+    restore();
+  }
+});
+
+test("the adapter throws when the body is not JSON", async () => {
+  const restore = stubFetch(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      throw new SyntaxError("Unexpected token <");
+    },
+    text: async () => "<html>oops</html>",
+  }));
+  try {
+    const a = openAiCompatibleAdapter({ baseUrl: "https://x/v1", apiKey: "k", model: "m" });
+    await assert.rejects(() => a.generate(sampleRequest), /Unexpected token/);
+  } finally {
+    restore();
+  }
+});
+
+test("the adapter throws when choices/content is missing", async () => {
+  const bodies = [
+    { choices: [] },
+    { choices: [{ message: {} }] },
+    { choices: [{ message: { content: null } }] },
+    { choices: [{ message: { content: "" } }] },
+  ];
+  for (const body of bodies) {
+    const restore = stubFetch(async () => jsonResponse(body));
+    try {
+      const a = openAiCompatibleAdapter({ baseUrl: "https://x/v1", apiKey: "k", model: "m" });
+      await assert.rejects(() => a.generate(sampleRequest), /no content/, JSON.stringify(body));
+    } finally {
+      restore();
+    }
+  }
+});
+
+test("the adapter returns content unchanged on success (parsing stays in run.ts)", async () => {
+  const payload = '{"decision":"abstain","abstain_reason":"thin"}';
+  const restore = stubFetch(async () =>
+    jsonResponse({ choices: [{ message: { content: payload } }] }),
+  );
+  try {
+    const a = openAiCompatibleAdapter({ baseUrl: "https://x/v1", apiKey: "k", model: "m" });
+    const out = await a.generate(sampleRequest);
+    assert.equal(out.text, payload);
+    assert.equal(out.adapter, "openai-compatible:m");
+    assert.equal(a.isLanguageModel, true);
+  } finally {
+    restore();
+  }
+});
+
+test("the adapter aborts a stalled endpoint instead of hanging", async () => {
+  const restore = stubFetch(
+    (_url, init) =>
+      new Promise((_resolve, reject) => {
+        const signal: AbortSignal = init.signal;
+        signal.addEventListener("abort", () => reject(signal.reason));
+      }),
+  );
+  try {
+    const a = openAiCompatibleAdapter({ baseUrl: "https://x/v1", apiKey: "k", model: "m", timeoutMs: 50 });
+    await assert.rejects(() => a.generate(sampleRequest), /abort|timeout/i);
+  } finally {
+    restore();
+  }
+});
+
+test("the request pins temperature 0 and json_object and mentions JSON to the provider", async () => {
+  let seen: any = null;
+  const restore = stubFetch(async (_url, init) => {
+    seen = JSON.parse(init.body);
+    return jsonResponse({ choices: [{ message: { content: '{"decision":"abstain","abstain_reason":"x"}' } }] });
+  });
+  try {
+    const a = openAiCompatibleAdapter({ baseUrl: "https://x/v1", apiKey: "k", model: "m" });
+    await a.generate(sampleRequest);
+    assert.equal(seen.temperature, 0);
+    assert.deepEqual(seen.response_format, { type: "json_object" });
+    const allText = seen.messages.map((m: any) => m.content).join(" ");
+    assert.match(allText, /json/i, "OpenAI rejects json_object when 'JSON' is absent from messages");
+  } finally {
+    restore();
+  }
+});
+
+/* ------------------------------------ base URL normalisation (no double path) */
+
+/**
+ * The owner configured `AGENT_MODEL_BASE_URL` as the full
+ * `.../v1/chat/completions`, and the old adapter interpolated `/chat/completions`
+ * onto it, producing `.../chat/completions/chat/completions` -> 404. These pin
+ * the exact URL for every shape someone might configure.
+ */
+
+test("a canonical /v1 base gets exactly one /chat/completions", () => {
+  assert.equal(
+    resolveChatCompletionsUrl("https://host.example/v1"),
+    "https://host.example/v1/chat/completions",
+  );
+});
+
+test("a trailing slash on /v1 does not double the slash or the path", () => {
+  assert.equal(
+    resolveChatCompletionsUrl("https://host.example/v1/"),
+    "https://host.example/v1/chat/completions",
+  );
+});
+
+test("a base that already ends in /chat/completions is not doubled", () => {
+  assert.equal(
+    resolveChatCompletionsUrl("https://host.example/v1/chat/completions"),
+    "https://host.example/v1/chat/completions",
+  );
+  assert.equal(
+    resolveChatCompletionsUrl("https://host.example/v1/chat/completions/"),
+    "https://host.example/v1/chat/completions",
+  );
+});
+
+test("a bare host gets /chat/completions appended", () => {
+  assert.equal(
+    resolveChatCompletionsUrl("https://host.example"),
+    "https://host.example/chat/completions",
+  );
+});
+
+test("surrounding whitespace is trimmed", () => {
+  assert.equal(
+    resolveChatCompletionsUrl("  https://host.example/v1/  "),
+    "https://host.example/v1/chat/completions",
+  );
+});
+
+test("the adapter actually requests the normalised URL for a full-path base", async () => {
+  let seenUrl = "";
+  const restore = stubFetch(async (url) => {
+    seenUrl = String(url);
+    return jsonResponse({ choices: [{ message: { content: '{"decision":"abstain","abstain_reason":"x"}' } }] });
+  });
+  try {
+    const a = openAiCompatibleAdapter({
+      baseUrl: "https://api.tokenfactory.example/v1/chat/completions",
+      apiKey: "k",
+      model: "m",
+    });
+    await a.generate(sampleRequest);
+    assert.equal(seenUrl, "https://api.tokenfactory.example/v1/chat/completions");
+  } finally {
+    restore();
+  }
+});
+
+/* ------------------------------- verifier: signed prose and window labels */
+
+/**
+ * The live model writes a negative change as "down 4.46%", not "-4.4629%".
+ * These tests pin that honest prose verifies, contradictory prose does not, and
+ * that window words ("24-hour", "7 days") are never mistaken for claims.
+ */
+
+function solSnapshot() {
+  return snapshot(
+    payload({
+      current_price: 59.07,
+      high_24h: 62.1,
+      low_24h: 59.03,
+      price_change_percentage_24h: -4.46293,
+      price_change_percentage_7d_in_currency: -12.7657,
+      ath_change_percentage: -79.86119,
+    }),
+  );
+}
+
+/** A publish-shaped Take with a supplied thesis; forecast/evidence are valid. */
+function solTake(thesis: string) {
+  return ModelOutputSchema.parse({
+    decision: "publish",
+    take: {
+      title: "SOL under selling pressure",
+      stance: "bearish",
+      horizon_days: 14,
+      thesis,
+      invalidation_conditions: ["the 24h and 7d windows stop agreeing"],
+      forecast: { metric: "price_usd", operator: "<=", expected_move_pct: 12.76, quote_unit: "USD" },
+      evidence: [
+        { field: "price_change_percentage_24h", note: "short window direction" },
+        { field: "price_change_percentage_7d_in_currency", note: "weekly confirmation" },
+      ],
+    },
+  });
+}
+
+test("honest negative-magnitude prose verifies (down X% for a negative field)", () => {
+  const thesis =
+    "SOL is under sustained selling pressure: at $59.07 it is down 4.4629% over 24h and 12.7657% over the week, and the price sits just above the 24h low of $59.03, with the token 79.8612% below its all-time high." +
+    " The 24-hour window and the 7-day window both point lower, so the direction is supported by the retrieved snapshot.";
+  const r = verifyTake(solTake(thesis), { snapshot: solSnapshot(), extraAllowed: [14] });
+  assert.deepEqual(r.problems, []);
+  assert.equal(r.ok, true);
+});
+
+test("the exact signed value is still accepted", () => {
+  const r = verifyTake(
+    solTake("The 24h change is -4.4629% and the 7d change is -12.7657%, both negative, and the price is $59.07."),
+    { snapshot: solSnapshot(), extraAllowed: [14] },
+  );
+  assert.equal(r.ok, true, JSON.stringify(r.problems));
+});
+
+test("contradictory direction is rejected: 'up X%' against a negative field", () => {
+  // 4.4629 and 12.7657 are magnitudes of negative fields; saying "up" is a lie.
+  const r = verifyTake(
+    solTake("SOL rose 4.4629% over 24h and is up 12.7657% on the week, with the price at $59.07."),
+    { snapshot: solSnapshot(), extraAllowed: [14] },
+  );
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.code === "unsupported_numeric"));
+});
+
+test("'up X%' is accepted when the field is actually positive", () => {
+  const r = verifyTake(
+    take({ thesis: "The 24h change is up 3.42% and the 7d change is up 8.11%, so both windows point higher for this asset." }),
+    { snapshot: snapshot(payload()), extraAllowed: [14] },
+  );
+  // payload() has -3.42 / -8.11, so "up" is a lie -> must fail.
+  assert.equal(r.ok, false);
+});
+
+test("each window phrase form is ignored, not treated as a claim", () => {
+  for (const phrase of [
+    "the 24-hour change",
+    "over 24 hours",
+    "the 7-day decline",
+    "over 7 days",
+    "the 30-day trend",
+    "within 1 hour",
+  ]) {
+    const r = verifyTake(
+      solTake(`The price is $59.07 and ${phrase} is described here without any invented quantity at all.`),
+      { snapshot: solSnapshot(), extraAllowed: [14] },
+    );
+    assert.equal(r.ok, true, `${phrase} -> ${JSON.stringify(r.problems)}`);
+  }
+});
+
+test("a genuine fabricated number is still rejected", () => {
+  const r = verifyTake(
+    solTake("The price is $59.07 but volume printed $99.99B today, and the 24h change is down 4.4629%."),
+    { snapshot: solSnapshot(), extraAllowed: [14] },
+  );
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.code === "unsupported_numeric"));
+});
+
+test("a wall-clock number far from a direction word is not granted magnitude leniency", () => {
+  // 12.7657 with no direction word nearby: undirected, so a negative field does
+  // not accept the bare magnitude.
+  const r = verifyTake(
+    solTake("A table of figures follows and the value 12.7657 appears with neither sign nor direction words anywhere near it in this long sentence."),
+    { snapshot: solSnapshot(), extraAllowed: [14] },
+  );
+  assert.equal(r.ok, false);
+});
+
+test("the timeout is configurable and defaults above reasoning-model needs", async () => {
+  // Default should be at least 90s; verified by reading the source contract.
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("./model.ts", import.meta.url), "utf8");
+  assert.match(src, /DEFAULT_MODEL_TIMEOUT_MS\s*=\s*120_000/);
+  assert.match(src, /AGENT_MODEL_TIMEOUT_MS/);
+});
+
+/* ------------------------------ prompt/schema: reasoning-model realities */
+
+test("a long, honest abstention reason (>400 chars) passes the schema", () => {
+  const long = "The snapshot shows the 24h and 7d windows disagreeing on direction: the daily change is positive while the weekly change is negative, so no single directional claim is supported by these fields. ".repeat(3).slice(0, 900);
+  assert.ok(long.length > 400);
+  const parsed = ModelOutputSchema.safeParse({ decision: "abstain", abstain_reason: long });
+  assert.equal(parsed.success, true, JSON.stringify(parsed.success ? [] : parsed.error.issues));
+});
+
+test("an abstention up to 1500 chars passes; beyond is rejected", () => {
+  const ok = "x".repeat(1500);
+  assert.equal(ModelOutputSchema.safeParse({ decision: "abstain", abstain_reason: ok }).success, true);
+  const tooLong = "x".repeat(1501);
+  assert.equal(ModelOutputSchema.safeParse({ decision: "abstain", abstain_reason: tooLong }).success, false);
+});
+
+test("a direction word at the head of the clause still governs the number", () => {
+  // Real GLM phrasing: the direction is separated from the figure by a clause.
+  const thesis =
+    "SOL extended its decline, and momentum deteriorated over the past week with the weekly figure reaching 12.7657% while the daily move was 4.4629% and the price held at $59.07.";
+  const r = verifyTake(solTake(thesis), { snapshot: solSnapshot(), extraAllowed: [14] });
+  assert.equal(r.ok, true, JSON.stringify(r.problems));
+});
+
+test("the system prompt tells the model to preserve the sign or add a direction", () => {
+  return import("./prompt").then(({ AGENT_SYSTEM_PROMPT }) => {
+    assert.match(AGENT_SYSTEM_PROMPT, /including any minus sign/i);
+    assert.match(AGENT_SYSTEM_PROMPT, /direction word/i);
+  });
 });

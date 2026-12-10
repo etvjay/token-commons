@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { queryOne } from "@/lib/db";
+import { resolveCoinGeckoConfig } from "@/lib/coingecko";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,9 @@ export async function GET() {
     ok = false;
   }
 
-  checks.coingecko_key = process.env.COINGECKO_API_KEY ? "configured" : "absent (free tier)";
+  const cg = resolveCoinGeckoConfig();
+  checks.coingecko_key = process.env.COINGECKO_API_KEY?.trim() ? `configured (${cg.plan})` : "absent (free tier)";
+  checks.coingecko_plan = `${cg.plan} -> ${cg.baseUrl}`;
 
   return NextResponse.json(
     { ok, checks, at: new Date().toISOString() },

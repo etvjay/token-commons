@@ -30,6 +30,8 @@ export const AGENT_SYSTEM_PROMPT = [
   '"evidence":[{"field":"<field name from the snapshot table>","note":"why it matters"}]}}',
   "",
   "Use at least 2 distinct evidence fields. Every number in your prose must be one of the field values below.",
+  "",
+  "Percentages are printed with their sign. When you cite one, copy it exactly as printed, including any minus sign (e.g. `-12.7657%`). If you cannot preserve the sign, put a direction word immediately next to the number (e.g. \"down 12.7657%\", \"87.2% below the high\"). A percentage with no sign and no adjacent direction word is rejected.",
 ].join("\n");
 
 function fmtValue(field: string, value: number): string {
