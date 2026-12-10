@@ -8,6 +8,8 @@ import type {
   Take,
   TakeWithMeta,
   Token,
+  TokenEvent,
+  TokenEventType,
 } from "./types";
 
 /**
@@ -35,7 +37,7 @@ export async function listTokens(): Promise<Token[]> {
 }
 
 export async function upsertToken(
-  t: Omit<Token, "id"> & { id?: string },
+  t: Omit<Token, "id" | "is_demo"> & { id?: string; is_demo?: boolean },
 ): Promise<Token> {
   const existing = await getToken(t.network, t.address);
   if (existing) return existing;
@@ -43,7 +45,7 @@ export async function upsertToken(
   await execute(
     `INSERT INTO tokens (id, network, address, symbol, name, coingecko_id, decimals, metadata_source, is_demo)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-    [id, t.network, t.address, t.symbol, t.name, t.coingecko_id, t.decimals, t.metadata_source, false],
+    [id, t.network, t.address, t.symbol, t.name, t.coingecko_id, t.decimals, t.metadata_source, t.is_demo ?? false],
   );
   return (await getToken(t.network, t.address))!;
 }
@@ -72,6 +74,139 @@ export function parseJsonColumn<T = Record<string, unknown>>(v: unknown): T | nu
     }
   }
   return v as T;
+}
+
+export async function listRecentSnapshots(tokenId: string, limit = 20): Promise<StoredSnapshot[]> {
+  return query<StoredSnapshot>(
+    "SELECT * FROM market_snapshots WHERE token_id = $1 ORDER BY retrieved_at DESC LIMIT $2",
+    [tokenId, limit],
+  );
+}
+
+/** Set a token's decimals from a verified on-chain read. */
+export async function updateTokenDecimals(tokenId: string, decimals: number | null): Promise<void> {
+  if (decimals === null) return;
+  await execute("UPDATE tokens SET decimals = $2 WHERE id = $1 AND decimals IS DISTINCT FROM $2", [
+    tokenId,
+    decimals,
+  ]);
+}
+
+/* ------------------------------------------------------------- token events */
+
+export async function listEventsForToken(
+  tokenId: string,
+  limit = 50,
+): Promise<TokenEvent[]> {
+  return query<TokenEvent>(
+    "SELECT * FROM token_events WHERE token_id = $1 ORDER BY COALESCE(occurred_at, published_at, retrieved_at) DESC LIMIT $2",
+    [tokenId, limit],
+  );
+}
+
+export async function listEventsForTokenIds(
+  tokenIds: string[],
+  limit = 50,
+): Promise<TokenEvent[]> {
+  if (tokenIds.length === 0) return [];
+  return query<TokenEvent>(
+    `SELECT * FROM token_events WHERE token_id = ANY($1::text[])
+     ORDER BY COALESCE(occurred_at, published_at, retrieved_at) DESC LIMIT $2`,
+    [tokenIds, limit],
+  );
+}
+
+export interface InsertTokenEventInput {
+  tokenId: string;
+  eventType: TokenEventType;
+  title: string;
+  summary: string | null;
+  sourceProvider: string;
+  sourceRef: string | null;
+  sourceUrl: string | null;
+  occurredAt: string | null;
+  publishedAt: string | null;
+  payload: unknown;
+  isDemo: boolean;
+}
+
+/**
+ * Insert one event, deduplicated on (token, provider, source_ref).
+ *
+ * A re-run of an ingest must not stack duplicates of the same source record,
+ * so the insert is conditional rather than a plain INSERT.
+ */
+export async function insertTokenEvent(e: InsertTokenEventInput): Promise<boolean> {
+  if (e.sourceRef) {
+    const existing = await queryOne<{ id: string }>(
+      "SELECT id FROM token_events WHERE token_id = $1 AND source_provider = $2 AND source_ref = $3 LIMIT 1",
+      [e.tokenId, e.sourceProvider, e.sourceRef],
+    );
+    if (existing) return false;
+  }
+  await execute(
+    `INSERT INTO token_events
+       (id, token_id, event_type, title, summary, source_provider, source_ref, source_url,
+        occurred_at, published_at, retrieved_at, payload_json, is_demo)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13)`,
+    [
+      newId("evt"),
+      e.tokenId,
+      e.eventType,
+      e.title,
+      e.summary,
+      e.sourceProvider,
+      e.sourceRef,
+      e.sourceUrl,
+      e.occurredAt,
+      e.publishedAt,
+      nowIso(),
+      e.payload ? JSON.stringify(e.payload) : null,
+      e.isDemo,
+    ],
+  );
+  return true;
+}
+
+/* ------------------------------------------------------------------ search */
+
+export interface TokenSearchRow {
+  id: string;
+  network: string;
+  address: string;
+  symbol: string;
+  name: string;
+  coingecko_id: string | null;
+  is_demo: boolean;
+}
+
+/**
+ * Local search over the registry.
+ *
+ * The address is matched exactly or by prefix so a pasted mint resolves even
+ * when the ticker is unknown. Symbol and name matches are case-insensitive
+ * contains, ranked ticker-first: a symbol hit is a stronger signal than a
+ * description hit.
+ */
+export async function searchLocalTokens(q: string, limit = 10): Promise<TokenSearchRow[]> {
+  const term = q.trim();
+  if (!term) return [];
+  const like = `%${term}%`;
+  return query<TokenSearchRow>(
+    `SELECT id, network, address, symbol, name, coingecko_id, is_demo
+     FROM tokens
+     WHERE address = $1
+        OR address ILIKE $2
+        OR symbol ILIKE $3
+        OR name ILIKE $2
+     ORDER BY
+       (address = $1) DESC,
+       (lower(symbol) = lower($4)) DESC,
+       (symbol ILIKE $5) DESC,
+       symbol ASC
+     LIMIT $6`,
+    [term, like, like, term, `${term}%`, limit],
+  );
 }
 
 export async function insertSnapshot(args: {
@@ -119,7 +254,13 @@ const TAKE_META_SELECT = `
          (SELECT (s.payload_json->>'current_price')::double precision FROM market_snapshots s
             WHERE s.id = t.baseline_snapshot_id) AS baseline_price,
          (SELECT s.retrieved_at FROM market_snapshots s
-            WHERE s.id = t.baseline_snapshot_id) AS baseline_retrieved_at
+            WHERE s.id = t.baseline_snapshot_id) AS baseline_retrieved_at,
+         GREATEST(
+           t.created_at,
+           COALESCE((SELECT MAX(e.created_at) FROM take_endorsements e WHERE e.take_id = t.id), t.created_at),
+           COALESCE((SELECT MAX(c.created_at) FROM take_challenges c WHERE c.take_id = t.id), t.created_at),
+           COALESCE((SELECT MAX(f.created_at) FROM takes f WHERE f.parent_take_id = t.id), t.created_at)
+         ) AS last_activity_at
   FROM takes t
   JOIN tokens tok ON tok.id = t.token_id
   LEFT JOIN accounts acc ON acc.id = t.author_id AND t.author_type = 'human'

@@ -12,7 +12,8 @@ import { config as loadEnv } from "dotenv";
 loadEnv();
 
 import { closePool, execute, query, queryOne } from "../lib/db";
-import { createTake, insertSnapshot, upsertToken } from "../lib/repo";
+import { createTake, insertSnapshot, listTokens, upsertToken } from "../lib/repo";
+import { ingestEventsForToken } from "../lib/events";
 
 const TOKENS = [
   { cg: "solana", net: "solana-mainnet-beta", addr: "So11111111111111111111111111111111111111112", sym: "SOL", name: "Solana" },
@@ -238,6 +239,28 @@ async function main() {
       evidence: [{ claim: `JUP $${jup.price}, positive 24h change against a negative basket`, ref: "coingecko" }],
     });
 
+    // A second independent root Take on the same token. Competing roots are the
+    // point (D-011), so the demo must not read as one opinion per asset.
+    const jupRow = byId.get("jupiter-exchange-solana");
+    const jup7d = jupRow?.price_change_percentage_7d_in_currency ?? null;
+    await addTake({
+      sym: "JUP",
+      authorType: "human",
+      authorId: people[2].id,
+      title: "JUP's fee revenue does not reach the token holder",
+      body: `Taking the other side of the relative-strength Take. A single day of outperformance says nothing about where value accrues; what matters is whether fee revenue has a path to the token rather than to the treasury. The 7d print is ${jup7d === null ? "unavailable in this snapshot" : `${jup7d.toFixed(2)}%`}, and the 24h move is inside its normal range. My claim is structural, not a price call, and the falsifier is a disclosed, dated buyback or distribution mechanism.`,
+      stance: "bearish",
+      days: 45,
+      invalidations: ["A disclosed cashflow-to-holder mechanism is announced and funded"],
+      evidence: [
+        { claim: `Spot price $${jup.price}`, ref: "coingecko" },
+        {
+          claim: `7d change ${jup7d === null ? "unavailable" : `${jup7d.toFixed(2)}%`}, so no durable trend on the weekly window`,
+          ref: "coingecko",
+        },
+      ],
+    });
+
     if (jupId) {
       await addTake({
         sym: "JUP",
@@ -310,12 +333,30 @@ async function main() {
     );
   }
 
-  const counts = await queryOne<{ tokens: string; takes: string; evidence: string }>(
+  // ---- sourced token events ---------------------------------------------
+  // Only integrated sources are queried (Solana RPC + CoinGecko status
+  // updates). A source that fails is reported; nothing is invented to fill it.
+  let eventsWritten = 0;
+  for (const token of await listTokens()) {
+    try {
+      const report = await ingestEventsForToken(token);
+      eventsWritten += report.inserted;
+      if (report.errors.length) console.warn(`  ! ${report.token}: ${report.errors.join(" | ")}`);
+    } catch (e) {
+      console.warn(`  ! events for ${token.symbol}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  console.log(`  ${eventsWritten} sourced event(s) written`);
+
+  const counts = await queryOne<{ tokens: string; takes: string; evidence: string; events: string }>(
     `SELECT (SELECT COUNT(*) FROM tokens)::text AS tokens,
             (SELECT COUNT(*) FROM takes)::text AS takes,
-            (SELECT COUNT(*) FROM take_evidence)::text AS evidence`,
+            (SELECT COUNT(*) FROM take_evidence)::text AS evidence,
+            (SELECT COUNT(*) FROM token_events)::text AS events`,
   );
-  console.log(`\n✓ seeded: ${counts?.tokens} tokens, ${counts?.takes} takes, ${counts?.evidence} evidence rows`);
+  console.log(
+    `\n✓ seeded: ${counts?.tokens} tokens, ${counts?.takes} takes, ${counts?.evidence} evidence rows, ${counts?.events} token events`,
+  );
   await closePool();
 }
 

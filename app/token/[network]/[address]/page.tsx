@@ -1,11 +1,13 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { getToken, listRootTakesForToken, listTakesForToken } from "@/lib/repo";
+import { listEventsForToken, listRootTakesForToken, listTakesForToken } from "@/lib/repo";
+import { resolveTokenForPage } from "@/lib/search";
 import { marketForToken, priceSeriesForToken } from "@/lib/market";
 import { usd, pct, compact, relativeTime } from "@/lib/format";
 import { StancePill, Badge, FreshnessNote } from "@/components/ui";
 import { Sparkline } from "@/components/sparkline";
 import { TakeRow } from "@/components/take-row";
+import { EventFeed } from "@/components/event-feed";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +17,10 @@ export default async function TokenPage({
   params: Promise<{ network: string; address: string }>;
 }) {
   const { network, address } = await params;
-  const token = await getToken(decodeURIComponent(network), decodeURIComponent(address));
+  const token = await resolveTokenForPage(
+    decodeURIComponent(network),
+    decodeURIComponent(address),
+  );
   if (!token) notFound();
 
   const [market, series] = await Promise.all([
@@ -23,9 +28,10 @@ export default async function TokenPage({
     priceSeriesForToken(token.id, 7),
   ]);
 
-  const [roots, all] = await Promise.all([
+  const [roots, all, events] = await Promise.all([
     listRootTakesForToken(token.id),
     listTakesForToken(token.id),
+    listEventsForToken(token.id, 25),
   ]);
   const p = market.payload;
 
@@ -90,6 +96,8 @@ export default async function TokenPage({
           ) : null}
         </div>
       </section>
+
+      <EventFeed events={events} symbol={token.symbol} />
 
       <section className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">

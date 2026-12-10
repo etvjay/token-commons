@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start -p 3000",
     "seed": "tsx scripts/seed.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "ingest:events": "tsx scripts/ingest-events.ts"
   },
   "dependencies": {
     "@solana/spl-token": "^0.4.15",
