@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { gradeEvidence, toBoundedSnapshot, FRESHNESS_POLICY } from "./snapshot";
 import { verifyTake } from "./verify";
 import { ModelOutputSchema } from "./types";
+import { openAiCompatibleAdapter } from "./model";
 import type { MarketSnapshotPayload } from "../coingecko";
 
 /**
@@ -193,4 +194,128 @@ test("an abstention without a reason fails the schema", () => {
 test("a publish decision without a take fails the schema", () => {
   const parsed = ModelOutputSchema.safeParse({ decision: "publish" });
   assert.equal(parsed.success, false);
+});
+
+/* ------------------------------------------------ model adapter (fail-closed) */
+
+/**
+ * The real model adapter has never been run against a live endpoint here, but
+ * its contract with run.ts is testable with a stubbed fetch: a provider that
+ * returns garbage, a 4xx, or nothing must make `generate` throw, so run.ts
+ * writes a `failed` agent_runs row instead of crashing or publishing. A hung
+ * endpoint must also reject rather than hang the run forever.
+ */
+
+function stubFetch(impl: (urL: string, init: any) => Promise<any>) {
+  const original = globalThis.fetch;
+  globalThis.fetch = impl as typeof fetch;
+  return () => {
+    globalThis.fetch = original;
+  };
+}
+
+function jsonResponse(body: unknown, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  };
+}
+
+const sampleRequest = { system: "Answer with a single JSON object.", prompt: "give me JSON", allowedNumbers: [] };
+
+test("the adapter throws on a non-2xx endpoint (never returns empty text)", async () => {
+  const restore = stubFetch(async () => jsonResponse({ error: "bad" }, 401));
+  try {
+    const a = openAiCompatibleAdapter({ baseUrl: "https://x/v1", apiKey: "k", model: "m" });
+    await assert.rejects(() => a.generate(sampleRequest), /401/);
+  } finally {
+    restore();
+  }
+});
+
+test("the adapter throws when the body is not JSON", async () => {
+  const restore = stubFetch(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      throw new SyntaxError("Unexpected token <");
+    },
+    text: async () => "<html>oops</html>",
+  }));
+  try {
+    const a = openAiCompatibleAdapter({ baseUrl: "https://x/v1", apiKey: "k", model: "m" });
+    await assert.rejects(() => a.generate(sampleRequest), /Unexpected token/);
+  } finally {
+    restore();
+  }
+});
+
+test("the adapter throws when choices/content is missing", async () => {
+  const bodies = [
+    { choices: [] },
+    { choices: [{ message: {} }] },
+    { choices: [{ message: { content: null } }] },
+    { choices: [{ message: { content: "" } }] },
+  ];
+  for (const body of bodies) {
+    const restore = stubFetch(async () => jsonResponse(body));
+    try {
+      const a = openAiCompatibleAdapter({ baseUrl: "https://x/v1", apiKey: "k", model: "m" });
+      await assert.rejects(() => a.generate(sampleRequest), /no content/, JSON.stringify(body));
+    } finally {
+      restore();
+    }
+  }
+});
+
+test("the adapter returns content unchanged on success (parsing stays in run.ts)", async () => {
+  const payload = '{"decision":"abstain","abstain_reason":"thin"}';
+  const restore = stubFetch(async () =>
+    jsonResponse({ choices: [{ message: { content: payload } }] }),
+  );
+  try {
+    const a = openAiCompatibleAdapter({ baseUrl: "https://x/v1", apiKey: "k", model: "m" });
+    const out = await a.generate(sampleRequest);
+    assert.equal(out.text, payload);
+    assert.equal(out.adapter, "openai-compatible:m");
+    assert.equal(a.isLanguageModel, true);
+  } finally {
+    restore();
+  }
+});
+
+test("the adapter aborts a stalled endpoint instead of hanging", async () => {
+  const restore = stubFetch(
+    (_url, init) =>
+      new Promise((_resolve, reject) => {
+        const signal: AbortSignal = init.signal;
+        signal.addEventListener("abort", () => reject(signal.reason));
+      }),
+  );
+  try {
+    const a = openAiCompatibleAdapter({ baseUrl: "https://x/v1", apiKey: "k", model: "m", timeoutMs: 50 });
+    await assert.rejects(() => a.generate(sampleRequest), /abort|timeout/i);
+  } finally {
+    restore();
+  }
+});
+
+test("the request pins temperature 0 and json_object and mentions JSON to the provider", async () => {
+  let seen: any = null;
+  const restore = stubFetch(async (_url, init) => {
+    seen = JSON.parse(init.body);
+    return jsonResponse({ choices: [{ message: { content: '{"decision":"abstain","abstain_reason":"x"}' } }] });
+  });
+  try {
+    const a = openAiCompatibleAdapter({ baseUrl: "https://x/v1", apiKey: "k", model: "m" });
+    await a.generate(sampleRequest);
+    assert.equal(seen.temperature, 0);
+    assert.deepEqual(seen.response_format, { type: "json_object" });
+    const allText = seen.messages.map((m: any) => m.content).join(" ");
+    assert.match(allText, /json/i, "OpenAI rejects json_object when 'JSON' is absent from messages");
+  } finally {
+    restore();
+  }
 });

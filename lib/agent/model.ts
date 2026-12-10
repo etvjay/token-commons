@@ -142,7 +142,10 @@ export function openAiCompatibleAdapter(opts: {
   baseUrl: string;
   apiKey: string;
   model: string;
+  /** Abort a stalled endpoint so the run fails closed instead of hanging. */
+  timeoutMs?: number;
 }): ModelAdapter {
+  const timeoutMs = opts.timeoutMs ?? 30_000;
   return {
     label: `openai-compatible:${opts.model}`,
     isLanguageModel: true,
@@ -151,6 +154,9 @@ export function openAiCompatibleAdapter(opts: {
       const res = await fetch(`${opts.baseUrl.replace(/\/$/, "")}/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${opts.apiKey}` },
+        // A hung endpoint must reject, not hang: run.ts writes an agent_runs row
+        // on every thrown path, and a fetch that never settles never gets there.
+        signal: AbortSignal.timeout(timeoutMs),
         body: JSON.stringify({
           model: opts.model,
           temperature: 0,

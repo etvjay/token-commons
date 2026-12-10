@@ -14,6 +14,7 @@ loadEnv();
 import { closePool, execute, query, queryOne } from "../lib/db";
 import { createTake, insertSnapshot, listTokens, upsertToken } from "../lib/repo";
 import { ingestEventsForToken } from "../lib/events";
+import { getJson } from "../lib/coingecko";
 
 const TOKENS = [
   { cg: "solana", net: "solana-mainnet-beta", addr: "So11111111111111111111111111111111111111112", sym: "SOL", name: "Solana" },
@@ -30,12 +31,12 @@ function uid(prefix: string) {
 async function main() {
   console.log("→ fetching live market data from CoinGecko");
   const ids = TOKENS.map((t) => t.cg).join(",");
-  const res = await fetch(
-    `https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&ids=${ids}&price_change_percentage=7d`,
-    { headers: { accept: "application/json" } },
+  // Route through the shared client so the seed honours COINGECKO_PLAN and the
+  // matching auth header, exactly as every route does.
+  const markets = await getJson<any[]>(
+    `/coins/markets?vs_currency=usd&ids=${ids}&price_change_percentage=7d`,
+    0,
   );
-  if (!res.ok) throw new Error(`CoinGecko ${res.status}`);
-  const markets = (await res.json()) as any[];
   const byId = new Map(markets.map((m) => [m.id, m]));
 
   // Fresh demo: clear the tables this script owns, keep the schema.

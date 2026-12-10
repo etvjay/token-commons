@@ -131,7 +131,9 @@ The schema is applied automatically on first connection. `npm run seed` fetches 
 |---|---|---|
 | `DATABASE_URL` | yes | PostgreSQL connection string. No fallback is hardcoded. |
 | `SESSION_SECRET` | yes | 32+ random bytes, signs session cookies. |
-| `COINGECKO_API_KEY` | no | Raises rate limits; works without it on the free tier. |
+| `COINGECKO_PLAN` | no | `demo` (default) or `pro`. Selects the host **and** the auth header together: `demo` → `api.coingecko.com` with `x-cg-demo-api-key`; `pro` → `pro-api.coingecko.com` with `x-cg-pro-api-key`. `analyst` and `paid` are aliases for `pro`. A Pro/Analyst key **requires** `pro` — a mismatched plan sends the key to the wrong host and gets a 401. |
+| `COINGECKO_API_KEY` | no | Raises rate limits; works without it on the free tier. The header it is sent under follows `COINGECKO_PLAN` — a Pro key needs `COINGECKO_PLAN=pro`. |
+| `COINGECKO_BASE_URL` | no | Optional host override for either plan (e.g. a proxy). The auth-header pairing still follows `COINGECKO_PLAN`. |
 | `SOLANA_RPC_URL` | no | Defaults to `https://api.devnet.solana.com`. |
 
 ---
