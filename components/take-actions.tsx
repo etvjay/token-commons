@@ -1,0 +1,180 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { fetchSession, signInWithWallet, type SessionInfo } from "@/lib/wallet-client";
+
+/**
+ * The interactive parts of a Take page: sign in, endorse, and post a challenge.
+ *
+ * These are kept together because they share one precondition — you must be
+ * signed in — and because showing three separate "connect your wallet" buttons
+ * on one page is worse than showing one honest state.
+ */
+export function TakeActions({
+  takeId,
+  initialEndorsed,
+  endorsementCount,
+}: {
+  takeId: string;
+  initialEndorsed: boolean;
+  endorsementCount: number;
+}) {
+  const router = useRouter();
+  const [session, setSession] = useState<SessionInfo>({ signedIn: false });
+  const [endorsed, setEndorsed] = useState(initialEndorsed);
+  const [count, setCount] = useState(endorsementCount);
+  const [busy, setBusy] = useState<null | "signin" | "endorse" | "challenge">(null);
+  const [error, setError] = useState<string | null>(null);
+  const [comment, setComment] = useState("");
+  const [posted, setPosted] = useState(false);
+
+  useEffect(() => {
+    fetchSession().then(setSession).catch(() => setSession({ signedIn: false }));
+  }, []);
+
+  const signIn = useCallback(async () => {
+    setError(null);
+    setBusy("signin");
+    try {
+      const s = await signInWithWallet();
+      setSession(s);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }, [router]);
+
+  async function endorseNow() {
+    setError(null);
+    setBusy("endorse");
+    try {
+      const res = await fetch(`/api/takes/${takeId}/endorse`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+      });
+      if (res.status === 401) {
+        setSession({ signedIn: false });
+        setError("Your session expired. Sign in again to endorse.");
+        return;
+      }
+      const json = (await res.json()) as { ok?: boolean; alreadyEndorsed?: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setError(json.error ?? `endorse failed (${res.status})`);
+        return;
+      }
+      if (!json.alreadyEndorsed && !endorsed) setCount((c) => c + 1);
+      setEndorsed(true);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function postChallenge() {
+    setError(null);
+    const trimmed = comment.trim();
+    if (trimmed.length < 2) {
+      setError("Write at least a couple of characters.");
+      return;
+    }
+    setBusy("challenge");
+    try {
+      const res = await fetch(`/api/takes/${takeId}/challenges`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ body: trimmed }),
+      });
+      if (res.status === 401) {
+        setSession({ signedIn: false });
+        setError("Your session expired. Sign in again to post a challenge.");
+        return;
+      }
+      const json = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setError(json.error ?? `could not post (${res.status})`);
+        return;
+      }
+      setComment("");
+      setPosted(true);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!session.signedIn) {
+    return (
+      <div className="flex flex-col gap-2">
+        <p className="text-[12px] leading-relaxed text-ink-400">
+          Sign in with a Solana wallet to endorse this Take or challenge its reasoning. Signing proves
+          you control the address; it does not approve a transaction or move funds.
+        </p>
+        <button
+          type="button"
+          onClick={signIn}
+          disabled={busy === "signin"}
+          className="w-fit rounded-md border border-violet-500/40 bg-violet-500/10 px-3 py-1.5 text-[12px] font-medium text-violet-300 transition hover:bg-violet-500/20 disabled:opacity-50"
+        >
+          {busy === "signin" ? "Waiting for wallet…" : "Sign in to participate"}
+        </button>
+        {error ? <p className="text-[11.5px] text-rose-400">{error}</p> : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={endorseNow}
+          disabled={endorsed || busy === "endorse"}
+          className={`rounded-md border px-3 py-1.5 text-[12px] font-medium transition ${
+            endorsed
+              ? "border-jade-500/40 bg-jade-500/10 text-jade-400"
+              : "border-ink-600 bg-ink-800 text-ink-200 hover:bg-ink-700"
+          } disabled:opacity-70`}
+        >
+          {endorsed ? `Endorsed · ${count}` : busy === "endorse" ? "Endorsing…" : `Endorse (${count})`}
+        </button>
+        <span className="text-[11px] text-ink-500">
+          Endorsement says a Take is worth reading. It never affects the outcome score.
+        </span>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <label className="text-[11px] font-medium uppercase tracking-wider text-ink-400">
+          Challenge this reasoning
+        </label>
+        <textarea
+          value={comment}
+          onChange={(e) => setComment(e.target.value.slice(0, 4000))}
+          rows={3}
+          placeholder="Where is the argument wrong? A challenge is a one-level objection — to fork it into your own Take, use Fork."
+          className="w-full resize-y rounded-md border border-ink-700 bg-ink-850 px-2.5 py-2 text-[13px] text-ink-100 outline-none placeholder:text-ink-500 focus:border-violet-500"
+        />
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-[11px] text-ink-500">
+            {posted ? "Posted. It appears below." : `${comment.trim().length}/4000`}
+          </span>
+          <button
+            type="button"
+            onClick={postChallenge}
+            disabled={busy === "challenge" || comment.trim().length < 2}
+            className="rounded-md bg-violet-500 px-3.5 py-1.5 text-[12px] font-semibold text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {busy === "challenge" ? "Posting…" : "Post challenge"}
+          </button>
+        </div>
+        {error ? <p className="text-[11.5px] text-rose-400">{error}</p> : null}
+      </div>
+    </div>
+  );
+}

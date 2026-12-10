@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AuthButton } from "./auth-button";
 
 export function SiteHeader() {
   return (
@@ -16,14 +17,18 @@ export function SiteHeader() {
           </span>
         </Link>
 
-        <nav className="flex items-center gap-1 text-[13px] text-ink-300">
-          <Link href="/" className="rounded-md px-3 py-1.5 transition hover:bg-ink-800 hover:text-ink-50">
-            Feed
-          </Link>
-          <Link href="/new" className="rounded-md px-3 py-1.5 transition hover:bg-ink-800 hover:text-ink-50">
-            Write a Take
-          </Link>
-        </nav>
+        <div className="flex items-center gap-3">
+          <nav className="flex items-center gap-1 text-[13px] text-ink-300">
+            <Link href="/" className="rounded-md px-3 py-1.5 transition hover:bg-ink-800 hover:text-ink-50">
+              Feed
+            </Link>
+            <Link href="/new" className="rounded-md px-3 py-1.5 transition hover:bg-ink-800 hover:text-ink-50">
+              Write a Take
+            </Link>
+          </nav>
+          <div className="h-4 w-px bg-ink-700" />
+          <AuthButton />
+        </div>
       </div>
     </header>
   );

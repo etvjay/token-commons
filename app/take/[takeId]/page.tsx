@@ -7,11 +7,14 @@ import {
   listForks,
   getEvaluation,
   getSnapshot,
+  hasEndorsed,
 } from "@/lib/repo";
+import { currentAccountId } from "@/lib/session";
 import { marketForToken, priceSeriesForToken } from "@/lib/market";
 import { usd, pct, relativeTime, countdown, isoDate } from "@/lib/format";
 import { StancePill, Badge, FreshnessNote } from "@/components/ui";
 import { Sparkline } from "@/components/sparkline";
+import { TakeActions } from "@/components/take-actions";
 import { parseForecast, parseInvalidations } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +28,8 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
   const challenges = listChallenges(take.id);
   const forks = listForks(take.id);
   const evaluation = getEvaluation(take.id);
+  const accountId = await currentAccountId();
+  const viewerEndorsed = accountId ? hasEndorsed(take.id, accountId) : false;
   const baseline = getSnapshot(take.baseline_snapshot_id);
   const forecast = parseForecast(take.forecast_spec_json);
   const invalidations = parseInvalidations(take.invalidation_conditions_json);
@@ -190,6 +195,13 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
                 ))}
               </ul>
             )}
+            <div className="mt-4 border-t border-ink-800 pt-4">
+              <TakeActions
+                takeId={take.id}
+                initialEndorsed={viewerEndorsed}
+                endorsementCount={take.endorsement_count}
+              />
+            </div>
           </section>
 
           {forks.length > 0 ? (
