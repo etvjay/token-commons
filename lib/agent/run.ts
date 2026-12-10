@@ -199,6 +199,25 @@ function extractJson(text: string): unknown {
   return JSON.parse(candidate.slice(start, end + 1));
 }
 
+/**
+ * A model that correctly decides to abstain but omits the reason has still made
+ * a valid decision; failing the whole run over a missing sentence turns the
+ * product working into a failed run. Fill an explicit, honest reason so the
+ * schema passes and the row records what actually happened. Publish decisions
+ * are untouched: the schema stays strict for them.
+ */
+export function normalizeAbstainReason(parsed: unknown): unknown {
+  if (
+    parsed &&
+    typeof parsed === "object" &&
+    (parsed as { decision?: unknown }).decision === "abstain" &&
+    String((parsed as { abstain_reason?: unknown }).abstain_reason ?? "").trim() === ""
+  ) {
+    return { ...parsed, abstain_reason: "model abstained without stating a reason" };
+  }
+  return parsed;
+}
+
 export interface RunRequest {
   agentId: string;
   tokenId: string;
@@ -341,7 +360,7 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
         continue;
       }
 
-      const schema = ModelOutputSchema.safeParse(parsed);
+      const schema = ModelOutputSchema.safeParse(normalizeAbstainReason(parsed));
       if (!schema.success) {
         const problems: VerificationProblem[] = schema.error.issues.map((i) => ({
           code: "missing_field",

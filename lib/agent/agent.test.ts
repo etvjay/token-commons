@@ -4,6 +4,7 @@ import { gradeEvidence, toBoundedSnapshot, FRESHNESS_POLICY } from "./snapshot";
 import { verifyTake } from "./verify";
 import { ModelOutputSchema } from "./types";
 import { openAiCompatibleAdapter, resolveChatCompletionsUrl } from "./model";
+import { normalizeAbstainReason } from "./run";
 import type { MarketSnapshotPayload } from "../coingecko";
 
 /**
@@ -536,4 +537,56 @@ test("the system prompt tells the model to preserve the sign or add a direction"
     assert.match(AGENT_SYSTEM_PROMPT, /including any minus sign/i);
     assert.match(AGENT_SYSTEM_PROMPT, /direction word/i);
   });
+});
+
+/* --------------------- abstain without a reason, and window words mid-phrase */
+
+test("an abstain with an empty reason is normalised, not failed", () => {
+  const normalised = normalizeAbstainReason({ decision: "abstain", abstain_reason: "" });
+  assert.deepEqual(normalised, {
+    decision: "abstain",
+    abstain_reason: "model abstained without stating a reason",
+  });
+  // And it now passes the schema, so the run ends "abstained", never "failed".
+  const parsed = ModelOutputSchema.safeParse(normalised);
+  assert.equal(parsed.success, true, JSON.stringify(parsed.success ? [] : parsed.error.issues));
+});
+
+test("a missing abstain_reason is normalised too", () => {
+  const normalised = normalizeAbstainReason({ decision: "abstain" }) as { abstain_reason: string };
+  assert.equal(normalised.abstain_reason, "model abstained without stating a reason");
+});
+
+test("normalisation leaves a real abstain reason and publish decisions untouched", () => {
+  assert.deepEqual(normalizeAbstainReason({ decision: "abstain", abstain_reason: "thin" }), {
+    decision: "abstain",
+    abstain_reason: "thin",
+  });
+  const publish = { decision: "publish", take: { title: "x" } };
+  assert.deepEqual(normalizeAbstainReason(publish), publish);
+});
+
+test("'7 trading days' and 'the past 7 sessions' are window labels, not claims", () => {
+  for (const phrase of [
+    "over 7 trading days",
+    "across the past 7 sessions",
+    "within 30 calendar days",
+    "during 1 rolling week",
+    "over the last 7 days",
+  ]) {
+    const r = verifyTake(
+      solTake(`The instrument is quoted at $59.07 and ${phrase} the direction is described here without any invented quantity.`),
+      { snapshot: solSnapshot(), extraAllowed: [14] },
+    );
+    assert.equal(r.ok, true, `${phrase} -> ${JSON.stringify(r.problems)}`);
+  }
+});
+
+test("'24 of 30 tokens' still reads as two claims (the guard holds)", () => {
+  const r = verifyTake(
+    solTake("Only 24 of 30 tokens in this basket are trading at all, and the price here is $59.07, which is not a supplied field value."),
+    { snapshot: solSnapshot(), extraAllowed: [14] },
+  );
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.code === "unsupported_numeric"));
 });
