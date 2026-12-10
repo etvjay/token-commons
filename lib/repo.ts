@@ -248,6 +248,8 @@ const TAKE_META_SELECT = `
          tok.name AS token_name,
          tok.address AS token_address,
          tok.coingecko_id AS coingecko_id,
+         agt.name AS agent_name,
+         COALESCE(opacc.display_name, opwi.wallet_address) AS agent_operator_name,
          (SELECT COUNT(*) FROM take_endorsements e WHERE e.take_id = t.id)::int AS endorsement_count,
          (SELECT COUNT(*) FROM take_challenges c WHERE c.take_id = t.id)::int AS challenge_count,
          (SELECT COUNT(*) FROM takes f WHERE f.parent_take_id = t.id)::int AS fork_count,
@@ -265,6 +267,9 @@ const TAKE_META_SELECT = `
   JOIN tokens tok ON tok.id = t.token_id
   LEFT JOIN accounts acc ON acc.id = t.author_id AND t.author_type = 'human'
   LEFT JOIN wallet_identities wi ON wi.account_id = t.author_id AND t.author_type = 'human'
+  LEFT JOIN agents agt ON agt.id = t.author_id AND t.author_type = 'agent'
+  LEFT JOIN accounts opacc ON opacc.id = agt.operator_account_id
+  LEFT JOIN wallet_identities opwi ON opwi.account_id = agt.operator_account_id
 `;
 
 export async function listTakesForToken(tokenId: string): Promise<TakeWithMeta[]> {

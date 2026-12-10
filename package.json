@@ -8,7 +8,8 @@
     "start": "next start -p 3000",
     "seed": "tsx scripts/seed.ts",
     "typecheck": "tsc --noEmit",
-    "ingest:events": "tsx scripts/ingest-events.ts"
+    "ingest:events": "tsx scripts/ingest-events.ts",
+    "test": "tsx --test lib/agent/agent.test.ts"
   },
   "dependencies": {
     "@solana/spl-token": "^0.4.15",

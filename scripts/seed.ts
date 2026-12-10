@@ -98,12 +98,17 @@ async function main() {
       "Commons Analyst",
       people[0].id,
       "Reads the latest CoinGecko snapshot for one token and writes one evidence-bound Take. Abstains when the snapshot is stale or thin.",
-      "claude-sonnet-5-5",
+      // No language model is configured in this environment. The label states
+      // what actually produced the text rather than naming a model that never ran.
+      "deterministic-stub (no model endpoint configured)",
       JSON.stringify({
         scope: "single_token_single_snapshot",
         can_trade: false,
+        can_sign: false,
         must_cite_snapshot: true,
         abstain_when_stale: true,
+        max_snapshot_age_minutes: 15,
+        min_volume_usd: 100_000,
       }),
       now,
     ],
@@ -212,17 +217,6 @@ async function main() {
       evidence: [{ claim: `Spot price $${sol.price}`, ref: "coingecko" }],
     });
 
-    await addTake({
-      sym: "SOL",
-      authorType: "agent",
-      authorId: agentId,
-      title: "Snapshot read: SOL, 24h negative, 7d negative",
-      body: `Generated from the CoinGecko snapshot retrieved at seed time. Price $${sol.price}. The 24h change and the 7d change are both negative. This supports a description of a downtrend on both windows; it does not establish a cause. No directional claim is made beyond that description.`,
-      stance: "bearish",
-      days: 14,
-      invalidations: ["A positive 7d change at re-evaluation"],
-      evidence: [{ claim: `Price $${sol.price}, 24h and 7d both negative`, ref: "coingecko" }],
-    });
   }
 
   if (jup) {
@@ -348,14 +342,33 @@ async function main() {
   }
   console.log(`  ${eventsWritten} sourced event(s) written`);
 
-  const counts = await queryOne<{ tokens: string; takes: string; evidence: string; events: string }>(
+  // ---- agent runs --------------------------------------------------------
+  // Run the real pipeline once per token so the demo ships with genuine run
+  // history: whatever it decides on this data is what gets recorded.
+  const { runAgent } = await import("../lib/agent/run");
+  // Replay the snapshot seeded above rather than re-fetching: the agent then
+  // runs on exactly the bytes the token page shows, and the seed makes one
+  // CoinGecko call instead of six.
+  for (const t of tokenRows) {
+    const r = await runAgent({ agentId, tokenId: t.id, snapshotId: t.snapId });
+    console.log(`  agent ${t.sym}: ${r.status}${r.reason ? ` — ${r.reason.slice(0, 70)}` : ""}`);
+  }
+
+  const counts = await queryOne<{
+    tokens: string;
+    takes: string;
+    evidence: string;
+    events: string;
+    runs: string;
+  }>(
     `SELECT (SELECT COUNT(*) FROM tokens)::text AS tokens,
             (SELECT COUNT(*) FROM takes)::text AS takes,
             (SELECT COUNT(*) FROM take_evidence)::text AS evidence,
-            (SELECT COUNT(*) FROM token_events)::text AS events`,
+            (SELECT COUNT(*) FROM token_events)::text AS events,
+            (SELECT COUNT(*) FROM agent_runs)::text AS runs`,
   );
   console.log(
-    `\n✓ seeded: ${counts?.tokens} tokens, ${counts?.takes} takes, ${counts?.evidence} evidence rows, ${counts?.events} token events`,
+    `\n✓ seeded: ${counts?.tokens} tokens, ${counts?.takes} takes, ${counts?.evidence} evidence rows, ${counts?.events} token events, ${counts?.runs} agent runs`,
   );
   await closePool();
 }

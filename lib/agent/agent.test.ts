@@ -1,0 +1,196 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { gradeEvidence, toBoundedSnapshot, FRESHNESS_POLICY } from "./snapshot";
+import { verifyTake } from "./verify";
+import { ModelOutputSchema } from "./types";
+import type { MarketSnapshotPayload } from "../coingecko";
+
+/**
+ * Tests for the two properties the product cannot survive without:
+ *   1. a Take is only published when the snapshot can support it;
+ *   2. every number in a Take can be read off the stored snapshot.
+ *
+ * The fixtures below are test inputs, not market data.
+ */
+
+const NOW = Date.parse("2026-12-10T12:00:00Z");
+
+function payload(over: Partial<MarketSnapshotPayload> = {}): MarketSnapshotPayload {
+  return {
+    id: "solana",
+    symbol: "SOL",
+    name: "Solana",
+    current_price: 150.25,
+    market_cap: 70_000_000_000,
+    market_cap_rank: 5,
+    fully_diluted_valuation: 90_000_000_000,
+    total_volume: 3_400_000_000,
+    high_24h: 156.5,
+    low_24h: 148.1,
+    price_change_percentage_24h: -3.42,
+    price_change_percentage_7d_in_currency: -8.11,
+    circulating_supply: 470_000_000,
+    total_supply: 590_000_000,
+    max_supply: null,
+    ath: 294.33,
+    ath_change_percentage: -48.9,
+    last_updated: "2026-12-10T11:59:00Z",
+    ...over,
+  } as MarketSnapshotPayload;
+}
+
+function snapshot(p: MarketSnapshotPayload | null, retrievedAt = "2026-12-10T11:59:30Z") {
+  return toBoundedSnapshot({
+    snapshotId: "snap_test",
+    tokenId: "tok_test",
+    symbol: "SOL",
+    name: "Solana",
+    network: "solana-mainnet-beta",
+    address: "So11111111111111111111111111111111111111112",
+    provider: "CoinGecko",
+    endpoint: "/coins/markets",
+    observedAt: p?.last_updated ?? null,
+    retrievedAt,
+    payload: p,
+  });
+}
+
+function take(over: Record<string, unknown> = {}) {
+  return ModelOutputSchema.parse({
+    decision: "publish",
+    take: {
+      title: "Both windows down",
+      stance: "bearish",
+      horizon_days: 14,
+      thesis:
+        "The price is 150.25 with the 24h change at -3.42% and the 7d change at -8.11%, so the short and weekly windows agree on direction and the claim describes that agreement rather than a cause.",
+      invalidation_conditions: ["the windows stop agreeing"],
+      forecast: { metric: "price_usd", operator: "<=", expected_move_pct: 8.11, quote_unit: "USD" },
+      evidence: [
+        { field: "price_change_percentage_24h", note: "short window direction" },
+        { field: "price_change_percentage_7d_in_currency", note: "weekly confirmation" },
+      ],
+      ...over,
+    },
+  });
+}
+
+/* ------------------------------------------------------------- evidence gate */
+
+test("a fresh, complete snapshot is publishable evidence", () => {
+  const g = gradeEvidence(snapshot(payload()), FRESHNESS_POLICY, NOW);
+  assert.equal(g.verdict, "ok");
+});
+
+test("a snapshot older than policy is stale", () => {
+  // Retrieved 40 minutes before "now", with a 15 minute policy.
+  const s = snapshot(payload(), "2026-12-10T11:20:00Z");
+  const g = gradeEvidence(s, FRESHNESS_POLICY, NOW);
+  assert.equal(g.verdict, "stale");
+  assert.match(g.reason ?? "", /minutes old/);
+});
+
+test("a snapshot with no price is thin", () => {
+  const g = gradeEvidence(snapshot(payload({ current_price: null })), FRESHNESS_POLICY, NOW);
+  assert.equal(g.verdict, "thin");
+  assert.deepEqual(g.requiredMissing, ["current_price"]);
+});
+
+test("a snapshot missing a trend window is thin", () => {
+  const g = gradeEvidence(
+    snapshot(payload({ price_change_percentage_7d_in_currency: null })),
+    FRESHNESS_POLICY,
+    NOW,
+  );
+  assert.equal(g.verdict, "thin");
+  assert.ok(g.requiredMissing.includes("price_change_percentage_7d_in_currency"));
+});
+
+test("a snapshot with volume below the floor is thin", () => {
+  const g = gradeEvidence(snapshot(payload({ total_volume: 500 })), FRESHNESS_POLICY, NOW);
+  assert.equal(g.verdict, "thin");
+  assert.match(g.reason ?? "", /volume/);
+});
+
+test("a snapshot carrying no payload at all is thin, never publishable", () => {
+  const g = gradeEvidence(snapshot(null), FRESHNESS_POLICY, NOW);
+  assert.notEqual(g.verdict, "ok");
+});
+
+/* ------------------------------------------------------- numeric verification */
+
+test("a Take whose numbers all trace to the snapshot verifies", () => {
+  const out = take();
+  const r = verifyTake(out, { snapshot: snapshot(payload()), extraAllowed: [14] });
+  assert.deepEqual(r.problems, []);
+  assert.equal(r.ok, true);
+  assert.equal(r.evidence.length, 2);
+});
+
+test("an invented price is rejected", () => {
+  const out = take({ thesis: "The price is 999.99 and everything is fine, the windows agree on direction and this is a long enough thesis to pass the schema minimum length check." });
+  const r = verifyTake(out, { snapshot: snapshot(payload()), extraAllowed: [14] });
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.code === "unsupported_numeric"));
+  assert.ok(r.problems.some((p) => p.detail.includes("999.99")));
+});
+
+test("an arithmetically derived number is rejected", () => {
+  // 3.42 + 8.11 = 11.53 is arithmetic on snapshot fields, not a field value.
+  const out = take({ thesis: "Adding the two windows gives 11.53 which is a number the snapshot does not contain, and this sentence exists to satisfy the minimum thesis length requirement." });
+  const r = verifyTake(out, { snapshot: snapshot(payload()), extraAllowed: [14] });
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.detail.includes("11.53")));
+});
+
+test("a correct rounding of a snapshot field is accepted", () => {
+  const out = take({ thesis: "The 24h change is -3.4% and the 7d change is -8.1%, so both windows agree on direction and this describes the snapshot rather than inventing a cause for it." });
+  const r = verifyTake(out, { snapshot: snapshot(payload()), extraAllowed: [14] });
+  assert.equal(r.ok, true, JSON.stringify(r.problems));
+});
+
+test("a fabricated event is rejected", () => {
+  const out = take({ thesis: "Following the announced partnership the price is 150.25 and the windows agree on direction, which is a description this sentence pads out to meet the schema length floor." });
+  const r = verifyTake(out, { snapshot: snapshot(payload()), extraAllowed: [14] });
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.code === "unsupported_event"));
+});
+
+test("an invented URL is rejected", () => {
+  const out = take({ thesis: "As reported at https://example.com/news the price is 150.25 and both windows agree on direction, which this sentence pads out to a sufficient length for the schema." });
+  const r = verifyTake(out, { snapshot: snapshot(payload()), extraAllowed: [14] });
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.code === "unsupported_url"));
+});
+
+test("evidence for a field absent from the snapshot is rejected", () => {
+  const out = take({
+    evidence: [
+      { field: "price_change_percentage_24h", note: "short window" },
+      { field: "max_supply", note: "supply cap" },
+    ],
+  });
+  const r = verifyTake(out, { snapshot: snapshot(payload()), extraAllowed: [14] });
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.code === "missing_field"));
+});
+
+test("a bullish stance with a <= forecast is rejected", () => {
+  const out = take({
+    stance: "bullish",
+    forecast: { metric: "price_usd", operator: "<=", expected_move_pct: 8, quote_unit: "USD" },
+  });
+  const r = verifyTake(out, { snapshot: snapshot(payload()), extraAllowed: [14] });
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.code === "stance_forecast_mismatch"));
+});
+
+test("an abstention without a reason fails the schema", () => {
+  const parsed = ModelOutputSchema.safeParse({ decision: "abstain" });
+  assert.equal(parsed.success, false);
+});
+
+test("a publish decision without a take fails the schema", () => {
+  const parsed = ModelOutputSchema.safeParse({ decision: "publish" });
+  assert.equal(parsed.success, false);
+});
