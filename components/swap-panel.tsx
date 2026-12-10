@@ -88,6 +88,11 @@ interface Receipt {
 
 type Side = "buy" | "sell";
 
+/** Symbols differ per venue; compare loosely so the caveat only appears when it applies. */
+function isSameAsset(a: string, b: string): boolean {
+  return a.trim().toUpperCase() === b.trim().toUpperCase();
+}
+
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
   for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
@@ -104,10 +109,17 @@ function base64ToBytes(b64: string): Uint8Array {
 export function SwapPanel({
   takeId = null,
   takeTitle = null,
+  demoTradeSymbol = null,
 }: {
   /** When set, the confirmed receipt is linked to this Take (trade_intents.take_id). */
   takeId?: string | null;
   takeTitle?: string | null;
+  /**
+   * The token the Take is about, when it differs from the token this pool
+   * trades. Present only to say so on the panel: what is being swapped is the
+   * pool's token, and the Take is context.
+   */
+  demoTradeSymbol?: string | null;
 }) {
   const [pool, setPool] = useState<PoolInfo | null>(null);
   const [poolError, setPoolError] = useState<string | null>(null);
@@ -420,6 +432,20 @@ export function SwapPanel({
       <p className="text-[11.5px] leading-relaxed text-ink-500">
         A spot swap on Solana devnet against a live pool. Test tokens only — no real funds move. This is
         not a long, short, or leveraged position, and no wallet is ever signed on your behalf.
+        {pool ? (
+          <>
+            {" "}
+            It trades <span className="text-ink-300">{pool.token.symbol}</span> against{" "}
+            <span className="text-ink-300">{pool.quote.symbol}</span>
+            {demoTradeSymbol && !isSameAsset(demoTradeSymbol, pool.token.symbol) ? (
+              <>
+                {" "}
+                — not <span className="text-ink-300">{demoTradeSymbol}</span>
+              </>
+            ) : null}
+            .
+          </>
+        ) : null}
       </p>
 
       {takeId ? (

@@ -178,20 +178,22 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
             {isDevnetDemoToken(take.token_network, take.token_address) ? (
               <SwapPanel takeId={take.id} takeTitle={take.title} />
             ) : (
-              <div className="flex flex-col gap-1.5 rounded-md border border-ink-700/80 bg-ink-850 px-3 py-3">
-                <span className="flex items-center gap-2 text-[12px] text-ink-300">
-                  <Badge tone="amber">devnet demo only</Badge>
-                  <span>
-                    Spot swaps in this build run on Solana devnet against a SOL ↔ TEST pool.{" "}
-                    {take.token_symbol} is not in that pool, so no swap is offered for this Take.
+              <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-1.5 rounded-md border border-ink-700/80 bg-ink-850 px-3 py-3">
+                  <span className="flex flex-wrap items-center gap-2 text-[12px] text-ink-300">
+                    <Badge tone="amber">devnet demo venue</Badge>
+                    <span>
+                      This build has one live venue: a devnet pool that trades{" "}
+                      <span className="text-ink-100">TEST against SOL</span>. A swap below is a swap of
+                      that pool, with this Take recorded as the context you acted on.
+                    </span>
                   </span>
-                </span>
-                <Link
-                  href={`/token/solana-devnet/${TEST_MINT_ADDRESS}`}
-                  className="w-fit text-[11.5px] text-violet-400 hover:text-violet-300"
-                >
-                  See the tradable devnet demo token →
-                </Link>
+                  <span className="text-[11px] leading-relaxed text-ink-500">
+                    The receipt names the mints and the pool it traded, so what moved can always be
+                    checked. It does not change the Take&apos;s evaluation.
+                  </span>
+                </div>
+                <SwapPanel takeId={take.id} takeTitle={take.title} demoTradeSymbol={take.token_symbol} />
               </div>
             )}
 
