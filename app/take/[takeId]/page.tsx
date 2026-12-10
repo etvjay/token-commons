@@ -1,0 +1,299 @@
+import { notFound } from "next/navigation";
+import Link from "next/link";
+import {
+  getTake,
+  listEvidence,
+  listChallenges,
+  listForks,
+  getEvaluation,
+  getSnapshot,
+} from "@/lib/repo";
+import { marketForToken, priceSeriesForToken } from "@/lib/market";
+import { usd, pct, relativeTime, countdown, isoDate } from "@/lib/format";
+import { StancePill, Badge, FreshnessNote } from "@/components/ui";
+import { Sparkline } from "@/components/sparkline";
+import { parseForecast, parseInvalidations } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+
+export default async function TakePage({ params }: { params: Promise<{ takeId: string }> }) {
+  const { takeId } = await params;
+  const take = getTake(takeId);
+  if (!take) notFound();
+
+  const evidence = listEvidence(take.id);
+  const challenges = listChallenges(take.id);
+  const forks = listForks(take.id);
+  const evaluation = getEvaluation(take.id);
+  const baseline = getSnapshot(take.baseline_snapshot_id);
+  const forecast = parseForecast(take.forecast_spec_json);
+  const invalidations = parseInvalidations(take.invalidation_conditions_json);
+
+  const horizonMs = new Date(take.horizon_at).getTime();
+  const elapsed = horizonMs <= Date.now();
+  const days = Math.max(1, Math.ceil((Date.now() - new Date(take.created_at).getTime()) / 86_400_000) + 1);
+
+  const [market, series] = await Promise.all([
+    marketForToken(take.token_id),
+    priceSeriesForToken(take.token_id, Math.min(90, days + 1)),
+  ]);
+
+  const baselinePrice = baseline ? (JSON.parse(baseline.payload_json).current_price as number | null) : null;
+  const currentPrice = market.payload?.current_price ?? null;
+  const sincePct =
+    baselinePrice && currentPrice ? ((currentPrice - baselinePrice) / baselinePrice) * 100 : null;
+
+  return (
+    <div className="flex flex-col gap-7">
+      <div className="flex flex-col gap-1">
+        <Link href="/" className="text-[12px] text-ink-500 hover:text-ink-300">
+          ← feed
+        </Link>
+        <Link
+          href={`/token/${take.token_address ? "solana-mainnet-beta/" + take.token_address : ""}`}
+          className="mt-2 w-fit text-[12px] text-violet-400 hover:text-violet-300"
+        >
+          {take.token_symbol} · {take.token_name}
+        </Link>
+      </div>
+
+      <header className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <StancePill stance={take.stance} />
+          {take.parent_take_id ? <Badge tone="violet">fork</Badge> : <Badge>root take</Badge>}
+          {take.author_type === "agent" ? <Badge tone="amber">agent-authored</Badge> : null}
+          {take.status === "resolved" ? <Badge tone="jade">resolved</Badge> : null}
+        </div>
+        <h1 className="max-w-3xl text-[24px] font-semibold leading-snug tracking-tight text-ink-50">
+          {take.title}
+        </h1>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink-400">
+          <span className="text-ink-200">{take.author_name ?? "unknown"}</span>
+          <span>published {relativeTime(take.created_at)}</span>
+          <span>·</span>
+          <span className={elapsed ? "" : "text-ink-300"}>
+            {elapsed ? `horizon passed ${isoDate(take.horizon_at)}` : countdown(take.horizon_at)}
+          </span>
+          <span>·</span>
+          <span>{take.endorsement_count} endorsements</span>
+          <span>·</span>
+          <span>{take.challenge_count} challenges</span>
+          {take.fork_count > 0 ? (
+            <>
+              <span>·</span>
+              <span>{take.fork_count} forks</span>
+            </>
+          ) : null}
+        </div>
+      </header>
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_320px]">
+        <div className="flex flex-col gap-6">
+          <section className="card p-5">
+            <div className="prose-invert max-w-none whitespace-pre-wrap text-[14px] leading-relaxed text-ink-200">
+              {take.body}
+            </div>
+          </section>
+
+          <section className="card flex flex-col gap-3 p-5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[13px] font-semibold text-ink-100">Observed since publication</h2>
+              <span className="text-[11px] text-ink-500">baseline → now</span>
+            </div>
+            <Sparkline points={series.series} height={100} />
+            <div className="flex items-baseline gap-4">
+              <span className="tnum text-[13px] text-ink-300">
+                {baselinePrice == null ? "no baseline" : usd(baselinePrice)} → {currentPrice == null ? "—" : usd(currentPrice)}
+              </span>
+              {sincePct !== null ? (
+                <span className={`tnum text-[13px] font-semibold ${sincePct >= 0 ? "text-jade-400" : "text-rose-400"}`}>
+                  {pct(sincePct)} since publication
+                </span>
+              ) : null}
+            </div>
+            {forecast ? (
+              <p className="rounded-md border border-ink-700 bg-ink-850 px-3 py-2 text-[12px] text-ink-300">
+                <span className="text-ink-400">Declared forecast:</span>{" "}
+                <span className="tnum text-ink-100">
+                  {forecast.metric} {forecast.operator}{" "}
+                  {forecast.operator === "between"
+                    ? `${forecast.target_low}–${forecast.target_high}`
+                    : forecast.target}{" "}
+                  {forecast.quote_unit}
+                </span>{" "}
+                by {isoDate(take.horizon_at)}
+              </p>
+            ) : (
+              <p className="text-[12px] text-ink-500">
+                No numeric forecast was declared. This Take can be read, challenged, and forked, but it
+                cannot be scored as right or wrong on price.
+              </p>
+            )}
+            <FreshnessNote freshness={market.freshness} retrievedAt={market.retrievedAt} error={market.error} />
+            <p className="text-[11px] leading-relaxed text-ink-500">
+              Only observed price is plotted. No expected path is drawn — this Take did not declare one,
+              and inventing one would misrepresent it.
+            </p>
+          </section>
+
+          <section className="card p-5">
+            <h2 className="mb-3 text-[13px] font-semibold text-ink-100">
+              Evidence <span className="text-ink-500">({evidence.length})</span>
+            </h2>
+            {evidence.length === 0 ? (
+              <p className="text-[12.5px] text-ink-500">No evidence recorded.</p>
+            ) : (
+              <ul className="flex flex-col divide-y divide-ink-800/70">
+                {evidence.map((e) => (
+                  <li key={e.id} className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0">
+                    <span className="text-[13px] text-ink-200">{e.claim}</span>
+                    <span className="flex flex-wrap items-center gap-2 text-[11px] text-ink-500">
+                      <Badge>{e.kind.replace(/_/g, " ")}</Badge>
+                      <span>{e.provider}</span>
+                      {e.source_url ? (
+                        <a
+                          href={e.source_url}
+                          target="_blank"
+                          rel="noreferrer noopener"
+                          className="text-violet-400 hover:text-violet-300"
+                        >
+                          source
+                        </a>
+                      ) : null}
+                      <span>retrieved {relativeTime(e.retrieved_at)}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="card p-5">
+            <h2 className="mb-3 text-[13px] font-semibold text-ink-100">
+              Challenges <span className="text-ink-500">({challenges.length})</span>
+            </h2>
+            {challenges.length === 0 ? (
+              <p className="text-[12.5px] text-ink-500">
+                No challenges yet. A challenge is a one-level objection, not a fork.
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-3">
+                {challenges.map((c) => (
+                  <li key={c.id} className="rounded-lg border border-ink-700/70 bg-ink-850 p-3.5">
+                    <div className="mb-1.5 flex items-center gap-2 text-[11px] text-ink-500">
+                      <span className="text-ink-300">{c.author_name ?? "unknown"}</span>
+                      <span>·</span>
+                      <span>{relativeTime(c.created_at)}</span>
+                    </div>
+                    <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-ink-200">{c.body}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {forks.length > 0 ? (
+            <section className="card p-5">
+              <h2 className="mb-3 text-[13px] font-semibold text-ink-100">
+                Forks <span className="text-ink-500">({forks.length})</span>
+              </h2>
+              <p className="mb-3 text-[11.5px] text-ink-500">
+                Each fork is an independent Take with its own author, baseline, and evaluation. This Take
+                is unchanged by them.
+              </p>
+              <ul className="flex flex-col divide-y divide-ink-800/70">
+                {forks.map((f) => (
+                  <li key={f.id}>
+                    <Link href={`/take/${f.id}`} className="flex flex-col gap-1 py-2.5 hover:text-ink-50">
+                      <div className="flex items-center gap-2">
+                        <StancePill stance={f.stance} />
+                        <span className="text-[11px] text-ink-500">{f.author_name ?? "unknown"}</span>
+                      </div>
+                      <span className="text-[13px] text-ink-200">{f.title}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </div>
+
+        <aside className="flex h-fit flex-col gap-3">
+          <section className="card flex flex-col gap-3 p-4">
+            <h3 className="text-[12px] font-semibold uppercase tracking-wider text-ink-400">
+              Outcome
+            </h3>
+            {evaluation ? (
+              <div className="flex flex-col gap-2">
+                <span
+                  className={`text-[15px] font-semibold ${
+                    evaluation.result === "met"
+                      ? "text-jade-400"
+                      : evaluation.result === "not_met"
+                        ? "text-rose-400"
+                        : "text-ink-300"
+                  }`}
+                >
+                  {evaluation.result.replace(/_/g, " ")}
+                </span>
+                <span className="tnum text-[11.5px] text-ink-400">
+                  observed {evaluation.observed_value ?? "—"} · target {evaluation.target ?? "—"}
+                </span>
+                <span className="text-[11px] text-ink-500">
+                  evaluated {relativeTime(evaluation.evaluated_at)}
+                </span>
+              </div>
+            ) : elapsed ? (
+              <div className="flex flex-col gap-2">
+                <span className="text-[13px] text-ink-300">Horizon elapsed, not yet scored</span>
+                <form action={`/api/outcomes/evaluate`} method="post">
+                  <input type="hidden" name="takeId" value={take.id} />
+                  <button
+                    type="submit"
+                    className="w-full rounded-md border border-ink-600 bg-ink-800 px-3 py-1.5 text-[12px] text-ink-200 hover:bg-ink-700"
+                  >
+                    Run evaluation
+                  </button>
+                </form>
+              </div>
+            ) : (
+              <span className="text-[12.5px] text-ink-400">
+                Opens at {isoDate(take.horizon_at)}
+              </span>
+            )}
+          </section>
+
+          <section className="card flex flex-col gap-2 p-4">
+            <h3 className="text-[12px] font-semibold uppercase tracking-wider text-ink-400">
+              Invalidation
+            </h3>
+            {invalidations.length === 0 ? (
+              <p className="text-[12px] text-ink-500">None declared.</p>
+            ) : (
+              <ul className="flex flex-col gap-1.5">
+                {invalidations.map((c, i) => (
+                  <li key={i} className="flex gap-2 text-[12.5px] leading-snug text-ink-300">
+                    <span className="text-rose-400">✕</span>
+                    <span>{c}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="card flex flex-col gap-2 p-4">
+            <h3 className="text-[12px] font-semibold uppercase tracking-wider text-ink-400">
+              Baseline
+            </h3>
+            <span className="tnum text-[13px] text-ink-200">
+              {baselinePrice == null ? "no snapshot" : usd(baselinePrice)}
+            </span>
+            <span className="text-[11px] text-ink-500">
+              captured {baseline ? relativeTime(baseline.retrieved_at) : "—"} at publication
+            </span>
+          </section>
+        </aside>
+      </div>
+    </div>
+  );
+}

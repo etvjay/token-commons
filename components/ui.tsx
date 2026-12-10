@@ -1,0 +1,99 @@
+import { STANCE_STYLE } from "@/lib/format";
+import type { Stance } from "@/lib/types";
+
+export function Badge({
+  children,
+  tone = "default",
+}: {
+  children: React.ReactNode;
+  tone?: "default" | "jade" | "rose" | "amber" | "violet";
+}) {
+  const tones = {
+    default: "border-ink-600 text-ink-300 bg-ink-800/60",
+    jade: "border-jade-500/30 text-jade-400 bg-jade-500/10",
+    rose: "border-rose-500/30 text-rose-400 bg-rose-500/10",
+    amber: "border-amber-500/30 text-amber-400 bg-amber-500/10",
+    violet: "border-violet-500/30 text-violet-400 bg-violet-500/10",
+  };
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium uppercase tracking-wider ${tones[tone]}`}
+    >
+      {children}
+    </span>
+  );
+}
+
+export function StancePill({ stance }: { stance: Stance }) {
+  const s = STANCE_STYLE[stance] ?? STANCE_STYLE.neutral;
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${s.cls}`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${s.dot}`} />
+      {s.label}
+    </span>
+  );
+}
+
+export function Stat({
+  label,
+  value,
+  sub,
+  tone,
+}: {
+  label: string;
+  value: React.ReactNode;
+  sub?: React.ReactNode;
+  tone?: "up" | "down" | "flat";
+}) {
+  const toneCls =
+    tone === "up" ? "text-jade-400" : tone === "down" ? "text-rose-400" : "text-ink-50";
+  return (
+    <div className="flex flex-col gap-0.5">
+      <span className="text-[10.5px] font-medium uppercase tracking-wider text-ink-400">{label}</span>
+      <span className={`tnum text-[15px] font-semibold ${toneCls}`}>{value}</span>
+      {sub ? <span className="tnum text-[11px] text-ink-400">{sub}</span> : null}
+    </div>
+  );
+}
+
+export function FreshnessNote({
+  freshness,
+  retrievedAt,
+  error,
+}: {
+  freshness: "live" | "cached" | "unavailable";
+  retrievedAt: string | null;
+  error?: string | null;
+}) {
+  if (freshness === "unavailable") {
+    return (
+      <p className="text-[11px] text-amber-400">
+        Market data unavailable{error ? ` — ${error.slice(0, 90)}` : ""}. Values are withheld rather
+        than shown stale.
+      </p>
+    );
+  }
+  const when = retrievedAt ? new Date(retrievedAt).toISOString().slice(11, 19) : "";
+  return (
+    <p className="text-[11px] text-ink-500">
+      <span className="inline-flex items-center gap-1">
+        <span
+          className={`h-1.5 w-1.5 rounded-full ${freshness === "live" ? "live-dot bg-jade-400" : "bg-ink-500"}`}
+        />
+        {freshness === "live" ? "Live" : "Cached"} · CoinGecko
+      </span>{" "}
+      · retrieved {when} UTC{error ? " · refresh failed, showing last good snapshot" : ""}
+    </p>
+  );
+}
+
+export function EmptyState({ title, body }: { title: string; body: string }) {
+  return (
+    <div className="card flex flex-col items-center gap-2 px-6 py-14 text-center">
+      <p className="text-sm font-medium text-ink-200">{title}</p>
+      <p className="max-w-sm text-[13px] leading-relaxed text-ink-400">{body}</p>
+    </div>
+  );
+}

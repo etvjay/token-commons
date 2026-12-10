@@ -1,0 +1,115 @@
+/**
+ * CoinGecko API client.
+ *
+ * Server-side only. The API key never reaches the browser: every call
+ * happens inside a route handler or server component.
+ *
+ * Free/demo tier is sufficient; an Analyst key raises rate limits.
+ */
+
+const BASE = process.env.COINGECKO_BASE_URL ?? "https://api.coingecko.com/api/v3";
+
+export class MarketDataError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number,
+  ) {
+    super(message);
+    this.name = "MarketDataError";
+  }
+}
+
+function headers(): Record<string, string> {
+  const h: Record<string, string> = { accept: "application/json" };
+  const key = process.env.COINGECKO_API_KEY;
+  if (key && key.length > 10) h["x-cg-demo-api-key"] = key;
+  return h;
+}
+
+export interface MarketSnapshotPayload {
+  id: string;
+  symbol: string;
+  name: string;
+  image?: { thumb?: string; large?: string } | string | null;
+  current_price: number | null;
+  market_cap: number | null;
+  market_cap_rank: number | null;
+  fully_diluted_valuation: number | null;
+  total_volume: number | null;
+  high_24h: number | null;
+  low_24h: number | null;
+  price_change_percentage_24h: number | null;
+  price_change_percentage_7d_in_currency?: number | null;
+  circulating_supply: number | null;
+  total_supply: number | null;
+  max_supply: number | null;
+  ath: number | null;
+  ath_change_percentage: number | null;
+  last_updated: string | null;
+}
+
+export interface PricePoint {
+  t: number;
+  p: number;
+}
+
+async function getJson<T>(path: string, revalidate = 60): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    headers: headers(),
+    next: { revalidate },
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new MarketDataError(
+      `CoinGecko ${path} -> ${res.status}${body ? `: ${body.slice(0, 160)}` : ""}`,
+      res.status,
+    );
+  }
+  return (await res.json()) as T;
+}
+
+/** Search for a coin by name or symbol. */
+export async function searchCoins(q: string) {
+  const json = await getJson<{ coins: any[] }>(
+    `/search?query=${encodeURIComponent(q)}`,
+    120,
+  );
+  return (json.coins ?? []).slice(0, 12).map((c) => ({
+    id: c.id as string,
+    name: c.name as string,
+    symbol: c.symbol as string,
+    thumb: c.thumb as string,
+    market_cap_rank: (c.market_cap_rank as number | null) ?? null,
+  }));
+}
+
+/** Full market snapshot for one coin, including 7d change. */
+export async function fetchSnapshot(coingeckoId: string): Promise<MarketSnapshotPayload> {
+  const json = await getJson<MarketSnapshotPayload[]>(
+    `/coins/markets?vs_currency=usd&ids=${encodeURIComponent(
+      coingeckoId,
+    )}&price_change_percentage=7d&sparkline=false&precision=full`,
+    30,
+  );
+  const row = json?.[0];
+  if (!row) throw new MarketDataError(`No market row for coin id "${coingeckoId}"`, 404);
+  return row;
+}
+
+/** Hourly price series, used for token charts and Take performance charts. */
+export async function fetchPriceSeries(
+  coingeckoId: string,
+  days: number,
+): Promise<PricePoint[]> {
+  const json = await getJson<{ prices: [number, number][] }>(
+    `/coins/${encodeURIComponent(coingeckoId)}/market_chart?vs_currency=usd&days=${days}`,
+    120,
+  );
+  return (json.prices ?? []).map(([t, p]) => ({ t, p }));
+}
+
+/** Current USD price only — used by the outcome evaluator. */
+export async function fetchPriceUsd(coingeckoId: string): Promise<number | null> {
+  const snap = await fetchSnapshot(coingeckoId);
+  return snap.current_price;
+}

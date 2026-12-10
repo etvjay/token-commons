@@ -1,0 +1,93 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink-950: #07090c;
+  --color-ink-900: #0b0e13;
+  --color-ink-850: #10141b;
+  --color-ink-800: #151a23;
+  --color-ink-700: #1e2530;
+  --color-ink-600: #2a3341;
+  --color-ink-500: #3d495b;
+  --color-ink-400: #5d6b80;
+  --color-ink-300: #8b98ac;
+  --color-ink-200: #b6c0cf;
+  --color-ink-100: #dde3ec;
+  --color-ink-50: #f2f5f9;
+
+  --color-jade-500: #16c784;
+  --color-jade-400: #2ee09a;
+  --color-jade-600: #0ea36c;
+
+  --color-rose-500: #ea3943;
+  --color-rose-400: #f4585f;
+  --color-rose-600: #c22b34;
+
+  --color-amber-500: #f5a623;
+  --color-amber-400: #ffbe4d;
+
+  --color-violet-500: #7c6cf6;
+  --color-violet-400: #9d90ff;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+}
+
+html,
+body {
+  background-color: var(--color-ink-950);
+  color: var(--color-ink-100);
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background-color: color-mix(in srgb, var(--color-violet-500) 40%, transparent);
+}
+
+/* Tabular figures everywhere numbers are compared. */
+.tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+.hairline {
+  border-color: color-mix(in srgb, var(--color-ink-600) 60%, transparent);
+}
+
+.card {
+  background-color: var(--color-ink-900);
+  border: 1px solid color-mix(in srgb, var(--color-ink-700) 90%, transparent);
+  border-radius: 0.75rem;
+}
+
+.card-hover:hover {
+  border-color: color-mix(in srgb, var(--color-ink-500) 90%, transparent);
+  background-color: var(--color-ink-850);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: var(--color-ink-950);
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-ink-600);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-ink-500);
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.live-dot {
+  animation: pulse-dot 2s ease-in-out infinite;
+}
