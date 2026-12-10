@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { listTokens } from "@/lib/repo";
+import { getTake, listTokens } from "@/lib/repo";
 import { TakeComposer } from "@/components/take-composer";
 
 export const dynamic = "force-dynamic";
@@ -12,8 +12,14 @@ export default async function NewTakePage({
   const params = await searchParams;
   const tokens = (await listTokens()).map((t) => ({ id: t.id, symbol: t.symbol, name: t.name }));
 
-  const preselected = params.token && tokens.some((t) => t.id === params.token) ? params.token : null;
-  const parentTakeId = params.parent ?? null;
+  // A fork link always names its parent; resolve it so the composer opens on the
+  // parent's token even when the URL arrives without ?token=.
+  const parent = params.parent ? await getTake(params.parent) : undefined;
+  const parentTakeId = parent?.id ?? null;
+
+  const requestedToken = params.token ?? parent?.token_id ?? null;
+  const preselected =
+    requestedToken && tokens.some((t) => t.id === requestedToken) ? requestedToken : null;
 
   return (
     <div className="flex flex-col gap-6">

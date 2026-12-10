@@ -16,6 +16,7 @@ export function TakeRow({ take }: { take: TakeWithMeta }) {
         <StancePill stance={take.stance} />
         <span className="tnum text-[11.5px] font-semibold text-ink-200">{take.token_symbol}</span>
         {take.parent_take_id ? <Badge tone="violet">fork</Badge> : null}
+        {take.is_demo ? <Badge tone="amber">demo</Badge> : null}
         {take.status === "resolved" ? <Badge>resolved</Badge> : null}
       </div>
 

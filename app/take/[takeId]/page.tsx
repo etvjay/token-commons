@@ -77,7 +77,14 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
               operatorName={take.agent_operator_name}
             />
           ) : null}
+          {take.is_demo ? <Badge tone="amber">demo</Badge> : null}
           {take.status === "resolved" ? <Badge tone="jade">resolved</Badge> : null}
+          <Link
+            href={`/new?parent=${take.id}&token=${take.token_id}`}
+            className="rounded-md border border-violet-500/40 bg-violet-500/10 px-2.5 py-0.5 text-[11px] font-medium text-violet-300 transition hover:bg-violet-500/20"
+          >
+            Fork this Take
+          </Link>
         </div>
         <h1 className="max-w-3xl text-[24px] font-semibold leading-snug tracking-tight text-ink-50">
           {take.title}
@@ -231,6 +238,7 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
                     <Link href={`/take/${f.id}`} className="flex flex-col gap-1 py-2.5 hover:text-ink-50">
                       <div className="flex items-center gap-2">
                         <StancePill stance={f.stance} />
+                        {f.is_demo ? <Badge tone="amber">demo</Badge> : null}
                         <span className="text-[11px] text-ink-500">{f.author_name ?? "unknown"}</span>
                       </div>
                       <span className="text-[13px] text-ink-200">{f.title}</span>

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { currentAccountId } from "@/lib/session";
-import { createTake, getToken, getTokenById, insertSnapshot, listRootTakesForToken, recentTakes } from "@/lib/repo";
+import { createTake, getTake, getToken, getTokenById, insertSnapshot, listRootTakesForToken, recentTakes } from "@/lib/repo";
 import { marketForToken } from "@/lib/market";
 import type { ForecastSpec } from "@/lib/types";
 
@@ -74,6 +74,16 @@ export async function POST(req: NextRequest) {
     (await getToken("solana-mainnet-beta", input.tokenId)) ??
     (await getToken("solana-devnet", input.tokenId));
   if (!tokenRow) return NextResponse.json({ error: "unknown token" }, { status: 404 });
+
+  // A fork points at a real parent on the same token; a dangling or cross-token
+  // parent would either violate the foreign key or misdescribe the lineage.
+  if (input.parentTakeId) {
+    const parent = await getTake(input.parentTakeId);
+    if (!parent) return NextResponse.json({ error: "parent take not found" }, { status: 404 });
+    if (parent.token_id !== tokenRow.id) {
+      return NextResponse.json({ error: "a fork must be on the same token as its parent" }, { status: 400 });
+    }
+  }
 
   // Evidence must be anchored to a real, stored snapshot taken at publication.
   const market = await marketForToken(tokenRow.id);
