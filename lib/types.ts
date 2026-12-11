@@ -100,6 +100,8 @@ export interface Take {
   status: TakeStatus;
   parent_take_id: string | null;
   version_of_take_id: string | null;
+  /** Fixture row, not a real user's Take. The UI must label it (§11). */
+  is_demo: boolean;
   created_at: string;
 }
 
