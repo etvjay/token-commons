@@ -3,9 +3,10 @@ import { z } from "zod";
 import { currentAccountId } from "@/lib/session";
 import { createTake, getTake, getToken, getTokenById, insertSnapshot, listRevisions, listRootTakesForToken, recentTakes } from "@/lib/repo";
 import { marketForToken } from "@/lib/market";
+import { notifyForkCreated } from "@/lib/notifications";
 import { RATE_LIMITS, rateLimiter } from "@/lib/ratelimit";
 import { checkRevisionTarget } from "@/lib/revisions";
-import type { ForecastSpec } from "@/lib/types";
+import type { ForecastSpec, TakeWithMeta } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -96,12 +97,14 @@ export async function POST(req: NextRequest) {
 
   // A fork points at a real parent on the same token; a dangling or cross-token
   // parent would either violate the foreign key or misdescribe the lineage.
+  let parentTake: TakeWithMeta | null = null;
   if (input.parentTakeId) {
     const parent = await getTake(input.parentTakeId);
     if (!parent) return NextResponse.json({ error: "parent take not found" }, { status: 404 });
     if (parent.token_id !== tokenRow.id) {
       return NextResponse.json({ error: "a fork must be on the same token as its parent" }, { status: 400 });
     }
+    parentTake = parent;
   }
 
   // A revision is a new Take linked to the version it restates (PRODUCT §4).
@@ -188,6 +191,20 @@ export async function POST(req: NextRequest) {
     versionOfTakeId: input.versionOfTakeId ?? null,
     evidence,
   });
+
+  // The parent Take is the recipient's. Telling its author the fork exists is
+  // best effort: the fork is committed whether or not the write lands.
+  if (parentTake) {
+    await notifyForkCreated({
+      parentTake: {
+        id: parentTake.id,
+        author_type: parentTake.author_type,
+        author_id: parentTake.author_id,
+      },
+      forkTakeId: takeId,
+      actorAccountId: accountId,
+    });
+  }
 
   return NextResponse.json({ ok: true, takeId }, { status: 201 });
 }

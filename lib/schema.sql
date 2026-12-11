@@ -152,6 +152,22 @@ CREATE TABLE IF NOT EXISTS take_challenges (
 );
 CREATE INDEX IF NOT EXISTS idx_challenge_take ON take_challenges(take_id, created_at DESC);
 
+-- PRODUCT §9: an in-app indication that someone challenged or forked your Take.
+-- Deliberately not email or push: the record lives with the account that owns
+-- the Take, and a reader can only mark their own rows read.
+CREATE TABLE IF NOT EXISTS notifications (
+  id                    text PRIMARY KEY,
+  recipient_account_id  text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  kind                  text NOT NULL CHECK (kind IN ('challenge','fork')),
+  actor_account_id      text REFERENCES accounts(id) ON DELETE SET NULL,
+  take_id               text NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
+  challenge_id          text REFERENCES take_challenges(id) ON DELETE CASCADE,
+  read_at               timestamptz,
+  created_at            timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_recipient
+  ON notifications(recipient_account_id, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS agents (
   id                   text PRIMARY KEY,
   name                 text NOT NULL,
