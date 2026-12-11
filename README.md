@@ -118,6 +118,19 @@ A Take is scored only after its declared horizon, and only against the forecast 
 
 ---
 
+## Revisions
+
+A published Take is never edited in place (PRODUCT §4). To restate it, the author publishes a **revision**: a new Take linked through `version_of_take_id`, with its own baseline snapshot, horizon and evaluation.
+
+- `Publish a revision` on a Take page opens the composer pre-filled with that version's exact title, body, stance, invalidation conditions, forecast and evidence text.
+- `POST /api/takes` with `versionOfTakeId` refuses anonymous callers (401), anyone who is not the original author (403), a version that already has a revision or has already been superseded (409), and a Take that is also a fork (400).
+- The prior version's `status` moves to `superseded` in the same transaction as the insert. Every other column is untouched — no body, stance, forecast, invalidation or evidence changes — so the argument that was actually made stays readable.
+- The Take page shows the chain: a revision says which version it restates; a superseded version links forward to each later version.
+
+A fork (`parent_take_id`) is deliberately a different link: a fork disagrees with its parent and is scored on its own terms, while a revision restates the same argument.
+
+---
+
 ## Running locally
 
 Requires Node 20+, PostgreSQL 14+.
@@ -173,7 +186,7 @@ Working and verified by read:
 
 - Wallet sign-in, session, sign-out
 - Token pages with live CoinGecko data, attribution and freshness
-- Take create, challenge, endorse (idempotent), fork
+- Take create, challenge, endorse (idempotent), fork, and revision with preserved prior versions
 - Evaluation writing reproducible verdicts
 - Devnet swap: quote → build → simulate → sign → confirm → receipt persisted
 - Contribution support: server-resolved recipient → exact transfer → on-chain verification → confirmed receipt

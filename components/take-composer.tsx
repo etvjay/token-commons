@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import bs58 from "bs58";
 import type { Stance, Token } from "@/lib/types";
+import type { RevisionPrefill } from "@/lib/revisions";
 
 /**
  * Take composer.
@@ -33,10 +34,13 @@ export function TakeComposer({
   tokens,
   preselectedTokenId,
   parentTakeId,
+  revision,
 }: {
   tokens: Pick<Token, "id" | "symbol" | "name">[];
   preselectedTokenId: string | null;
   parentTakeId: string | null;
+  /** When present, the composer opens pre-filled from the version being revised. */
+  revision: RevisionPrefill | null;
 }) {
   const router = useRouter();
 
@@ -48,17 +52,25 @@ export function TakeComposer({
   const [tokenId, setTokenId] = useState<string>(
     preselectedTokenId ?? tokens[0]?.id ?? "",
   );
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [stance, setStance] = useState<Stance>("bullish");
-  const [horizonDays, setHorizonDays] = useState(30);
-  const [invalidations, setInvalidations] = useState<string>("");
-  const [wantForecast, setWantForecast] = useState(false);
-  const [metric, setMetric] = useState("price");
-  const [operator, setOperator] = useState<">" | ">=" | "<" | "<=">(">=");
-  const [target, setTarget] = useState("");
-  const [quoteUnit, setQuoteUnit] = useState("USD");
-  const [evidence, setEvidence] = useState<string>("");
+  const [title, setTitle] = useState(revision?.title ?? "");
+  const [body, setBody] = useState(revision?.body ?? "");
+  const [stance, setStance] = useState<Stance>(revision?.stance ?? "bullish");
+  const [horizonDays, setHorizonDays] = useState(revision?.horizonDays ?? 30);
+  const [invalidations, setInvalidations] = useState<string>(
+    revision?.invalidationConditions.join("\n") ?? "",
+  );
+  const [wantForecast, setWantForecast] = useState(Boolean(revision?.forecast));
+  const [metric, setMetric] = useState(revision?.forecast?.metric ?? "price");
+  const [operator, setOperator] = useState<">" | ">=" | "<" | "<=">(
+    revision?.forecast && revision.forecast.operator !== "between"
+      ? revision.forecast.operator
+      : ">=",
+  );
+  const [target, setTarget] = useState(
+    revision?.forecast?.target !== undefined ? String(revision.forecast.target) : "",
+  );
+  const [quoteUnit, setQuoteUnit] = useState(revision?.forecast?.quote_unit ?? "USD");
+  const [evidence, setEvidence] = useState<string>(revision?.evidence.join("\n") ?? "");
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -166,6 +178,7 @@ export function TakeComposer({
             }
           : null,
         parentTakeId,
+        versionOfTakeId: revision?.takeId ?? null,
         evidence: evidenceItems,
       };
 
@@ -395,6 +408,14 @@ export function TakeComposer({
           />
         </Field>
 
+        {revision ? (
+          <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] leading-relaxed text-amber-300">
+            This will be published as a revision. The version you are revising stays readable exactly as
+            published and is marked superseded; this revision gets its own baseline snapshot, horizon and
+            evaluation. Nothing about the prior version is edited.
+          </p>
+        ) : null}
+
         {parentTakeId ? (
           <p className="rounded-md border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-[12px] text-violet-300">
             This will be published as a fork. It gets its own baseline, horizon and evaluation — it does
@@ -426,7 +447,7 @@ export function TakeComposer({
             disabled={!canSubmit}
             className="rounded-md bg-violet-500 px-4 py-2 text-[12.5px] font-semibold text-white transition hover:bg-violet-400 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            {submitting ? "Publishing…" : "Publish Take"}
+            {submitting ? "Publishing…" : revision ? "Publish revision" : "Publish Take"}
           </button>
         </div>
       </section>

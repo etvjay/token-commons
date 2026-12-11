@@ -2,9 +2,11 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import {
   getTake,
+  getRevisionOf,
   listEvidence,
   listChallenges,
   listForks,
+  listLaterRevisions,
   getEvaluation,
   getSnapshot,
   hasEndorsed,
@@ -44,6 +46,8 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
     paperPositions,
     supportTotals,
     supportReceipts,
+    priorVersion,
+    laterRevisions,
   ] = await Promise.all([
     listEvidence(take.id),
     listChallenges(take.id),
@@ -54,6 +58,8 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
     listPaperPositionsForTake(take.id),
     supportTotalFor("take", take.id),
     listSupportReceiptsFor("take", take.id),
+    getRevisionOf(take),
+    listLaterRevisions(take.id),
   ]);
 
   // Support is an optional surface: if no mint is configured or it cannot be
@@ -66,6 +72,15 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
     challenges.map((c, i) => [c.id, challengeSupportTotals[i]]),
   );
   const viewerEndorsed = accountId ? await hasEndorsed(take.id, accountId) : false;
+  // Only the original author can restate their own Take, and only while this
+  // version is the one in force (PRODUCT §4). The API enforces both; this just
+  // does not offer an action that would be refused.
+  const canRevise =
+    !!accountId &&
+    take.author_type === "human" &&
+    take.author_id === accountId &&
+    take.status !== "superseded" &&
+    laterRevisions.length === 0;
   const forecast = parseForecast(take.forecast_spec_json);
   const invalidations = parseInvalidations(take.invalidation_conditions_json);
 
@@ -105,7 +120,13 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
       <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <StancePill stance={take.stance} />
-          {take.parent_take_id ? <Badge tone="violet">fork</Badge> : <Badge>root take</Badge>}
+          {take.version_of_take_id ? (
+            <Badge tone="amber">revision</Badge>
+          ) : take.parent_take_id ? (
+            <Badge tone="violet">fork</Badge>
+          ) : (
+            <Badge>root take</Badge>
+          )}
           {take.author_type === "agent" ? (
             <AgentAttribution
               agentId={take.author_id}
@@ -115,12 +136,21 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
           ) : null}
           {take.is_demo ? <Badge tone="amber">demo</Badge> : null}
           {take.status === "resolved" ? <Badge tone="jade">resolved</Badge> : null}
+          {take.status === "superseded" ? <Badge tone="amber">superseded</Badge> : null}
           <Link
             href={`/new?parent=${take.id}&token=${take.token_id}`}
             className="rounded-md border border-violet-500/40 bg-violet-500/10 px-2.5 py-0.5 text-[11px] font-medium text-violet-300 transition hover:bg-violet-500/20"
           >
             Fork this Take
           </Link>
+          {canRevise ? (
+            <Link
+              href={`/new?revise=${take.id}&token=${take.token_id}`}
+              className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-300 transition hover:bg-amber-500/20"
+            >
+              Publish a revision
+            </Link>
+          ) : null}
         </div>
         <h1 className="max-w-3xl text-[24px] font-semibold leading-snug tracking-tight text-ink-50">
           {take.title}
@@ -154,6 +184,63 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
               {take.body}
             </div>
           </section>
+
+          {priorVersion || laterRevisions.length > 0 ? (
+            <section className="card flex flex-col gap-3 p-5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 className="text-[13px] font-semibold text-ink-100">Revision history</h2>
+                <span className="text-[11px] text-ink-500">
+                  each version is a separate published Take
+                </span>
+              </div>
+
+              {priorVersion ? (
+                <p className="text-[12.5px] text-ink-300">
+                  This revision restates{" "}
+                  <Link href={`/take/${priorVersion.id}`} className="text-violet-400 hover:text-violet-300">
+                    {priorVersion.title}
+                  </Link>
+                  , published {relativeTime(priorVersion.created_at)}. That version is preserved
+                  unchanged and marked superseded.
+                </p>
+              ) : null}
+
+              {laterRevisions.length > 0 ? (
+                <div className="flex flex-col gap-1.5">
+                  <p className="text-[12.5px] text-ink-300">
+                    {laterRevisions.length === 1 ? "Superseded by:" : "Later versions, in order:"}
+                  </p>
+                  <ul className="flex flex-col divide-y divide-ink-800/70">
+                    {laterRevisions.map((r, i) => (
+                      <li key={r.id}>
+                        <Link
+                          href={`/take/${r.id}`}
+                          className="flex flex-col gap-1 py-2 hover:text-ink-50"
+                        >
+                          <span className="flex flex-wrap items-center gap-2">
+                            <Badge tone="amber">revision</Badge>
+                            <span className="text-[11px] text-ink-500">
+                              published {relativeTime(r.created_at)}
+                            </span>
+                            {i === laterRevisions.length - 1 ? (
+                              <span className="text-[11px] text-jade-400">current version</span>
+                            ) : null}
+                          </span>
+                          <span className="text-[13px] text-ink-200">{r.title}</span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              <p className="text-[11px] leading-relaxed text-ink-500">
+                A revision never edits the prior version: it is a new Take that states the thesis again,
+                scored against its own baseline and horizon. Nothing in this version&apos;s text, evidence
+                or forecast changes when a revision is published.
+              </p>
+            </section>
+          ) : null}
 
           <section className="card flex flex-col gap-3 p-5">
             <div className="flex items-center justify-between">

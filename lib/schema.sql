@@ -103,6 +103,10 @@ CREATE TABLE IF NOT EXISTS takes (
 -- No uniqueness on token_id or (token_id, author_id): many competing root Takes allowed (D-011).
 CREATE INDEX IF NOT EXISTS idx_takes_token ON takes(token_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_takes_parent ON takes(parent_take_id);
+-- A revision points at the version it supersedes (PRODUCT §4). Separate from
+-- parent_take_id, which is a fork: a fork is a new argument, a revision is the
+-- same argument restated, and the two must not be queried as one thing.
+CREATE INDEX IF NOT EXISTS idx_takes_version_of ON takes(version_of_take_id);
 
 CREATE TABLE IF NOT EXISTS take_evidence (
   id            text PRIMARY KEY,

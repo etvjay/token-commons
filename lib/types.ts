@@ -190,20 +190,31 @@ export interface Session {
 
 export const STANCES: Stance[] = ["bullish", "bearish", "neutral"];
 
-export function parseForecast(spec: string | null): ForecastSpec | null {
-  if (!spec) return null;
-  try {
-    return JSON.parse(spec) as ForecastSpec;
-  } catch {
-    return null;
+/**
+ * jsonb columns arrive already parsed from the pg driver, while callers that
+ * build a row by hand pass the JSON text. Reading only the text shape silently
+ * reported every stored forecast and invalidation as absent.
+ */
+function parseJsonValue(v: unknown): unknown {
+  if (v === null || v === undefined) return null;
+  if (typeof v === "string") {
+    try {
+      return JSON.parse(v);
+    } catch {
+      return null;
+    }
   }
+  return v;
 }
 
-export function parseInvalidations(raw: string): string[] {
-  try {
-    const v = JSON.parse(raw);
-    return Array.isArray(v) ? (v as string[]) : [];
-  } catch {
-    return [];
-  }
+export function parseForecast(spec: unknown): ForecastSpec | null {
+  const v = parseJsonValue(spec);
+  if (!v || typeof v !== "object") return null;
+  const f = v as ForecastSpec;
+  return typeof f.metric === "string" && typeof f.operator === "string" ? f : null;
+}
+
+export function parseInvalidations(raw: unknown): string[] {
+  const v = parseJsonValue(raw);
+  return Array.isArray(v) ? (v as string[]) : [];
 }
