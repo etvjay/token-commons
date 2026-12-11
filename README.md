@@ -29,7 +29,7 @@ This is not a decorative price widget. CoinGecko data is the evidence substrate 
 Three rules are enforced in code, not just documented:
 
 1. **The API key never reaches the browser.** Every CoinGecko call happens in a route handler or server component (`lib/coingecko.ts`). The key is read from `COINGECKO_API_KEY` server-side only.
-2. **Freshness is explicit.** A value is `live`, `cached` (with its retrieval time), or `unavailable`. A stale number is never rendered as if it were current — `lib/market.ts` and the `FreshnessNote` component enforce this.
+2. **Freshness is explicit.** A value is `live`, `cached` (with its retrieval time and its age), or `unavailable`. A stale number is never rendered as if it were current — `lib/market.ts` decides the state, and `FreshnessNote` prints the retrieval time with its age, adding the date whenever the read was not today.
 3. **Attribution is always visible.** Provider and retrieval time accompany any CoinGecko-derived figure.
 
 Every Take stores the snapshot id it was published against, so its performance is measured from the point it was actually argued, not from a convenient later date.
@@ -220,6 +220,7 @@ how to generate the secret, seeding, verification and failure modes — is in
 These are enforced, not aspirational:
 
 - **A ticker is not an identifier.** Tokens are keyed by network + mint address.
+- **A Take must name what would disprove it.** Stance, horizon and at least one invalidation condition are required, not optional: `POST /api/takes` refuses a Take without one (`lib/take-input.ts`) instead of storing an empty list and rendering "None declared."
 - **A fork is not an edit.** A fork is a new Take with its own author, baseline, horizon and evaluation. The parent is never mutated.
 - **Endorsement ≠ accuracy.** Endorsements never influence an evaluation verdict.
 - **No invented forecasts.** If a Take declared no numeric forecast, no expected path is drawn and it is marked `not_evaluable`.

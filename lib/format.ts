@@ -31,11 +31,11 @@ export function shortAddr(a: string): string {
   return `${a.slice(0, 4)}…${a.slice(-4)}`;
 }
 
-export function relativeTime(iso: string | null | undefined): string {
+export function relativeTime(iso: string | null | undefined, nowMs: number = Date.now()): string {
   if (!iso) return "—";
   const then = new Date(iso).getTime();
   if (Number.isNaN(then)) return "—";
-  const diff = Date.now() - then;
+  const diff = nowMs - then;
   const future = diff < 0;
   const abs = Math.abs(diff);
   const mins = Math.round(abs / 60_000);
@@ -68,6 +68,44 @@ export function isoDate(iso: string | null | undefined): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
   return d.toISOString().replace("T", " ").slice(0, 16) + " UTC";
+}
+
+/**
+ * A retrieval time as the reader needs it, never as a bare clock reading.
+ *
+ * A cached market snapshot can be days old. Printing only "03:12:44 UTC" makes
+ * yesterday's read look like this morning's, which is the substitution the
+ * freshness rules exist to prevent. So the age is always printed, and a date is
+ * added whenever the snapshot was not retrieved today (UTC).
+ */
+export function retrievedLabel(iso: string | null | undefined, nowMs: number = Date.now()): string {
+  if (!iso) return "—";
+  const then = new Date(iso);
+  if (Number.isNaN(then.getTime())) return "—";
+  const now = new Date(nowMs);
+  const sameDay = then.toISOString().slice(0, 10) === now.toISOString().slice(0, 10);
+  const clock = then.toISOString().slice(11, 19);
+  const age = relativeTime(iso, nowMs);
+  if (sameDay) return `${clock} UTC (${age})`;
+  return `${then.toISOString().slice(0, 10)} ${then.toISOString().slice(11, 16)} UTC (${age})`;
+}
+
+export type MarketFreshness = "live" | "cached" | "unavailable";
+
+/**
+ * The one-line freshness caption used wherever a market figure appears.
+ *
+ * `cached` always carries its age, so a stored number is never read as current.
+ */
+export function freshnessCaption(
+  freshness: MarketFreshness,
+  retrievedAt: string | null | undefined,
+  nowMs: number = Date.now(),
+): string {
+  if (freshness === "unavailable") return "no market data";
+  if (freshness === "live") return "live";
+  const age = relativeTime(retrievedAt, nowMs);
+  return age === "—" ? "cached" : `cached · ${age}`;
 }
 
 /**

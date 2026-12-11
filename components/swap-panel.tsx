@@ -335,20 +335,12 @@ export function SwapPanel({
         setSigning(false);
       }
 
-      const res = await fetch("/api/trades/submit", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          signedTransaction: bytesToBase64(signed.serialize()),
-          takeId,
-          action: side,
-          inputMint: built.quote.inputMint,
-          outputMint: built.quote.outputMint,
-          inputAmount: built.quote.inAmount,
-          quoteJson: JSON.stringify(built.quote),
-        }),
-      });
-      const json = (await res.json()) as {
+      // The wallet has already approved and the bytes are signed. If the submit
+      // call itself fails, the transaction may still have reached the network,
+      // so this must not read as "nothing happened" — telling the user to sign
+      // again could send a second swap.
+      let res: Response;
+      let json: {
         ok?: boolean;
         signature?: string;
         slot?: number | null;
@@ -357,6 +349,34 @@ export function SwapPanel({
         tradeIntentId?: string;
         message?: string;
       };
+      try {
+        res = await fetch("/api/trades/submit", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            signedTransaction: bytesToBase64(signed.serialize()),
+            takeId,
+            action: side,
+            inputMint: built.quote.inputMint,
+            outputMint: built.quote.outputMint,
+            inputAmount: built.quote.inAmount,
+            quoteJson: JSON.stringify(built.quote),
+          }),
+        });
+        json = (await res.json()) as typeof json;
+      } catch {
+        setReceipt({
+          ok: false,
+          signature: null,
+          slot: null,
+          error:
+            "This transaction was signed and sent, but its confirmation could not be read. Check the explorer before trying again — signing a second time could send a second swap.",
+          explorer: null,
+          tradeIntentId: null,
+          note: null,
+        });
+        return;
+      }
 
       if (!res.ok && !json.signature) {
         setReceipt({

@@ -20,8 +20,32 @@ export interface MarketView {
 
 const CACHE_TTL_MS = 60_000;
 
-export async function marketForToken(tokenId: string): Promise<MarketView> {
-  const token = await getTokenById(tokenId);
+/**
+ * The I/O this module performs, injectable so the honesty rules can be tested
+ * without a database or a network — the same seam `runAgent` uses for its model
+ * adapter. Production always uses the defaults.
+ */
+export interface MarketDeps {
+  getTokenById: typeof getTokenById;
+  latestSnapshotForToken: typeof latestSnapshotForToken;
+  insertSnapshot: typeof insertSnapshot;
+  fetchSnapshot: typeof fetchSnapshot;
+  now: () => number;
+}
+
+export const defaultMarketDeps: MarketDeps = {
+  getTokenById,
+  latestSnapshotForToken,
+  insertSnapshot,
+  fetchSnapshot,
+  now: () => Date.now(),
+};
+
+export async function marketForToken(
+  tokenId: string,
+  deps: MarketDeps = defaultMarketDeps,
+): Promise<MarketView> {
+  const token = await deps.getTokenById(tokenId);
   if (!token?.coingecko_id) {
     return {
       payload: null,
@@ -31,9 +55,9 @@ export async function marketForToken(tokenId: string): Promise<MarketView> {
     };
   }
 
-  const cached = await latestSnapshotForToken(tokenId);
+  const cached = await deps.latestSnapshotForToken(tokenId);
   if (cached) {
-    const age = Date.now() - new Date(cached.retrieved_at).getTime();
+    const age = deps.now() - new Date(cached.retrieved_at).getTime();
     if (age < CACHE_TTL_MS) {
       return {
         payload: parseJsonColumn<MarketSnapshotPayload>(cached.payload_json),
@@ -45,9 +69,9 @@ export async function marketForToken(tokenId: string): Promise<MarketView> {
   }
 
   try {
-    const payload = await fetchSnapshot(token.coingecko_id);
-    const retrievedAt = new Date().toISOString();
-    await insertSnapshot({
+    const payload = await deps.fetchSnapshot(token.coingecko_id);
+    const retrievedAt = new Date(deps.now()).toISOString();
+    await deps.insertSnapshot({
       tokenId,
       provider: "CoinGecko",
       payload,
