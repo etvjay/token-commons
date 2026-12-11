@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { execute, newId, nowIso, query, queryOne, transaction } from "./db";
 import type {
   Challenge,
@@ -305,6 +306,45 @@ export async function listForks(takeId: string): Promise<TakeWithMeta[]> {
   );
 }
 
+/**
+ * Takes that restate this one (PRODUCT §4), oldest first. There is at most one
+ * per version, because the API refuses a second revision of a version that
+ * already has one.
+ */
+export async function listRevisions(takeId: string): Promise<TakeWithMeta[]> {
+  return query<TakeWithMeta>(
+    `${TAKE_META_SELECT} WHERE t.version_of_take_id = $1 ORDER BY t.created_at ASC`,
+    [takeId],
+  );
+}
+
+/** The Take this one revises, if it is a revision. */
+export async function getRevisionOf(take: Pick<Take, "version_of_take_id">): Promise<TakeWithMeta | undefined> {
+  if (!take.version_of_take_id) return undefined;
+  return getTake(take.version_of_take_id);
+}
+
+/**
+ * Every later version of this Take, oldest first.
+ *
+ * Revisions form a chain — revising a revision is allowed — so a page that only
+ * looked one hop forward would call an intermediate version "the" successor.
+ * The walk is bounded in case a bad row ever points back at an ancestor.
+ */
+export async function listLaterRevisions(takeId: string): Promise<TakeWithMeta[]> {
+  const chain: TakeWithMeta[] = [];
+  const seen = new Set<string>([takeId]);
+  let cursor = takeId;
+  for (let hop = 0; hop < 50; hop += 1) {
+    const next = (await listRevisions(cursor))[0];
+    if (!next || seen.has(next.id)) break;
+    chain.push(next);
+    seen.add(next.id);
+    cursor = next.id;
+  }
+  return chain;
+}
+
 export interface CreateTakeInput {
   tokenId: string;
   authorType: "human" | "agent";
@@ -317,6 +357,8 @@ export interface CreateTakeInput {
   forecast: ForecastSpec | null;
   baselineSnapshotId: string | null;
   parentTakeId?: string | null;
+  /** Set when this Take restates a prior published version (PRODUCT §4). */
+  versionOfTakeId?: string | null;
   evidence: Omit<Evidence, "id" | "take_id">[];
   isDemo?: boolean;
 }
@@ -326,57 +368,89 @@ export interface CreateTakeInput {
  *
  * A Take with half its evidence would misrepresent the argument, so both rows
  * land in one transaction or neither does.
+ *
+ * A revision additionally moves the prior version's status to `superseded` in
+ * the same transaction. That is the only column it touches: the prior title,
+ * body, stance, forecast, invalidations and evidence stay exactly as published,
+ * because a revision restates an argument rather than overwriting the record of
+ * one that was made.
  */
 export async function createTake(input: CreateTakeInput): Promise<string> {
   const id = newId("take");
   const now = nowIso();
 
   await transaction(async (client) => {
+    await insertTakeTx(client, input, id, now);
+  });
+
+  return id;
+}
+
+/**
+ * The body of `createTake`, isolated so it can be run against a real schema in
+ * a test without a live server. Callers always reach it through `createTake`,
+ * which supplies the transaction.
+ */
+export async function insertTakeTx(
+  client: Pick<PoolClient, "query">,
+  input: CreateTakeInput,
+  id: string = newId("take"),
+  now: string = nowIso(),
+): Promise<string> {
+  const versionOfTakeId = input.versionOfTakeId ?? null;
+
+  await client.query(
+    `INSERT INTO takes (
+       id, token_id, author_type, author_id, title, body, stance,
+       horizon_type, horizon_value, horizon_at, invalidation_conditions_json,
+       forecast_spec_json, baseline_snapshot_id, status, parent_take_id,
+       version_of_take_id, is_demo, created_at
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,'timestamp',$8,$9,$10::jsonb,$11::jsonb,$12,'open',$13,$14,$15,$16)`,
+    [
+      id,
+      input.tokenId,
+      input.authorType,
+      input.authorId,
+      input.title,
+      input.body,
+      input.stance,
+      input.horizonAt,
+      input.horizonAt,
+      JSON.stringify(input.invalidationConditions),
+      input.forecast ? JSON.stringify(input.forecast) : null,
+      input.baselineSnapshotId,
+      input.parentTakeId ?? null,
+      versionOfTakeId,
+      input.isDemo ?? false,
+      now,
+    ],
+  );
+
+  if (versionOfTakeId) {
     await client.query(
-      `INSERT INTO takes (
-         id, token_id, author_type, author_id, title, body, stance,
-         horizon_type, horizon_value, horizon_at, invalidation_conditions_json,
-         forecast_spec_json, baseline_snapshot_id, status, parent_take_id,
-         version_of_take_id, is_demo, created_at
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,'timestamp',$8,$9,$10::jsonb,$11::jsonb,$12,'open',$13,NULL,$14,$15)`,
+      "UPDATE takes SET status = 'superseded' WHERE id = $1 AND status <> 'superseded'",
+      [versionOfTakeId],
+    );
+  }
+
+  for (const e of input.evidence) {
+    await client.query(
+      `INSERT INTO take_evidence (id, take_id, kind, claim, provider, source_ref, source_url, observed_at, retrieved_at, payload_json)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)`,
       [
+        newId("ev"),
         id,
-        input.tokenId,
-        input.authorType,
-        input.authorId,
-        input.title,
-        input.body,
-        input.stance,
-        input.horizonAt,
-        input.horizonAt,
-        JSON.stringify(input.invalidationConditions),
-        input.forecast ? JSON.stringify(input.forecast) : null,
-        input.baselineSnapshotId,
-        input.parentTakeId ?? null,
-        input.isDemo ?? false,
-        now,
+        e.kind,
+        e.claim,
+        e.provider,
+        e.source_ref ?? null,
+        e.source_url ?? null,
+        e.observed_at ?? null,
+        e.retrieved_at ?? now,
+        e.payload_json ?? null,
       ],
     );
-
-    for (const e of input.evidence) {
-      await client.query(
-        `INSERT INTO take_evidence (id, take_id, kind, claim, provider, source_ref, source_url, observed_at, retrieved_at, payload_json)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)`,
-        [
-          newId("ev"),
-          id,
-          e.kind,
-          e.claim,
-          e.provider,
-          e.source_ref ?? null,
-          e.source_url ?? null,
-          e.observed_at ?? null,
-          e.retrieved_at ?? now,
-          e.payload_json ?? null,
-        ],
-      );
-    }
-  });
+  }
 
   return id;
 }

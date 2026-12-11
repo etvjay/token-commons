@@ -15,9 +15,11 @@ export function TakeRow({ take }: { take: TakeWithMeta }) {
       <div className="flex flex-wrap items-center gap-2">
         <StancePill stance={take.stance} />
         <span className="tnum text-[11.5px] font-semibold text-ink-200">{take.token_symbol}</span>
+        {take.version_of_take_id ? <Badge tone="amber">revision</Badge> : null}
         {take.parent_take_id ? <Badge tone="violet">fork</Badge> : null}
         {take.is_demo ? <Badge tone="amber">demo</Badge> : null}
         {take.status === "resolved" ? <Badge>resolved</Badge> : null}
+        {take.status === "superseded" ? <Badge tone="amber">superseded</Badge> : null}
       </div>
 
       <p className="text-[13.5px] font-medium leading-snug text-ink-100 group-hover:text-ink-50">

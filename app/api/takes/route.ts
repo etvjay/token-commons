@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { currentAccountId } from "@/lib/session";
-import { createTake, getTake, getToken, getTokenById, insertSnapshot, listRootTakesForToken, recentTakes } from "@/lib/repo";
+import { createTake, getTake, getToken, getTokenById, insertSnapshot, listRevisions, listRootTakesForToken, recentTakes } from "@/lib/repo";
 import { marketForToken } from "@/lib/market";
 import { notifyForkCreated } from "@/lib/notifications";
 import { RATE_LIMITS, rateLimiter } from "@/lib/ratelimit";
+import { checkRevisionTarget } from "@/lib/revisions";
 import type { ForecastSpec, TakeWithMeta } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +29,8 @@ const CreateTakeSchema = z.object({
     .nullable()
     .optional(),
   parentTakeId: z.string().nullable().optional(),
+  /** A revision restates an existing Take; the prior version is preserved (PRODUCT §4). */
+  versionOfTakeId: z.string().nullable().optional(),
   evidence: z
     .array(
       z.object({
@@ -104,6 +107,21 @@ export async function POST(req: NextRequest) {
     parentTake = parent;
   }
 
+  // A revision is a new Take linked to the version it restates (PRODUCT §4).
+  // Only the original author can speak as themselves; everyone else gets 403.
+  if (input.versionOfTakeId) {
+    const original = await getTake(input.versionOfTakeId);
+    const existingRevisions = original ? await listRevisions(original.id) : [];
+    const check = checkRevisionTarget({
+      original,
+      accountId,
+      tokenId: tokenRow.id,
+      parentTakeId: input.parentTakeId,
+      existingRevisionId: existingRevisions[0]?.id ?? null,
+    });
+    if (!check.ok) return NextResponse.json({ error: check.error }, { status: check.status });
+  }
+
   // Evidence must be anchored to a real, stored snapshot taken at publication.
   const market = await marketForToken(tokenRow.id);
   const snapshotId = market.payload
@@ -170,6 +188,7 @@ export async function POST(req: NextRequest) {
     forecast,
     baselineSnapshotId: snapshotId,
     parentTakeId: input.parentTakeId ?? null,
+    versionOfTakeId: input.versionOfTakeId ?? null,
     evidence,
   });
 
