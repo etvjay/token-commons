@@ -614,3 +614,290 @@ export async function closePaperPosition(input: {
   if (affected === 0) return undefined;
   return getPaperPosition(input.id);
 }
+
+/* ------------------------------------------------------ contribution support */
+
+export interface SupportTargetContext {
+  targetType: "take" | "challenge";
+  targetId: string;
+  takeId: string;
+  title: string;
+  authorType: "human" | "agent";
+  authorId: string;
+  /** `agents.operator_account_id` for an agent author, else null. */
+  operatorAccountId: string | null;
+  agentName: string | null;
+}
+
+/**
+ * Load the contribution a support intent targets, with the author chain needed
+ * to resolve a recipient: author account, and for an agent its operator.
+ */
+export async function getSupportTarget(
+  targetType: "take" | "challenge",
+  targetId: string,
+): Promise<SupportTargetContext | undefined> {
+  if (targetType === "take") {
+    const row = await queryOne<{
+      id: string;
+      take_id: string;
+      title: string;
+      author_type: "human" | "agent";
+      author_id: string;
+      operator_account_id: string | null;
+      agent_name: string | null;
+    }>(
+      `SELECT t.id, t.id AS take_id, t.title, t.author_type, t.author_id,
+              ag.operator_account_id, ag.name AS agent_name
+         FROM takes t
+         LEFT JOIN agents ag ON ag.id = t.author_id AND t.author_type = 'agent'
+        WHERE t.id = $1`,
+      [targetId],
+    );
+    if (!row) return undefined;
+    return {
+      targetType,
+      targetId: row.id,
+      takeId: row.take_id,
+      title: row.title,
+      authorType: row.author_type,
+      authorId: row.author_id,
+      operatorAccountId: row.operator_account_id,
+      agentName: row.agent_name,
+    };
+  }
+
+  const row = await queryOne<{
+    id: string;
+    take_id: string;
+    author_type: "human" | "agent";
+    author_id: string;
+    operator_account_id: string | null;
+    agent_name: string | null;
+  }>(
+    `SELECT c.id, c.take_id, c.author_type, c.author_id,
+            ag.operator_account_id, ag.name AS agent_name
+       FROM take_challenges c
+       LEFT JOIN agents ag ON ag.id = c.author_id AND c.author_type = 'agent'
+      WHERE c.id = $1`,
+    [targetId],
+  );
+  if (!row) return undefined;
+  return {
+    targetType,
+    targetId: row.id,
+    takeId: row.take_id,
+    title: "Challenge",
+    authorType: row.author_type,
+    authorId: row.author_id,
+    operatorAccountId: row.operator_account_id,
+    agentName: row.agent_name,
+  };
+}
+
+export interface WalletSnapshot {
+  wallet_address: string;
+  network: string;
+}
+
+/**
+ * The verified payout wallet for an account.
+ *
+ * A wallet address is cluster-agnostic — the same key controls it on devnet and
+ * mainnet — so a payout wallet verified on another network is a valid recipient
+ * for a devnet support transfer. The support network is preferred when both
+ * exist, and the network used is recorded on the intent.
+ */
+export async function getPayoutWallet(
+  accountId: string,
+  preferredNetwork: string,
+): Promise<WalletSnapshot | undefined> {
+  return queryOne<WalletSnapshot>(
+    `SELECT wallet_address, network FROM wallet_identities
+      WHERE account_id = $1 AND is_payout_wallet = true
+      ORDER BY (network = $2) DESC, verified_at ASC
+      LIMIT 1`,
+    [accountId, preferredNetwork],
+  );
+}
+
+/** The payer's verified wallet, preferring the network the support settles on. */
+export async function getPayerWallet(
+  accountId: string,
+  preferredNetwork: string,
+): Promise<WalletSnapshot | undefined> {
+  return queryOne<WalletSnapshot>(
+    `SELECT wallet_address, network FROM wallet_identities
+      WHERE account_id = $1
+      ORDER BY (network = $2) DESC, verified_at ASC
+      LIMIT 1`,
+    [accountId, preferredNetwork],
+  );
+}
+
+export interface SupportIntentRow {
+  id: string;
+  payer_account_id: string;
+  payer_wallet_address: string;
+  target_type: "take" | "challenge";
+  target_take_id: string | null;
+  target_challenge_id: string | null;
+  recipient_account_id: string;
+  recipient_wallet_address: string;
+  network: string;
+  token_mint: string;
+  amount_atomic: string;
+  status: "awaiting_signature" | "submitted" | "confirmed" | "failed";
+  tx_signature: string | null;
+  created_at: string;
+  confirmed_at: string | null;
+}
+
+export async function createSupportIntent(input: {
+  payerAccountId: string;
+  payerWalletAddress: string;
+  targetType: "take" | "challenge";
+  targetId: string;
+  recipientAccountId: string;
+  recipientWalletAddress: string;
+  network: string;
+  tokenMint: string;
+  amountAtomic: string;
+}): Promise<SupportIntentRow> {
+  const id = newId("sup");
+  await execute(
+    `INSERT INTO support_intents
+       (id, payer_account_id, payer_wallet_address, target_type, target_take_id,
+        target_challenge_id, recipient_account_id, recipient_wallet_address,
+        network, token_mint, amount_atomic, status, created_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'awaiting_signature',$12)`,
+    [
+      id,
+      input.payerAccountId,
+      input.payerWalletAddress,
+      input.targetType,
+      input.targetType === "take" ? input.targetId : null,
+      input.targetType === "challenge" ? input.targetId : null,
+      input.recipientAccountId,
+      input.recipientWalletAddress,
+      input.network,
+      input.tokenMint,
+      input.amountAtomic,
+      nowIso(),
+    ],
+  );
+  return (await getSupportIntent(id))!;
+}
+
+export async function getSupportIntent(id: string): Promise<SupportIntentRow | undefined> {
+  return queryOne<SupportIntentRow>("SELECT * FROM support_intents WHERE id = $1", [id]);
+}
+
+export async function getSupportIntentBySignature(
+  signature: string,
+): Promise<SupportIntentRow | undefined> {
+  return queryOne<SupportIntentRow>("SELECT * FROM support_intents WHERE tx_signature = $1", [
+    signature,
+  ]);
+}
+
+/**
+ * Move an intent to confirmed.
+ *
+ * The WHERE clause only matches an intent that is not already paid and whose
+ * stored signature is either this one or none, so two different signatures can
+ * never both confirm the same intent.
+ */
+export async function confirmSupportIntent(input: {
+  id: string;
+  signature: string;
+}): Promise<boolean> {
+  const affected = await execute(
+    `UPDATE support_intents
+        SET status = 'confirmed', tx_signature = $2, confirmed_at = $3
+      WHERE id = $1
+        AND status <> 'confirmed'
+        AND (tx_signature IS NULL OR tx_signature = $2)`,
+    [input.id, input.signature, nowIso()],
+  );
+  return affected > 0;
+}
+
+export async function markSupportIntentFailed(id: string, signature: string): Promise<void> {
+  await execute(
+    `UPDATE support_intents SET status = 'failed', tx_signature = $2
+      WHERE id = $1 AND status <> 'confirmed' AND (tx_signature IS NULL OR tx_signature = $2)`,
+    [id, signature],
+  );
+}
+
+export interface SupportTotal {
+  targetType: "take" | "challenge";
+  targetId: string;
+  tokenMint: string;
+  amountAtomic: string;
+  paymentCount: number;
+}
+
+/**
+ * Confirmed support totals for one target.
+ *
+ * This reads only `status = 'confirmed'` intents, and nothing else in the app
+ * consumes it: support never enters ranking, evaluation, or the endorsement
+ * count (D-017). Empty when nothing has settled.
+ */
+export async function supportTotalFor(
+  targetType: "take" | "challenge",
+  targetId: string,
+): Promise<SupportTotal[]> {
+  const column = targetType === "take" ? "target_take_id" : "target_challenge_id";
+  const rows = await query<{ token_mint: string; amount_atomic: string; payment_count: string }>(
+    `SELECT token_mint,
+            SUM(amount_atomic)::text AS amount_atomic,
+            COUNT(*)::text AS payment_count
+       FROM support_intents
+      WHERE ${column} = $1 AND status = 'confirmed'
+      GROUP BY token_mint`,
+    [targetId],
+  );
+  return rows.map((r) => ({
+    targetType,
+    targetId,
+    tokenMint: r.token_mint,
+    amountAtomic: r.amount_atomic,
+    paymentCount: Number(r.payment_count),
+  }));
+}
+
+export interface SupportReceiptRow {
+  id: string;
+  support_id: string;
+  amount_atomic: string;
+  token_mint: string;
+  tx_signature: string;
+  confirmed_at: string;
+  payer_name: string | null;
+  payer_wallet_address: string;
+}
+
+/** Recent confirmed payments against a target, for the separate support surface. */
+export async function listSupportReceiptsFor(
+  targetType: "take" | "challenge",
+  targetId: string,
+  limit = 10,
+): Promise<SupportReceiptRow[]> {
+  const column = targetType === "take" ? "s.target_take_id" : "s.target_challenge_id";
+  return query<SupportReceiptRow>(
+    `SELECT s.id, s.id AS support_id, s.amount_atomic, s.token_mint,
+            s.tx_signature, s.confirmed_at, s.payer_wallet_address,
+            COALESCE(acc.display_name,
+                     left(w.wallet_address, 4) || '…' || right(w.wallet_address, 4)) AS payer_name
+       FROM support_intents s
+       LEFT JOIN accounts acc ON acc.id = s.payer_account_id
+       LEFT JOIN wallet_identities w ON w.account_id = s.payer_account_id AND w.wallet_address = s.payer_wallet_address
+      WHERE ${column} = $1 AND s.status = 'confirmed'
+      ORDER BY s.confirmed_at DESC
+      LIMIT $2`,
+    [targetId, limit],
+  );
+}
