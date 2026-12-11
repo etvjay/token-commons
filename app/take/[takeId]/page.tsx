@@ -9,6 +9,8 @@ import {
   getSnapshot,
   hasEndorsed,
   listPaperPositionsForTake,
+  supportTotalFor,
+  listSupportReceiptsFor,
 } from "@/lib/repo";
 import { currentAccountId } from "@/lib/session";
 import { marketForToken, priceSeriesForToken } from "@/lib/market";
@@ -21,6 +23,9 @@ import { PaperPositionForm, PaperPositionsList } from "@/components/paper-positi
 import { isDevnetDemoToken, TEST_MINT_ADDRESS } from "@/lib/swap-config";
 import { parseForecast, parseInvalidations } from "@/lib/types";
 import { parseJsonColumn } from "@/lib/repo";
+import { SupportContribution } from "@/components/support-contribution";
+import { readSupportAssetCached } from "@/lib/support-chain";
+import { formatAtoms } from "@/lib/swap-amounts";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +34,17 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
   const take = await getTake(takeId);
   if (!take) notFound();
 
-  const [evidence, challenges, forks, evaluation, accountId, baseline, paperPositions] = await Promise.all([
+  const [
+    evidence,
+    challenges,
+    forks,
+    evaluation,
+    accountId,
+    baseline,
+    paperPositions,
+    supportTotals,
+    supportReceipts,
+  ] = await Promise.all([
     listEvidence(take.id),
     listChallenges(take.id),
     listForks(take.id),
@@ -37,7 +52,19 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
     currentAccountId(),
     getSnapshot(take.baseline_snapshot_id),
     listPaperPositionsForTake(take.id),
+    supportTotalFor("take", take.id),
+    listSupportReceiptsFor("take", take.id),
   ]);
+
+  // Support is an optional surface: if no mint is configured or it cannot be
+  // read, the page still renders — the section simply does not appear.
+  const supportAsset = await readSupportAssetCached().catch(() => null);
+  const challengeSupportTotals = await Promise.all(
+    challenges.map((c) => supportTotalFor("challenge", c.id)),
+  );
+  const challengeTotalsById = new Map(
+    challenges.map((c, i) => [c.id, challengeSupportTotals[i]]),
+  );
   const viewerEndorsed = accountId ? await hasEndorsed(take.id, accountId) : false;
   const forecast = parseForecast(take.forecast_spec_json);
   const invalidations = parseInvalidations(take.invalidation_conditions_json);
@@ -268,6 +295,27 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
                       <span>{relativeTime(c.created_at)}</span>
                     </div>
                     <p className="whitespace-pre-wrap text-[13px] leading-relaxed text-ink-200">{c.body}</p>
+                    {supportAsset ? (
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <SupportContribution
+                          targetType="challenge"
+                          targetId={c.id}
+                          label={`Challenge by ${c.author_name ?? "unknown"}`}
+                          compact
+                        />
+                        {(challengeTotalsById.get(c.id) ?? []).length > 0 ? (
+                          <span className="tnum text-[11px] text-ink-500">
+                            {(challengeTotalsById.get(c.id) ?? [])
+                              .map(
+                                (t) =>
+                                  `${formatAtoms(t.amountAtomic, supportAsset.decimals, 6)} ${supportAsset.symbol}`,
+                              )
+                              .join(" + ")}{" "}
+                            supported
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -279,6 +327,11 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
                 endorsementCount={take.endorsement_count}
               />
             </div>
+            {supportAsset ? (
+              <div className="mt-4 flex flex-col gap-2 border-t border-ink-800 pt-4">
+                <SupportContribution targetType="take" targetId={take.id} label={take.title} />
+              </div>
+            ) : null}
           </section>
 
           {forks.length > 0 ? (
@@ -309,6 +362,45 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
         </div>
 
         <aside className="flex h-fit flex-col gap-3">
+          {supportAsset && supportTotals.length > 0 ? (
+            <section className="card flex flex-col gap-2 p-4">
+              <h3 className="text-[12px] font-semibold uppercase tracking-wider text-ink-400">
+                Contribution support
+              </h3>
+              {supportTotals.map((t) => (
+                <div key={t.tokenMint} className="flex flex-col gap-0.5">
+                  <span className="tnum text-[15px] font-semibold text-ink-50">
+                    {formatAtoms(t.amountAtomic, supportAsset.decimals, 6)} {supportAsset.symbol}
+                  </span>
+                  <span className="text-[11px] text-ink-500">
+                    from {t.paymentCount} confirmed {t.paymentCount === 1 ? "payment" : "payments"}
+                  </span>
+                </div>
+              ))}
+              <p className="text-[11px] leading-relaxed text-ink-500">
+                Confirmed on-chain. Separate from the endorsement count, and it never affects ranking or the
+                outcome score.
+              </p>
+              {supportReceipts.length > 0 ? (
+                <ul className="flex flex-col gap-1 border-t border-ink-800 pt-2">
+                  {supportReceipts.slice(0, 5).map((r) => (
+                    <li key={r.id} className="flex items-baseline justify-between gap-2 text-[11px] text-ink-500">
+                      <span className="truncate">{r.payer_name ?? "supporter"}</span>
+                      <a
+                        href={`https://explorer.solana.com/tx/${r.tx_signature}?cluster=devnet`}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                        className="tnum shrink-0 text-violet-400 hover:text-violet-300"
+                      >
+                        {formatAtoms(r.amount_atomic, supportAsset.decimals, 6)} {supportAsset.symbol} ↗
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </section>
+          ) : null}
+
           <section className="card flex flex-col gap-3 p-4">
             <h3 className="text-[12px] font-semibold uppercase tracking-wider text-ink-400">
               Outcome
