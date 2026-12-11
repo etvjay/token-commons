@@ -10,10 +10,17 @@
 --   * token amounts are numeric/text, never floating point.
 
 CREATE TABLE IF NOT EXISTS accounts (
-  id            text PRIMARY KEY,
-  display_name  text,
-  created_at    timestamptz NOT NULL DEFAULT now()
+  id                text PRIMARY KEY,
+  display_name      text,
+  created_at        timestamptz NOT NULL DEFAULT now(),
+  -- PRODUCT §6: connecting a wallet never publishes portfolio or trade history.
+  -- This records an explicit opt-in only; it defaults to false and nothing is
+  -- published anywhere until the user turns it on.
+  publish_activity  boolean NOT NULL DEFAULT false
 );
+
+-- Additive migration for databases created before the disclosure setting.
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS publish_activity boolean NOT NULL DEFAULT false;
 
 CREATE TABLE IF NOT EXISTS wallet_identities (
   id                      text PRIMARY KEY,

@@ -26,6 +26,9 @@ export function SiteHeader() {
             <Link href="/new" className="rounded-md px-3 py-1.5 transition hover:bg-ink-800 hover:text-ink-50">
               Write a Take
             </Link>
+            <Link href="/wallet" className="rounded-md px-3 py-1.5 transition hover:bg-ink-800 hover:text-ink-50">
+              Wallet
+            </Link>
           </nav>
           <TokenSearch />
           <div className="h-4 w-px bg-ink-700" />
