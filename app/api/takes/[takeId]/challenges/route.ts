@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { currentAccountId } from "@/lib/session";
 import { createChallenge, getTake, listChallenges } from "@/lib/repo";
+import { notifyChallengeCreated } from "@/lib/notifications";
 
 export const dynamic = "force-dynamic";
 
@@ -61,6 +62,14 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ takeId: st
     authorId: accountId,
     body: parsed.data.body,
     evidenceRefs: [],
+  });
+
+  // The challenge is committed; telling the author is best effort and can never
+  // turn their challenge into a failure.
+  await notifyChallengeCreated({
+    take: { id: take.id, author_type: take.author_type, author_id: take.author_id },
+    challengeId: id,
+    actorAccountId: accountId,
   });
 
   if (raw.includes("application/json")) {
