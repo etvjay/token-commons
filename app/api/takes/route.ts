@@ -1,48 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 import { currentAccountId } from "@/lib/session";
 import { createTake, getTake, getToken, getTokenById, insertSnapshot, listRevisions, listRootTakesForToken, recentTakes } from "@/lib/repo";
 import { marketForToken } from "@/lib/market";
 import { notifyForkCreated } from "@/lib/notifications";
 import { RATE_LIMITS, rateLimiter } from "@/lib/ratelimit";
 import { checkRevisionTarget } from "@/lib/revisions";
+import { CreateTakeSchema } from "@/lib/take-input";
 import type { ForecastSpec, TakeWithMeta } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
-
-const CreateTakeSchema = z.object({
-  tokenId: z.string().min(1),
-  title: z.string().trim().min(6).max(160),
-  body: z.string().trim().min(40).max(8000),
-  stance: z.enum(["bullish", "bearish", "neutral"]),
-  horizonDays: z.number().int().min(1).max(365),
-  invalidationConditions: z.array(z.string().trim().min(3).max(240)).max(6),
-  forecast: z
-    .object({
-      metric: z.string().trim().min(1).max(40),
-      operator: z.enum([">", ">=", "<", "<=", "between"]),
-      target: z.number().optional(),
-      target_low: z.number().optional(),
-      target_high: z.number().optional(),
-      quote_unit: z.string().trim().min(1).max(12),
-    })
-    .nullable()
-    .optional(),
-  parentTakeId: z.string().nullable().optional(),
-  /** A revision restates an existing Take; the prior version is preserved (PRODUCT §4). */
-  versionOfTakeId: z.string().nullable().optional(),
-  evidence: z
-    .array(
-      z.object({
-        claim: z.string().trim().min(3).max(400),
-        kind: z
-          .enum(["market_metric", "onchain_metric", "external_source", "author_claim"])
-          .default("market_metric"),
-      }),
-    )
-    .max(8)
-    .default([]),
-});
 
 export async function GET(req: NextRequest) {
   const tokenId = req.nextUrl.searchParams.get("tokenId");

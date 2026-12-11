@@ -75,9 +75,20 @@ export function TakeComposer({
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
+  const invalidationsList = invalidations
+    .split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
   const bodyTooShort = body.trim().length < 40;
   const titleTooShort = title.trim().length < 6;
-  const canSubmit = signedIn && !submitting && !bodyTooShort && !titleTooShort && tokenId !== "";
+  const invalidationsMissing = invalidationsList.length === 0;
+  const canSubmit =
+    signedIn &&
+    !submitting &&
+    !bodyTooShort &&
+    !titleTooShort &&
+    !invalidationsMissing &&
+    tokenId !== "";
 
   const connectAndSignIn = useCallback(async () => {
     setWalletError(null);
@@ -149,11 +160,7 @@ export function TakeComposer({
     setSubmitError(null);
     setSubmitting(true);
     try {
-      const invalidationConditions = invalidations
-        .split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .slice(0, 6);
+      const invalidationConditions = invalidationsList.slice(0, 6);
 
       const evidenceItems = evidence
         .split("\n")
@@ -388,7 +395,7 @@ export function TakeComposer({
           </p>
         )}
 
-        <Field label="Invalidation conditions" hint="one per line, up to 6">
+        <Field label="Invalidation conditions" hint="one per line, at least 1 and up to 6 — required">
           <textarea
             value={invalidations}
             onChange={(e) => setInvalidations(e.target.value)}
@@ -437,7 +444,9 @@ export function TakeComposer({
                 ? "Add a title of at least 6 characters."
                 : bodyTooShort
                   ? `Add ${40 - body.trim().length} more characters of thesis.`
-                  : token
+                  : invalidationsMissing
+                    ? "Name at least one condition that would prove this Take wrong."
+                    : token
                     ? `Publishing on ${token.symbol} will capture a live CoinGecko snapshot as the baseline.`
                     : "Select a token."}
           </p>

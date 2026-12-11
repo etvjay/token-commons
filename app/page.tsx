@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { listTokens, recentTakes } from "@/lib/repo";
 import { marketForToken } from "@/lib/market";
-import { usd, pct, relativeTime } from "@/lib/format";
+import { usd, pct, relativeTime, freshnessCaption } from "@/lib/format";
 import { StancePill, Badge } from "@/components/ui";
 import { TakeRow } from "@/components/take-row";
 
@@ -66,9 +66,7 @@ export default async function HomePage() {
                   <span>
                     {market.freshness === "unavailable"
                       ? "no market data"
-                      : market.freshness === "live"
-                        ? "live"
-                        : "cached"}
+                      : freshnessCaption(market.freshness, market.retrievedAt)}
                   </span>
                   <span className="group-hover:text-violet-400">view takes →</span>
                 </div>

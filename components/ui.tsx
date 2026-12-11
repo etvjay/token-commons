@@ -1,4 +1,4 @@
-import { STANCE_STYLE } from "@/lib/format";
+import { STANCE_STYLE, retrievedLabel } from "@/lib/format";
 import type { Stance } from "@/lib/types";
 
 export function Badge({
@@ -118,7 +118,6 @@ export function FreshnessNote({
       </p>
     );
   }
-  const when = retrievedAt ? new Date(retrievedAt).toISOString().slice(11, 19) : "";
   return (
     <p className="text-[11px] text-ink-500">
       <span className="inline-flex items-center gap-1">
@@ -127,7 +126,8 @@ export function FreshnessNote({
         />
         {freshness === "live" ? "Live" : "Cached"} · CoinGecko
       </span>{" "}
-      · retrieved {when} UTC{error ? " · refresh failed, showing last good snapshot" : ""}
+      · retrieved {retrievedLabel(retrievedAt)}
+      {error ? " · refresh failed, showing last good snapshot" : ""}
     </p>
   );
 }
