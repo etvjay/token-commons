@@ -59,7 +59,7 @@ const UNIT: Partial<Record<CitableField, string>> = {
  * word, so "24 of 30 tokens" is left alone.
  */
 const WINDOW_TOKEN =
-  /(?<![\w.])(?:1|7|14|24|30|90)[-–]?\s*(?:h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|month|months|y|yr|yrs|year|years)\b/gi;
+  /(?<![\w.])(?:1|7|14|24|30|90)[-–]?\s*(?:(?:trading|calendar|rolling|consecutive|straight)\s+)?(?:h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks|mo|month|months|y|yr|yrs|year|years|session|sessions)\b/gi;
 
 /** A numeral, optionally signed, with thousands separators and a scale suffix. */
 const NUMERAL = /-?\$?\d[\d,]*(?:\.\d+)?\s?[kmbt]?\b/gi;

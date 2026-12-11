@@ -4,6 +4,7 @@ import { gradeEvidence, toBoundedSnapshot, FRESHNESS_POLICY } from "./snapshot";
 import { verifyTake } from "./verify";
 import { ModelOutputSchema } from "./types";
 import { openAiCompatibleAdapter, resolveChatCompletionsUrl } from "./model";
+import { normalizeModelOutput } from "./run";
 import type { MarketSnapshotPayload } from "../coingecko";
 
 /**
@@ -536,4 +537,147 @@ test("the system prompt tells the model to preserve the sign or add a direction"
     assert.match(AGENT_SYSTEM_PROMPT, /including any minus sign/i);
     assert.match(AGENT_SYSTEM_PROMPT, /direction word/i);
   });
+});
+
+/* --------------------- abstain without a reason, and window words mid-phrase */
+
+test("an abstain with an empty reason is normalised, not failed", () => {
+  const normalised = normalizeModelOutput({ decision: "abstain", abstain_reason: "" });
+  assert.deepEqual(normalised, {
+    decision: "abstain",
+    abstain_reason: "model abstained without stating a reason",
+  });
+  // And it now passes the schema, so the run ends "abstained", never "failed".
+  const parsed = ModelOutputSchema.safeParse(normalised);
+  assert.equal(parsed.success, true, JSON.stringify(parsed.success ? [] : parsed.error.issues));
+});
+
+test("a missing abstain_reason is normalised too", () => {
+  const normalised = normalizeModelOutput({ decision: "abstain" }) as { abstain_reason: string };
+  assert.equal(normalised.abstain_reason, "model abstained without stating a reason");
+});
+
+test("normalisation leaves a real abstain reason and a complete publish untouched", () => {
+  assert.deepEqual(normalizeModelOutput({ decision: "abstain", abstain_reason: "thin" }), {
+    decision: "abstain",
+    abstain_reason: "thin",
+  });
+  const publish = {
+    decision: "publish",
+    take: {
+      title: "x",
+      horizon_days: 14,
+      invalidation_conditions: ["the windows stop agreeing"],
+      forecast: { expected_move_pct: 5 },
+      evidence: [{ field: "price_change_percentage_24h", note: "daily" }],
+    },
+  };
+  assert.deepEqual(normalizeModelOutput(publish), publish);
+});
+
+test("'7 trading days' and 'the past 7 sessions' are window labels, not claims", () => {
+  for (const phrase of [
+    "over 7 trading days",
+    "across the past 7 sessions",
+    "within 30 calendar days",
+    "during 1 rolling week",
+    "over the last 7 days",
+  ]) {
+    const r = verifyTake(
+      solTake(`The instrument is quoted at $59.07 and ${phrase} the direction is described here without any invented quantity.`),
+      { snapshot: solSnapshot(), extraAllowed: [14] },
+    );
+    assert.equal(r.ok, true, `${phrase} -> ${JSON.stringify(r.problems)}`);
+  }
+});
+
+test("'24 of 30 tokens' still reads as two claims (the guard holds)", () => {
+  const r = verifyTake(
+    solTake("Only 24 of 30 tokens in this basket are trading at all, and the price here is $59.07, which is not a supplied field value."),
+    { snapshot: solSnapshot(), extraAllowed: [14] },
+  );
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.code === "unsupported_numeric"));
+});
+
+/* -------------------- the empty/zero class, on the real schema + normaliser */
+
+const completeTake = {
+  title: "SOL under pressure",
+  stance: "bearish",
+  horizon_days: 14,
+  thesis:
+    "SOL is down 4.46% today and 12.76% over the week, and both windows agree so the direction is supported by the values in the snapshot.",
+  invalidation_conditions: ["the windows stop agreeing"],
+  forecast: { metric: "price_usd", operator: "<=", expected_move_pct: 12.76, quote_unit: "USD" },
+  evidence: [
+    { field: "price_change_percentage_24h", note: "daily" },
+    { field: "price_change_percentage_7d_in_currency", note: "weekly" },
+  ],
+};
+
+function parsed(raw: unknown) {
+  return ModelOutputSchema.safeParse(normalizeModelOutput(raw));
+}
+
+test("publish with an empty-string abstain_reason passes (optional empty == absent)", () => {
+  const r = parsed({ decision: "publish", abstain_reason: "", take: completeTake });
+  assert.equal(r.success, true, JSON.stringify(r.success ? [] : r.error.issues));
+});
+
+test("publish with expected_move_pct 0 becomes an abstention", () => {
+  const n = normalizeModelOutput({
+    decision: "publish",
+    take: { ...completeTake, forecast: { ...completeTake.forecast, expected_move_pct: 0 } },
+  }) as { decision: string; abstain_reason: string };
+  assert.equal(n.decision, "abstain");
+  assert.match(n.abstain_reason, /zero expected move/);
+  assert.equal(parsed({ decision: "publish", take: { ...completeTake, forecast: { ...completeTake.forecast, expected_move_pct: 0 } } }).success, true);
+});
+
+test("an optional field set to null is treated as absent, not invalid", () => {
+  assert.equal(parsed({ decision: "publish", confidence: null, take: completeTake }).success, true);
+});
+
+test("a zero/negative/non-integer horizon is cleaned, not failed", () => {
+  for (const h of [0, -3, 14.6]) {
+    const r = parsed({ decision: "publish", take: { ...completeTake, horizon_days: h } });
+    assert.equal(r.success, true, `horizon ${h}: ${JSON.stringify(r.success ? [] : r.error.issues)}`);
+  }
+});
+
+test("empty invalidation conditions become an abstention, not a run failure", () => {
+  const n = normalizeModelOutput({
+    decision: "publish",
+    take: { ...completeTake, invalidation_conditions: ["", "  "] },
+  }) as { decision: string; abstain_reason: string };
+  assert.equal(n.decision, "abstain");
+  assert.match(n.abstain_reason, /invalidation/);
+});
+
+test("an empty evidence note is named after its field, not fabricated", () => {
+  const n = normalizeModelOutput({
+    decision: "publish",
+    take: { ...completeTake, evidence: [{ field: "price_change_percentage_24h", note: "" }, { field: "price_change_percentage_7d_in_currency", note: "" }] },
+  }) as { take: { evidence: { field: string; note: string }[] } };
+  assert.equal(n.take.evidence[0].note, "the price_change_percentage_24h field");
+  assert.equal(parsed({ decision: "publish", take: { ...completeTake, evidence: [{ field: "price_change_percentage_24h", note: "" }, { field: "price_change_percentage_7d_in_currency", note: "" }] } }).success, true);
+});
+
+test("a genuinely invalid publish is still rejected: unknown evidence field", () => {
+  const r = parsed({
+    decision: "publish",
+    take: { ...completeTake, evidence: [{ field: "made_up_field", note: "x" }, { field: "price_change_percentage_24h", note: "y" }] },
+  });
+  assert.equal(r.success, false);
+});
+
+test("a genuinely invalid publish is still rejected: no take", () => {
+  assert.equal(parsed({ decision: "publish" }).success, false);
+});
+
+test("an out-of-range confidence is dropped, not failed", () => {
+  const n = normalizeModelOutput({ decision: "publish", confidence: 75, take: completeTake }) as Record<string, unknown>;
+  assert.equal(n.confidence, undefined);
+  assert.equal(parsed({ decision: "publish", confidence: 75, take: completeTake }).success, true);
 });
