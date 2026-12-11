@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AuthButton } from "./auth-button";
+import { NotificationBell } from "./notification-bell";
 import { TokenSearch } from "./token-search";
 
 export function SiteHeader() {
@@ -30,6 +31,7 @@ export function SiteHeader() {
               Wallet
             </Link>
           </nav>
+          <NotificationBell />
           <TokenSearch />
           <div className="h-4 w-px bg-ink-700" />
           <AuthButton />

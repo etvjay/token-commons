@@ -217,21 +217,25 @@ These are enforced, not aspirational:
 
 ## Status
 
-Working and verified by read:
+Built and reachable in this repository:
 
 - Wallet sign-in, session, sign-out
-- Token pages with live CoinGecko data, attribution and freshness
+- Token pages with live CoinGecko data, attribution and freshness, and symbol / name / mint search (`/api/tokens/search`)
+- Sourced token event feed — Solana RPC mint facts and CoinGecko status updates, each carrying its provider reference (`/api/tokens/{network}/{address}/feed`)
 - Take create, challenge, endorse (idempotent), fork
 - Evaluation writing reproducible verdicts
-- Devnet swap: quote → build → simulate → sign → confirm → receipt persisted
+- Devnet swap end to end — quote → build → simulate → sign → confirm → receipt persisted — and the swap panel that drives it
 - Contribution support: server-resolved recipient → exact transfer → on-chain verification → confirmed receipt
-
-In progress: token search, the token event feed layer, the bounded research agent, and the swap UI. See the open issues.
+- Wallet & activity screen (`/wallet`): verified wallets, payout wallet choice, and your own trade receipts and support payments
+- In-app notifications (`/notifications`) when someone challenges or forks your Take, written best effort after the challenge or fork lands. No email, no push
+- Rate limiting on Take creation and agent runs (in-process, per account and per token)
+- A bounded research agent the operator can run: it publishes a Take or records why it abstained, traceable to the snapshot that produced it
 
 Deployable: container image and Railway configuration (`Dockerfile`,
 `railway.json`), with the runbook in [docs/DEPLOY.md](docs/DEPLOY.md).
 
-Not built: notifications and the wallet/activity screen.
+Not yet public: no hosted instance URL. Swap and contribution support are devnet
+only in this build.
 
 ---
 
