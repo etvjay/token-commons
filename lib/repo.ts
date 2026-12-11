@@ -901,3 +901,161 @@ export async function listSupportReceiptsFor(
     [targetId, limit],
   );
 }
+
+/* ---------------------------------------------------- wallet & activity */
+
+export interface OwnedWalletIdentity {
+  id: string;
+  account_id: string;
+  network: string;
+  wallet_address: string;
+  verified_at: string | null;
+  is_payout_wallet: boolean;
+}
+
+/** Every verified wallet identity the account owns. Never another account's. */
+export async function listWalletIdentities(accountId: string): Promise<OwnedWalletIdentity[]> {
+  return query<OwnedWalletIdentity>(
+    `SELECT id, account_id, network, wallet_address,
+            to_char(verified_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS verified_at,
+            is_payout_wallet
+       FROM wallet_identities
+      WHERE account_id = $1
+      ORDER BY verified_at ASC`,
+    [accountId],
+  );
+}
+
+/**
+ * Mark one of the account's own identities as its payout wallet.
+ *
+ * The row is matched by id *and* account id, so an id belonging to someone else
+ * updates nothing. The update runs in a transaction that first clears the
+ * account's other payout flags on the same network, which keeps the
+ * `uniq_payout_per_account_network` partial index satisfied.
+ */
+export async function setPayoutWallet(
+  accountId: string,
+  walletId: string,
+  network: string,
+): Promise<boolean> {
+  return transaction(async (client) => {
+    await client.query(
+      `UPDATE wallet_identities SET is_payout_wallet = false
+        WHERE account_id = $1 AND network = $2 AND is_payout_wallet = true`,
+      [accountId, network],
+    );
+    const set = await client.query(
+      `UPDATE wallet_identities SET is_payout_wallet = true
+        WHERE id = $1 AND account_id = $2`,
+      [walletId, accountId],
+    );
+    return (set.rowCount ?? 0) === 1;
+  });
+}
+
+export async function getAccountSettings(
+  accountId: string,
+): Promise<{ publish_activity: boolean } | undefined> {
+  return queryOne<{ publish_activity: boolean }>(
+    "SELECT publish_activity FROM accounts WHERE id = $1",
+    [accountId],
+  );
+}
+
+export async function setPublishActivity(accountId: string, publish: boolean): Promise<boolean> {
+  const rows = await execute("UPDATE accounts SET publish_activity = $2 WHERE id = $1", [
+    accountId,
+    publish,
+  ]);
+  return rows === 1;
+}
+
+export interface TradeActivityRow {
+  id: string;
+  action: "buy" | "sell";
+  status: string;
+  input_mint: string;
+  output_mint: string;
+  input_amount: string;
+  quote_json: unknown;
+  take_id: string | null;
+  token_symbol: string;
+  created_at: string;
+  receipt_signature: string | null;
+  receipt_slot: string | null;
+  receipt_status: string | null;
+  receipt_confirmed_at: string | null;
+}
+
+/** The account's own trade intents, with whichever receipt exists for each. */
+export async function listTradeActivity(
+  accountId: string,
+  limit = 50,
+): Promise<TradeActivityRow[]> {
+  return query<TradeActivityRow>(
+    `SELECT ti.id, ti.action, ti.status, ti.input_mint, ti.output_mint, ti.input_amount,
+            ti.quote_json, ti.take_id, tok.symbol AS token_symbol,
+            to_char(ti.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
+            r.signature AS receipt_signature,
+            r.slot::text AS receipt_slot,
+            r.confirmation_status AS receipt_status,
+            to_char(r.confirmed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS receipt_confirmed_at
+       FROM trade_intents ti
+       JOIN tokens tok ON tok.id = ti.token_id
+       LEFT JOIN trade_receipts r ON r.trade_intent_id = ti.id
+      WHERE ti.account_id = $1
+      ORDER BY ti.created_at DESC
+      LIMIT $2`,
+    [accountId, limit],
+  );
+}
+
+export interface SupportPaymentRow {
+  id: string;
+  amount_atomic: string;
+  token_mint: string;
+  status: string;
+  tx_signature: string | null;
+  network: string;
+  created_at: string;
+  confirmed_at: string | null;
+  target_type: "take" | "challenge";
+  target_title: string | null;
+  target_take_id: string | null;
+  recipient_account_id: string;
+  recipient_display_name: string | null;
+  recipient_wallet_address: string;
+}
+
+/**
+ * Contribution support this account paid out.
+ *
+ * Scoped by `payer_account_id`; support is a payment, not an endorsement, so
+ * nothing here is counted anywhere else in the product.
+ */
+export async function listSupportPaymentsMade(
+  accountId: string,
+  limit = 50,
+): Promise<SupportPaymentRow[]> {
+  return query<SupportPaymentRow>(
+    `SELECT s.id, s.amount_atomic, s.token_mint, s.status, s.tx_signature, s.network,
+            to_char(s.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
+            to_char(s.confirmed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS confirmed_at,
+            s.target_type,
+            COALESCE(t.title, c_parent.title) AS target_title,
+            COALESCE(s.target_take_id, c.take_id) AS target_take_id,
+            s.recipient_account_id,
+            racc.display_name AS recipient_display_name,
+            s.recipient_wallet_address
+       FROM support_intents s
+       LEFT JOIN takes t ON t.id = s.target_take_id
+       LEFT JOIN take_challenges c ON c.id = s.target_challenge_id
+       LEFT JOIN takes c_parent ON c_parent.id = c.take_id
+       LEFT JOIN accounts racc ON racc.id = s.recipient_account_id
+      WHERE s.payer_account_id = $1
+      ORDER BY s.created_at DESC
+      LIMIT $2`,
+    [accountId, limit],
+  );
+}
