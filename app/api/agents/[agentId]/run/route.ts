@@ -4,6 +4,7 @@ import { getAgent, runAgent, listAgentRuns } from "@/lib/agent/run";
 import { getToken, getTokenById } from "@/lib/repo";
 import { currentAccountId } from "@/lib/session";
 import { queryOne } from "@/lib/db";
+import { RATE_LIMITS, rateLimiter } from "@/lib/ratelimit";
 
 export const dynamic = "force-dynamic";
 
@@ -83,6 +84,23 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ agentId: s
     return NextResponse.json(
       { error: `rate limited: ${RATE_MAX_PER_HOUR} runs per token per hour` },
       { status: 429 },
+    );
+  }
+
+  // Budget guard: a run spends model tokens, so it is capped per account and
+  // globally before anything is spent. See RATE_LIMITS in lib/ratelimit.ts.
+  const decision = rateLimiter.consume([
+    { key: `agent-run:account:${accountId}`, limit: RATE_LIMITS.agentRunPerAccount },
+    { key: "agent-run:global", limit: RATE_LIMITS.agentRunGlobal },
+  ]);
+  if (!decision.allowed) {
+    const error =
+      decision.scope === "agent-run:global"
+        ? `rate limited: ${RATE_LIMITS.agentRunGlobal} agent runs per hour across the service`
+        : `rate limited: ${RATE_LIMITS.agentRunPerAccount} agent runs per hour per account`;
+    return NextResponse.json(
+      { error, retryAfterSeconds: decision.retryAfterSeconds },
+      { status: 429, headers: { "Retry-After": String(decision.retryAfterSeconds) } },
     );
   }
 

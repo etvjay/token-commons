@@ -3,6 +3,7 @@ import { z } from "zod";
 import { currentAccountId } from "@/lib/session";
 import { createTake, getTake, getToken, getTokenById, insertSnapshot, listRootTakesForToken, recentTakes } from "@/lib/repo";
 import { marketForToken } from "@/lib/market";
+import { RATE_LIMITS, rateLimiter } from "@/lib/ratelimit";
 import type { ForecastSpec } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -66,6 +67,21 @@ export async function POST(req: NextRequest) {
     );
   }
   const input = parsed.data;
+
+  // Take creation writes to the feed and DB, so cap each account before any
+  // token lookup or snapshot insert. See RATE_LIMITS in lib/ratelimit.ts.
+  const decision = rateLimiter.consume([
+    { key: `take:account:${accountId}`, limit: RATE_LIMITS.takePerAccount },
+  ]);
+  if (!decision.allowed) {
+    return NextResponse.json(
+      {
+        error: `rate limited: ${RATE_LIMITS.takePerAccount} Takes per hour per account`,
+        retryAfterSeconds: decision.retryAfterSeconds,
+      },
+      { status: 429, headers: { "Retry-After": String(decision.retryAfterSeconds) } },
+    );
+  }
 
   // input.tokenId may be a row id or a mint address; resolve both without
   // assuming the network, because devnet tokens are registered too.
