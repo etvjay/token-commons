@@ -4,6 +4,7 @@ import {
   type PlatformIndexEntry,
 } from "./coingecko";
 import { searchLocalTokens } from "./repo";
+import { TEST_MINT_ADDRESS, TEST_TOKEN_NAME, TEST_TOKEN_SYMBOL } from "./swap-config";
 
 /**
  * Token search across the local registry and CoinGecko (§9 item 2).
@@ -212,6 +213,24 @@ export async function resolveTokenForPage(
   const { getToken, upsertToken } = await import("./repo");
   const existing = await getToken(network, address);
   if (existing) return existing;
+
+  // The devnet pool's token has no CoinGecko id and no mainnet listing, so it is
+  // registered from the known mint rather than resolved from an index. It is
+  // marked `is_demo` and its metadata_source says where it came from: this is
+  // the token the swap panel trades, and it is only ever presented that way.
+  if (network === "solana-devnet" && address === TEST_MINT_ADDRESS) {
+    return upsertToken({
+      network,
+      address,
+      symbol: TEST_TOKEN_SYMBOL,
+      name: TEST_TOKEN_NAME,
+      coingecko_id: null,
+      decimals: null,
+      metadata_source: "devnet-cpmm-pool",
+      is_demo: true,
+    });
+  }
+
   if (network !== "solana-mainnet-beta") return null;
 
   try {

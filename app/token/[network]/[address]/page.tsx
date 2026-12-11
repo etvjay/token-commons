@@ -8,6 +8,8 @@ import { StancePill, Badge, FreshnessNote } from "@/components/ui";
 import { Sparkline } from "@/components/sparkline";
 import { TakeRow } from "@/components/take-row";
 import { EventFeed } from "@/components/event-feed";
+import { SwapPanel } from "@/components/swap-panel";
+import { isDevnetDemoToken, TEST_MINT_ADDRESS } from "@/lib/swap-config";
 
 export const dynamic = "force-dynamic";
 
@@ -95,6 +97,30 @@ export default async function TokenPage({
             <span className="text-[11px] text-amber-400">chart unavailable — {series.error.slice(0, 60)}</span>
           ) : null}
         </div>
+      </section>
+
+      <section id="swap" className="card flex flex-col gap-4 p-5">
+        {isDevnetDemoToken(token.network, token.address) ? (
+          <SwapPanel />
+        ) : (
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[13px] font-semibold text-ink-100">Spot swap</h2>
+              <Badge tone="amber">devnet demo only</Badge>
+            </div>
+            <p className="text-[12px] leading-relaxed text-ink-400">
+              Trades in this build run on Solana devnet against one live CPMM pool that holds{" "}
+              <span className="text-ink-200">SOL ↔ TEST</span>. {token.symbol} is not in that pool, so no
+              swap can be offered here — and this page will not pretend otherwise.
+            </p>
+            <Link
+              href={`/token/solana-devnet/${TEST_MINT_ADDRESS}`}
+              className="w-fit text-[12px] text-violet-400 hover:text-violet-300"
+            >
+              Open the devnet TEST token page to trade →
+            </Link>
+          </div>
+        )}
       </section>
 
       <EventFeed events={events} symbol={token.symbol} />

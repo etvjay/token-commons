@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { Connection } from "@solana/web3.js";
 import { DEVNET_RPC, readPoolReserves, quoteExactIn, WSOL_MINT, TEST_MINT } from "@/lib/devnet-swap";
+import { QUOTE_SYMBOL, TEST_TOKEN_SYMBOL, POOL_VENUE_LABEL, DEMO_POOL_ADDRESS } from "@/lib/swap-config";
 
 export const dynamic = "force-dynamic";
 
@@ -53,11 +54,46 @@ export async function POST(req: NextRequest) {
   }
 }
 
+/**
+ * Read what the swap panel needs before it can price anything: which mints the
+ * pool actually holds, at which decimals, and how much liquidity stands behind
+ * the quote. Decimals come from the mint accounts, never from a guess, so the
+ * browser can convert a typed amount to atomic units exactly.
+ */
 export async function GET() {
-  return NextResponse.json({
-    cluster: "devnet",
-    inputMint: WSOL_MINT.toBase58(),
-    outputMint: TEST_MINT.toBase58(),
-    note: "POST { inputMint, amountIn, slippageBps } for a live quote.",
-  });
+  try {
+    const conn = new Connection(DEVNET_RPC, "confirmed");
+    const reserves = await readPoolReserves(conn);
+    const decimalsOf = (mint: string) =>
+      mint === reserves.mint0 ? reserves.decimals0 : reserves.decimals1;
+    const reserveOf = (mint: string) =>
+      mint === reserves.mint0 ? reserves.reserve0 : reserves.reserve1;
+
+    const tokenMint = TEST_MINT.toBase58();
+    const quoteMint = WSOL_MINT.toBase58();
+
+    return NextResponse.json({
+      ok: true,
+      cluster: "devnet",
+      venue: POOL_VENUE_LABEL,
+      pool: DEMO_POOL_ADDRESS,
+      token: { mint: tokenMint, symbol: TEST_TOKEN_SYMBOL, decimals: decimalsOf(tokenMint) },
+      quote: { mint: quoteMint, symbol: QUOTE_SYMBOL, decimals: decimalsOf(quoteMint) },
+      reserves: {
+        token: reserveOf(tokenMint).toString(),
+        quote: reserveOf(quoteMint).toString(),
+      },
+      fetchedAt: reserves.fetchedAt,
+      note: "POST { inputMint, amountIn, slippageBps } for a live quote.",
+    });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        ok: false,
+        cluster: "devnet",
+        error: err instanceof Error ? err.message : "could not read the devnet pool",
+      },
+      { status: 503 },
+    );
+  }
 }
