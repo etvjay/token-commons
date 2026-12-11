@@ -151,6 +151,54 @@ The schema is applied automatically on first connection. `npm run seed` fetches 
 | `COINGECKO_API_KEY` | no | Raises rate limits; works without it on the free tier. The header it is sent under follows `COINGECKO_PLAN` — a Pro key needs `COINGECKO_PLAN=pro`. |
 | `COINGECKO_BASE_URL` | no | Optional host override for either plan (e.g. a proxy). The auth-header pairing still follows `COINGECKO_PLAN`. |
 | `SOLANA_RPC_URL` | no | Defaults to `https://api.devnet.solana.com`. |
+| `SOLANA_MAINNET_RPC_URL` | no | Read-only mainnet reads (mint authority, supply). Defaults to the public mainnet endpoint, which rate-limits under load. |
+| `SUPPORT_TOKEN_MINT` | no | Mint accepted for contribution support. Unset disables the feature. |
+| `AGENT_MODEL_*` | no | API key, base URL, model id and timeout. Unset runs the deterministic stub. |
+
+The full table, required vs optional, is in [docs/DEPLOY.md](docs/DEPLOY.md).
+
+---
+
+## Deploy
+
+The repository ships everything needed to run this as a container: `Dockerfile`
+(multi-stage, Node 22, non-root, port 3000), `.dockerignore`, and `railway.json`
+(Dockerfile builder, `npm run start`, health check `/api/health`, restart on
+failure). `.env` is never copied into the image — every value comes from the
+platform at runtime.
+
+```bash
+# 1. Build
+docker build -t token-commons .
+
+# 2. Run — the only two values without a safe default
+docker run --rm -p 3000:3000 \
+  -e DATABASE_URL='postgresql://user:pass@host:5432/db' \
+  -e SESSION_SECRET="$(openssl rand -hex 32)" \
+  token-commons
+```
+
+On Railway:
+
+1. *New Project* → *Deploy from GitHub* → `etvjay/token-commons`. `railway.json`
+   is picked up automatically.
+2. Add the **PostgreSQL** plugin. The schema is created on first connection.
+3. On the app service, set `DATABASE_URL` to the variable reference
+   `${{Postgres.DATABASE_URL}}`, `SESSION_SECRET` to `openssl rand -hex 32`,
+   `PORT=3000`, and (optionally) `COINGECKO_PLAN` / `COINGECKO_API_KEY`.
+4. Redeploy, then seed the managed database once from a local checkout:
+
+   ```bash
+   DATABASE_URL='<Postgres public URL>?sslmode=require' npm run seed
+   ```
+
+5. Open `https://<domain>/api/health` — HTTP 200 with `"database": "ok"`.
+
+**Swap and contribution support are devnet only** in this build: a Raydium CPMM
+devnet pool and a devnet stablecoin mint. No mainnet venue and no real funds are
+involved, and the UI labels both as devnet. The full runbook — every variable,
+how to generate the secret, seeding, verification and failure modes — is in
+[docs/DEPLOY.md](docs/DEPLOY.md).
 
 ---
 
@@ -180,7 +228,10 @@ Working and verified by read:
 
 In progress: token search, the token event feed layer, the bounded research agent, and the swap UI. See the open issues.
 
-Not built: deploy, notifications, rate limiting, and the wallet/activity screen.
+Deployable: container image and Railway configuration (`Dockerfile`,
+`railway.json`), with the runbook in [docs/DEPLOY.md](docs/DEPLOY.md).
+
+Not built: notifications and the wallet/activity screen.
 
 ---
 
