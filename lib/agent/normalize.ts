@@ -89,18 +89,59 @@ export function normalizeModelOutput(parsed: unknown): unknown {
     out = { ...out, take: t };
   }
 
-  // 4. A publish that cannot state a direction is a decision to abstain. This
-  //    covers a zero/negative forecast and a publish with no invalidation
-  //    conditions left after cleaning — fabricating either would be dishonest.
+  // 4. The forecast's sign and its operator must not disagree.
+  //
+  // `expected_move_pct` is a *magnitude*: `decide.ts` applies it with the
+  // operator (`>=` sizes up, `<=` sizes down). A model that has been told to
+  // preserve signs in prose writes `-3` for "down 3%", which used to be read as
+  // "no view" and turned every bearish Take into an abstention. The sign is
+  // redundant when it agrees with the operator and contradictory when it does
+  // not, so:
+  //
+  //   pct === 0 / non-finite     -> abstain ("no view"); a real zero.
+  //   pct < 0 with a `<`/`<=`    -> a decline; size with |pct|, operator intact,
+  //                                 so the derived target lands *below* the base.
+  //   pct < 0 with a `>`/`>=`    -> the model stated a decline and an upside
+  //                                 predicate; abstain with its own reason rather
+  //                                 than silently flipping a direction it did not
+  //                                 state.
+  //   pct > 0                    -> unchanged; the operator carries direction.
   if (out.decision === "publish") {
     const t = out.take as
-      | { forecast?: { expected_move_pct?: unknown } | null; invalidation_conditions?: unknown[] }
+      | {
+          stance?: unknown;
+          forecast?: { expected_move_pct?: unknown; operator?: unknown } | null;
+          invalidation_conditions?: unknown[];
+        }
       | undefined;
     const pct = t?.forecast?.expected_move_pct;
-    if (typeof pct === "number" && (!Number.isFinite(pct) || pct <= 0)) {
-      return { decision: "abstain", abstain_reason: "model forecast a zero expected move" };
+    if (typeof pct === "number") {
+      if (!Number.isFinite(pct)) {
+        return { decision: "abstain", abstain_reason: "model forecast a non-finite expected move" };
+      }
+      if (pct === 0) {
+        return { decision: "abstain", abstain_reason: "model forecast a zero expected move" };
+      }
+      if (pct < 0) {
+        const operator = typeof t?.forecast?.operator === "string" ? t.forecast.operator : "";
+        const bearishOperator = operator === "<=" || operator === "<";
+        if (!bearishOperator) {
+          const stance = typeof t?.stance === "string" ? ` (${t.stance} stance)` : "";
+          return {
+            decision: "abstain",
+            abstain_reason: `model stated a ${Math.abs(pct)}% decline but a "${operator || "missing"}" forecast${stance}, which contradicts the direction it stated`,
+          };
+        }
+        // Canonical magnitude + unchanged operator: the target derives below the
+        // base, which is what a decline means.
+        out = {
+          ...out,
+          take: { ...t, forecast: { ...t!.forecast, expected_move_pct: Math.abs(pct) } },
+        };
+      }
     }
-    if (Array.isArray(t?.invalidation_conditions) && t.invalidation_conditions.length === 0) {
+    const cleaned = out.take as { invalidation_conditions?: unknown[] } | undefined;
+    if (Array.isArray(cleaned?.invalidation_conditions) && cleaned.invalidation_conditions.length === 0) {
       return {
         decision: "abstain",
         abstain_reason: "model published without invalidation conditions",

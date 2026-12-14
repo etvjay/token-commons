@@ -175,14 +175,31 @@ export function compileAgentForecast(
     };
   }
 
+  // `expected_move_pct` is a magnitude and the operator carries the direction.
+  // The normaliser has already reconciled a signed value with its operator; taking
+  // the absolute value here is the second belt, so a stray negative can never
+  // invert the target (a "bearish" Take with a target above spot is a lie).
+  const magnitude = Math.abs(forecast.expected_move_pct);
+  const pointsUp = forecast.operator === ">=";
+  const target = roundPrice(pointsUp ? base * (1 + magnitude / 100) : base * (1 - magnitude / 100));
+
+  if (pointsUp && !(target > base)) {
+    return {
+      ok: false,
+      detail: `a "${forecast.operator}" forecast of ${magnitude}% derives a target of ${target}, which is not above the base ${base}`,
+    };
+  }
+  if (!pointsUp && !(target < base)) {
+    return {
+      ok: false,
+      detail: `a "${forecast.operator}" forecast of ${magnitude}% derives a target of ${target}, which is not below the base ${base}`,
+    };
+  }
+
   const spec: ForecastSpec = {
     metric: def.id,
     operator: forecast.operator,
-    target: roundPrice(
-      forecast.operator === ">="
-        ? base * (1 + forecast.expected_move_pct / 100)
-        : base * (1 - forecast.expected_move_pct / 100),
-    ),
+    target,
     quote_unit: forecast.quote_unit,
   };
 
@@ -287,6 +304,25 @@ export async function decideOnEvidence(input: DecideInput): Promise<DecideOutcom
     const downgraded =
       (trimmed.value as { decision?: unknown })?.decision === "publish" &&
       (normalised as { decision?: unknown })?.decision === "abstain";
+    const normalisedPct = (normalised as { take?: { forecast?: { expected_move_pct?: unknown } | null } })
+      ?.take?.forecast?.expected_move_pct;
+    const rawPct = rawTake?.forecast?.expected_move_pct;
+    if (
+      !downgraded &&
+      typeof rawPct === "number" &&
+      typeof normalisedPct === "number" &&
+      Math.sign(rawPct) !== Math.sign(normalisedPct)
+    ) {
+      attemptsLog.push({
+        attempt,
+        outcome: "forecast_sign_normalised",
+        detail: `model wrote expected_move_pct=${rawPct}; sized at ${normalisedPct}% with its "${String(
+          (rawTake?.forecast as { operator?: unknown } | null | undefined)?.operator ?? "",
+        )}" operator, which points ${rawPct < 0 ? "down" : "up"}`,
+        problems: [],
+      });
+    }
+
     if (downgraded) {
       const pct = rawTake?.forecast?.expected_move_pct;
       const stance = typeof rawTake?.stance === "string" ? rawTake.stance : "unstated";

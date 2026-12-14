@@ -36,6 +36,7 @@ export const AGENT_SYSTEM_PROMPT = [
   "f. A forecast is an expected move in percent of the chosen metric's current value, never an absolute target. The server derives the target.",
   `g. forecast.metric must be one of: ${AGENT_FORECAST_METRICS.join(", ")}. quote_unit is always "USD". A bullish stance must use ">=" and a bearish stance "<=".`,
   "h. A forecast needs a non-zero expected_move_pct: if you cannot state a direction and a size in percent, set decision to \"abstain\" and say what was missing. Do not publish a forecast of 0 and call it a view.",
+  "h2. In forecast.expected_move_pct give a positive MAGNITUDE (3 means three percent) and let the operator carry the direction: a bearish forecast uses \"<=\" and sizes 3% below spot. The sign rule for prose percentages does not apply to this field.",
   "i. Cite at most 6 evidence entries, strongest first. A 7th citation is dropped by the server.",
   "",
   "Answer with a single JSON object and nothing else, matching this shape:",

@@ -200,3 +200,22 @@ test("a percentage that no stored snapshot contains is rejected", () => {
   });
   assert.ok(problems.some((p) => /12\.34%/.test(p)), JSON.stringify(problems));
 });
+
+test("a direction word's window is the one its own figure points at", () => {
+  // "up 0.54% on the day and down 0.79% on the week" is two claims, and the
+  // second one belongs to the week. Measuring from the adverb alone made
+  // "on the day" look nearer and produced a false contradiction.
+  const own = { price: 0.1559, change24h: 0.54104, change7d: -0.7859 };
+  const basket = proseBasketOf([
+    { current_price: 0.1559, price_change_percentage_24h: 0.54104, price_change_percentage_7d_in_currency: -0.7859 } as never,
+  ]);
+  assert.deepEqual(
+    checkSeededProse({
+      label: "JTO/jto_bear",
+      text: "Jito trades at $0.1559, up 0.54% on the day and down 0.79% on the week.",
+      own,
+      basket,
+    }),
+    [],
+  );
+});

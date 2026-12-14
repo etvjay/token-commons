@@ -547,8 +547,14 @@ export function checkSeededProse(args: {
       // The window nearest to the direction word decides which move is being
       // asserted: "up 1.42% on the day and down 3.85% on the week" is one claim
       // per window, and the second "down" belongs to the week, not the day.
-      const nearest = nearestMatch(text, windowRe, index);
-      const nearestOther = nearestMatch(text, otherRe, index);
+      // Anchor on the figure the direction word governs, not on the word: in
+      // "down 0.79% on the week" the number sits between the adverb and its
+      // window, and measuring from the adverb alone makes "on the day" look
+      // nearer than it is.
+      const figure = nearestMatch(text, PERCENT_TOKEN, index);
+      const anchor = figure && figure.dist <= 24 ? figure.start + Math.floor((figure.end - figure.start) / 2) : index;
+      const nearest = nearestMatch(text, windowRe, anchor);
+      const nearestOther = nearestMatch(text, otherRe, anchor);
       if (!nearest) continue;
       if (nearest.dist > 60) continue;
       if (nearestOther && nearestOther.dist < nearest.dist) continue;

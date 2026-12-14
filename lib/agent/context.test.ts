@@ -12,6 +12,7 @@ import { AGENT_SYSTEM_PROMPT, buildPrompt } from "./prompt";
 import { verifyTake } from "./verify";
 import { ModelOutputSchema, AGENT_FORECAST_METRICS, type ModelOutput } from "./types";
 import { compileAgentForecast, decideOnEvidence, trimEvidence, MAX_EVIDENCE } from "./decide";
+import { normalizeModelOutput } from "./normalize";
 import { isModelTimeout } from "./model";
 import { compileForecast, consistency } from "../compile-forecast";
 import { metricDefinition } from "../metrics";
@@ -716,6 +717,117 @@ test("an agent Take stores its compiled predicate and mixed evidence kinds", asy
   const kinds = (ev.rows as { kind: string }[]).map((r) => r.kind);
   assert.deepEqual(kinds, ["author_claim", "external_source", "onchain_metric"]);
   await client.end();
+});
+
+/* --------------------------------------- a signed forecast is not a zero move */
+
+/**
+ * The live model wrote a bearish forecast with `expected_move_pct: -3`, which the
+ * normaliser read as "no view" and turned into an abstention. Every bearish Take
+ * was being destroyed on the way out. These pin the sign contract and the
+ * inversion trap: a bearish forecast must size *down* from spot.
+ */
+
+function signedSnapshot(price = 57) {
+  return snapshot(payload({ current_price: price }));
+}
+
+test("a bearish forecast written as -3% publishes with a target below spot", async () => {
+  const outcome = await decideOnEvidence({
+    snapshot: signedSnapshot(57),
+    context: context(),
+    adapter: stubAdapter(
+      publishJson({
+        stance: "bearish",
+        forecast: { metric: "price_usd", operator: "<=", expected_move_pct: -3, quote_unit: "USD" },
+      }),
+    ),
+  });
+  assert.equal(outcome.status, "published", JSON.stringify(outcome.problems));
+  const target = outcome.take!.compiled!.target!;
+  assert.ok(target < 57, `bearish target ${target} must be below the 57 base`);
+  assert.ok(target > 50, `a 3% bearish move should not overshoot: ${target}`);
+  assert.equal(outcome.take!.forecast!.operator, "<=");
+  assert.equal(target, 55.29, "3% below a 57 base");
+  const normalised = outcome.attemptsLog.find((a) => a.outcome === "forecast_sign_normalised");
+  assert.ok(normalised, JSON.stringify(outcome.attemptsLog));
+  assert.match(normalised!.detail ?? "", /expected_move_pct=-3; sized at 3%/);
+});
+
+test("a negative move with an upside operator is a contradiction, not a silent flip", async () => {
+  const outcome = await decideOnEvidence({
+    snapshot: signedSnapshot(57),
+    context: context(),
+    adapter: stubAdapter(
+      publishJson({
+        stance: "bullish",
+        forecast: { metric: "price_usd", operator: ">=", expected_move_pct: -3, quote_unit: "USD" },
+      }),
+    ),
+  });
+  assert.equal(outcome.status, "abstained");
+  assert.match(outcome.reason ?? "", /contradicts the direction it stated/);
+  assert.doesNotMatch(outcome.reason ?? "", /zero expected move/);
+  const detail = outcome.attemptsLog.find((a) => a.outcome === "publish_downgraded_to_abstain")?.detail ?? "";
+  assert.match(detail, /expected_move_pct=-3/);
+});
+
+test("a real zero still abstains with the zero reason", async () => {
+  const n = normalizeModelOutput({
+    decision: "publish",
+    take: {
+      title: "x",
+      stance: "bearish",
+      horizon_days: 14,
+      thesis: "t",
+      invalidation_conditions: ["c"],
+      forecast: { metric: "price_usd", operator: "<=", expected_move_pct: 0, quote_unit: "USD" },
+      evidence: [{ field: "current_price", note: "n" }],
+    },
+  }) as { decision: string; abstain_reason: string };
+  assert.equal(n.decision, "abstain");
+  assert.equal(n.abstain_reason, "model forecast a zero expected move");
+});
+
+test("a positive magnitude with <= is untouched, and a bullish forecast is unchanged", () => {
+  const bearish = normalizeModelOutput({
+    decision: "publish",
+    take: {
+      title: "x",
+      stance: "bearish",
+      horizon_days: 14,
+      thesis: "t",
+      invalidation_conditions: ["c"],
+      forecast: { metric: "price_usd", operator: "<=", expected_move_pct: 3, quote_unit: "USD" },
+      evidence: [{ field: "current_price", note: "n" }],
+    },
+  }) as { take: { forecast: { expected_move_pct: number } } };
+  assert.equal(bearish.take.forecast.expected_move_pct, 3);
+
+  const bullish = normalizeModelOutput({
+    decision: "publish",
+    take: {
+      title: "x",
+      stance: "bullish",
+      horizon_days: 14,
+      thesis: "t",
+      invalidation_conditions: ["c"],
+      forecast: { metric: "price_usd", operator: ">=", expected_move_pct: 5, quote_unit: "USD" },
+      evidence: [{ field: "current_price", note: "n" }],
+    },
+  }) as { decision: string; take: { forecast: { expected_move_pct: number } } };
+  assert.equal(bullish.decision, "publish");
+  assert.equal(bullish.take.forecast.expected_move_pct, 5);
+});
+
+test("compileAgentForecast never inverts a negative magnitude", () => {
+  const res = compileAgentForecast(
+    { metric: "price_usd", operator: "<=", expected_move_pct: -3, quote_unit: "USD" },
+    14,
+    signedSnapshot(57),
+  );
+  assert.equal(res.ok, true);
+  if (res.ok) assert.ok(res.spec.target! < 57, `target ${res.spec.target} must be below 57`);
 });
 
 /* -------------------------------------------- over-long citations, timeouts */

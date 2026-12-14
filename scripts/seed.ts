@@ -202,10 +202,11 @@ async function main() {
     const tok = bySym.get(args.sym);
     if (!tok) return null;
     const market = marketOf(args.sym);
+    const proseText = `${args.title}\n${args.body}\n${args.invalidations.join("\n")}`;
     proseProblems.push(
       ...checkSeededProse({
         label: `${args.sym}/${args.takeKey}`,
-        text: `${args.title}\n${args.body}\n${args.invalidations.join("\n")}`,
+        text: proseText,
         own: {
           price: market?.current_price ?? null,
           change24h: market?.price_change_percentage_24h ?? null,
@@ -435,6 +436,7 @@ async function main() {
   if (proseProblems.length > 0) {
     console.error("\n✗ seeded Take prose contradicts its own snapshot:");
     for (const p of proseProblems) console.error(`  - ${p}`);
+    console.error("\nthe offending bodies are in scripts/seed.ts; derive the figure from the payload instead of typing it.");
     console.error("\nFix the body (derive the number from the payload, or drop the claim) and re-run.");
     await closePool();
     process.exit(1);
