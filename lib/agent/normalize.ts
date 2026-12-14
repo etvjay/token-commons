@@ -23,6 +23,9 @@ const OPTIONAL_TOP_LEVEL = new Set(
  *    to state a direction, so it becomes an honest abstention;
  *  - a **length** overrun in prose is truncated at a word or sentence boundary,
  *    never rejected: a Take must not die over the character count of a note;
+ *  - an `evidence` array placed beside `take` instead of inside it is moved
+ *    into `take.evidence`: the same reply, mis-placed, not a view without
+ *    support — relocation only, never fabrication;
  *  - a publish with no evidence array becomes an abstention ("no evidence"),
  *    because inventing citations is worse than abstaining.
  *
@@ -57,6 +60,36 @@ export function truncateAtBoundary(text: string, max: number): string {
   const body = boundary > budget * 0.5 ? head.slice(0, boundary) : head;
   return `${body.trimEnd()}…`;
 }
+
+/**
+ * Move an `evidence` array the model placed beside `take` into `take.evidence`.
+ *
+ * One implementation owns this rule, and two callers invoke it: the trim
+ * (`decide.ts`) before it looks for the array, and `normalizeModelOutput` before
+ * the schema. It is idempotent — once the array is nested, the second call has
+ * nothing to move — so the two call sites cannot drift.
+ *
+ * Relocation only. An absent `take`, an existing `take.evidence`, an empty
+ * array, or an array that is not a list of objects is left exactly as it came
+ * in: a reply with no citations anywhere still has none, and abstains later.
+ */
+export function hoistEvidenceIntoTake(parsed: unknown): unknown {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return parsed;
+  const out = parsed as Record<string, unknown>;
+  const take = out.take;
+  const placed = out.evidence;
+  if (!take || typeof take !== "object" || Array.isArray(take)) return parsed;
+  if ((take as Record<string, unknown>).evidence !== undefined) return parsed;
+  if (!Array.isArray(placed) || placed.length === 0) return parsed;
+  if (!placed.every((e) => e !== null && typeof e === "object" && !Array.isArray(e))) return parsed;
+  const next: Record<string, unknown> = {
+    ...out,
+    take: { ...(take as Record<string, unknown>), evidence: placed },
+  };
+  delete next.evidence;
+  return next;
+}
+
 export function normalizeModelOutput(parsed: unknown): unknown {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return parsed;
   let out: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
@@ -94,6 +127,15 @@ export function normalizeModelOutput(parsed: unknown): unknown {
       abstain_reason: truncateAtBoundary(out.abstain_reason.trim(), FIELD_LIMITS.abstainReason),
     };
   }
+
+  // 1c. Placement slack. The schema wants `take.evidence`; a model sometimes
+  //     sends the same array as a *sibling* of `take` — one level up, otherwise
+  //     identical. That is the same reply, mis-placed, and it used to be dropped
+  //     as "published without evidence" while another call nested it correctly.
+  //     Relocate it, never invent it: a Take with no evidence in *either*
+  //     location still abstains below. `trimEvidence` calls the same function
+  //     first, so an over-long placed array is trimmed like a nested one.
+  out = hoistEvidenceIntoTake(out) as Record<string, unknown>;
 
   // 3. Structural fields inside a publish: a horizon that is missing, zero,
   //    negative, or non-integer is a formatting slip, not a market claim, so

@@ -3,7 +3,7 @@ import { metricDefinition } from "../metrics";
 import type { ForecastSpec } from "../types";
 import { EMPTY_AGENT_CONTEXT, type AgentContext } from "./context";
 import { isModelTimeout, type ModelAdapter } from "./model";
-import { normalizeModelOutput } from "./normalize";
+import { hoistEvidenceIntoTake, normalizeModelOutput } from "./normalize";
 import { AGENT_SYSTEM_PROMPT, buildPrompt } from "./prompt";
 import type { BoundedSnapshot } from "./snapshot";
 import {
@@ -111,20 +111,26 @@ function evidenceRank(e: unknown): number {
  *
  * Pure, and applied before schema validation, so a model that cites seven things
  * is not a failed run. The caller records that a trim happened.
+ *
+ * The array is first reconciled into the place the rest of the pipeline reads
+ * (`take.evidence`), by the same function the normaliser uses: a model that put
+ * its citations beside `take` gets them trimmed there, instead of failing the
+ * schema's `max(6)` and burning an attempt on a mechanical, lossless repair.
  */
 export function trimEvidence(parsed: unknown): { value: unknown; dropped: number } {
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return { value: parsed, dropped: 0 };
+  const reconciled = hoistEvidenceIntoTake(parsed);
+  if (!reconciled || typeof reconciled !== "object" || Array.isArray(reconciled)) {
+    return { value: reconciled, dropped: 0 };
   }
-  const out = parsed as Record<string, unknown>;
+  const out = reconciled as Record<string, unknown>;
   const take = out.take;
   if (!take || typeof take !== "object" || Array.isArray(take)) {
-    return { value: parsed, dropped: 0 };
+    return { value: reconciled, dropped: 0 };
   }
   const t = take as Record<string, unknown>;
   const evidence = t.evidence;
   if (!Array.isArray(evidence) || evidence.length <= MAX_EVIDENCE) {
-    return { value: parsed, dropped: 0 };
+    return { value: reconciled, dropped: 0 };
   }
 
   const ranked = evidence

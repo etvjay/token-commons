@@ -5,7 +5,13 @@ import { verifyTake } from "./verify";
 import { ModelOutputSchema } from "./types";
 import { openAiCompatibleAdapter, resolveChatCompletionsUrl } from "./model";
 import { normalizeModelOutput } from "./run";
+import { compileAgentForecast, decideOnEvidence, trimEvidence, MAX_EVIDENCE } from "./decide";
+import { buildAgentContext } from "./context";
+import { consistency } from "../compile-forecast";
+import rawJupCapture from "./fixtures/jup-evidence-at-top-level.json";
 import type { MarketSnapshotPayload } from "../coingecko";
+import type { TokenEvent } from "../types";
+import type { PoolContextView } from "../pools";
 
 /**
  * Tests for the two properties the product cannot survive without:
@@ -698,4 +704,239 @@ test("an out-of-range confidence is dropped, not failed", () => {
   const n = normalizeModelOutput({ decision: "publish", confidence: 75, take: completeTake }) as Record<string, unknown>;
   assert.equal(n.confidence, undefined);
   assert.equal(parsed({ decision: "publish", confidence: 75, take: completeTake }).success, true);
+});
+
+/* ------------------------------- evidence placed beside the take (#53) */
+
+/**
+ * A real model reply, not a mock.
+ *
+ * Captured 14 Dec 2026 with `AGENT_DEBUG_RAW=1` from a live run against a real
+ * openai-compatible model over a live seeded database, on the JUP token. The
+ * model published a correct bearish Take but put its six-item `evidence` array
+ * as a sibling of `take` instead of inside it, so the run recorded "model
+ * published without evidence"; the same model nested the array correctly on SOL
+ * in the same session. The capture is byte-identical to the handoff at
+ * captain drive `handoffs/tc/agent-fixtures/jup-evidence-at-top-level.json`.
+ *
+ * In this capture `invalidation_conditions` and `forecast` are already inside
+ * `take`, so nothing else is mis-placed to reconcile here.
+ */
+function jupCapture(): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(rawJupCapture)) as Record<string, unknown>;
+}
+
+/** The snapshot the capture cites, rebuilt from its own quoted numbers. */
+function jupSnapshot() {
+  return toBoundedSnapshot({
+    snapshotId: "snap_jup_capture",
+    tokenId: "tok_jup",
+    symbol: "JUP",
+    name: "Jupiter",
+    network: "solana-mainnet-beta",
+    address: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+    provider: "CoinGecko",
+    endpoint: "/coins/markets",
+    observedAt: "2026-12-14T19:00:00Z",
+    retrievedAt: "2026-12-14T19:00:20Z",
+    // Market cap 645,019,652 over 3,319,369,204.37 circulating implies
+    // 0.1943199 (and FDV 1,333,323,491 over 6,861,485,413.195 agrees), which is
+    // the price the capture's thesis and 24h range describe.
+    payload: payload({
+      id: "jupiter-exchange-solana",
+      symbol: "JUP",
+      name: "Jupiter",
+      current_price: 0.19432,
+      market_cap: 645_019_652,
+      fully_diluted_valuation: 1_333_323_491,
+      // 30,186,920 / 645,019,652 derives the 0.0468 volume_to_market_cap the
+      // capture's invalidation conditions quote.
+      total_volume: 30_186_920,
+      high_24h: 0.203655,
+      low_24h: 0.194418,
+      price_change_percentage_24h: -3.3255,
+      price_change_percentage_7d_in_currency: -3.4568,
+      circulating_supply: 3_319_369_204.37,
+      total_supply: 6_861_485_413.195,
+      max_supply: null,
+      ath: 4.65,
+      ath_change_percentage: -95.8,
+      last_updated: "2026-12-14T19:00:00Z",
+    }),
+  });
+}
+
+test("a take whose evidence sits beside it publishes with all six citations", () => {
+  const parsedOut = ModelOutputSchema.safeParse(normalizeModelOutput(jupCapture()));
+  assert.equal(parsedOut.success, true, JSON.stringify(parsedOut.success ? [] : parsedOut.error.issues));
+  if (!parsedOut.success) return;
+  assert.equal(parsedOut.data.decision, "publish");
+  assert.equal(parsedOut.data.take?.evidence.length, 6);
+});
+
+test("evidence placed beside the take compiles to a bearish target below the base", () => {
+  const out = ModelOutputSchema.parse(normalizeModelOutput(jupCapture()));
+  const base = jupSnapshot().numbers.current_price!;
+  const compilation = compileAgentForecast(out.take!.forecast!, out.take!.horizon_days, jupSnapshot());
+  assert.equal(compilation.ok, true, compilation.ok ? "" : compilation.detail);
+  if (!compilation.ok) return;
+  assert.equal(compilation.compiled.metricId, "price_usd");
+  assert.equal(compilation.compiled.operator, "<=");
+  assert.ok(
+    (compilation.compiled.target ?? 0) < base,
+    `target ${compilation.compiled.target} must sit below the base price ${base}`,
+  );
+  assert.equal(consistency(compilation.compiled, "bearish"), "consistent");
+});
+
+test("evidence inside the take and beside it normalise identically", () => {
+  const beside = jupCapture();
+  const inside = jupCapture();
+  const innerTake = inside.take as Record<string, unknown>;
+  inside.take = { ...innerTake, evidence: inside.evidence };
+  delete inside.evidence;
+
+  assert.deepEqual(
+    ModelOutputSchema.parse(normalizeModelOutput(beside)),
+    ModelOutputSchema.parse(normalizeModelOutput(inside)),
+  );
+});
+
+test("a take with evidence in neither location still abstains", () => {
+  const nowhere = jupCapture();
+  delete nowhere.evidence;
+  const n = normalizeModelOutput(nowhere) as { decision: string; abstain_reason: string };
+  assert.equal(n.decision, "abstain");
+  assert.match(n.abstain_reason, /published without evidence/);
+});
+
+test("a top-level evidence array of non-objects is not hoisted", () => {
+  const bogus = jupCapture();
+  bogus.evidence = ["6 items", "not citations"];
+  const n = normalizeModelOutput(bogus) as { decision: string; abstain_reason: string };
+  assert.equal(n.decision, "abstain");
+  assert.match(n.abstain_reason, /published without evidence/);
+});
+
+/**
+ * The context the capture cites, rebuilt from its own evidence notes: the
+ * Defiant headline of 2026-12-12 (`news_1`), the Meteora JUP/SOL pool at
+ * $1,345,907 reserve / $497,407 24h volume (`pool_1`), and Sana Iqbal's
+ * fee-revenue Take (`take_1`). `derived_2` is the pct-from-24h-low fact.
+ */
+function jupContext() {
+  const headline: TokenEvent = {
+    id: "evt_phoenix",
+    token_id: "tok_jup",
+    event_type: "protocol_update",
+    title: "Phoenix Overtakes Jupiter in Solana Perps Open Interest",
+    summary: null,
+    source_provider: "The Defiant",
+    source_ref: "thedefiant:phoenix-overtakes-jupiter",
+    source_url: "https://thedefiant.io/news/phoenix-overtakes-jupiter",
+    occurred_at: null,
+    published_at: "2026-12-12T09:00:00Z",
+    retrieved_at: "2026-12-14T09:00:00Z",
+    payload_json: null,
+    matched_by: "rules",
+    is_demo: false,
+  };
+  const pool: PoolContextView = {
+    provider: "CoinGecko Onchain",
+    sourceEndpoint: "/onchain/networks/solana/tokens/x/pools",
+    freshness: "cached",
+    retrievedAt: "2026-12-14T18:55:00Z",
+    deepestPool: null,
+    pools: [
+      {
+        poolAddress: "pool_meteora_jup_sol",
+        poolName: "JUP / SOL",
+        dex: "Meteora",
+        reserveInUsd: 1_345_907,
+        volume24hUsd: 497_407,
+        observedAt: "2026-12-14T18:50:00Z",
+      },
+    ],
+    error: null,
+  };
+  const rivalTakes = [
+    {
+      id: "take_sana",
+      author_name: "Sana Iqbal",
+      agent_name: null,
+      stance: "bearish",
+      title: "Fee revenue never reaches the holder",
+      body: "The fee switch routes revenue to the treasury rather than to holders of the token, so the token captures none of the protocol's growth.",
+      created_at: "2026-12-11T10:00:00Z",
+      horizon_at: "2026-12-25T10:00:00Z",
+      compiledForecast: null,
+    },
+  ];
+  return buildAgentContext({
+    snapshot: jupSnapshot(),
+    events: [headline],
+    pool,
+    rivalTakes: rivalTakes as never,
+  });
+}
+
+/** The capture with two extra, distinct citations at the top level (eight). */
+function jupCaptureWithEightCitations(): Record<string, unknown> {
+  const eight = jupCapture();
+  const evidence = eight.evidence as Record<string, unknown>[];
+  eight.evidence = [
+    ...evidence,
+    { field: "high_24h", note: "the 24h high the invalidation conditions name" },
+    { field: "low_24h", note: "the 24h low the snapshot prints against" },
+  ];
+  return eight;
+}
+
+function stubRaw(text: string) {
+  return {
+    label: "stub",
+    isLanguageModel: false,
+    async generate() {
+      return { text, adapter: "stub", latencyMs: 0 };
+    },
+  };
+}
+
+test("a placed eight-citation array is trimmed to six, not failed by the schema", () => {
+  const trimmed = trimEvidence(jupCaptureWithEightCitations());
+  assert.equal(trimmed.dropped, 8 - MAX_EVIDENCE);
+  const value = trimmed.value as Record<string, unknown>;
+  assert.equal(value.evidence, undefined, "the array is reconciled, not left beside the take");
+  assert.equal((value.take as { evidence: unknown[] }).evidence.length, MAX_EVIDENCE);
+
+  const parsedOut = ModelOutputSchema.safeParse(normalizeModelOutput(value));
+  assert.equal(parsedOut.success, true, JSON.stringify(parsedOut.success ? [] : parsedOut.error.issues));
+});
+
+test("the loop trims a placed eight-citation array, logs it, and publishes six", async () => {
+  const outcome = await decideOnEvidence({
+    snapshot: jupSnapshot(),
+    context: jupContext(),
+    adapter: stubRaw(JSON.stringify(jupCaptureWithEightCitations())) as never,
+  });
+  assert.equal(outcome.status, "published", JSON.stringify(outcome.problems));
+  assert.deepEqual(outcome.problems, []);
+  assert.equal(outcome.attempts, 1, "a mechanical trim must not consume a second attempt");
+  assert.equal(outcome.evidence.length, MAX_EVIDENCE);
+  const trimLog = outcome.attemptsLog.find((a) => a.outcome === "evidence_trimmed");
+  assert.ok(trimLog, JSON.stringify(outcome.attemptsLog));
+  assert.match(trimLog?.detail ?? "", /6 most specific of 8/);
+});
+
+test("the untouched six-citation capture publishes end to end in one attempt", async () => {
+  const outcome = await decideOnEvidence({
+    snapshot: jupSnapshot(),
+    context: jupContext(),
+    adapter: stubRaw(JSON.stringify(jupCapture())) as never,
+  });
+  assert.equal(outcome.status, "published", JSON.stringify(outcome.problems));
+  assert.equal(outcome.attempts, 1);
+  assert.equal(outcome.evidence.length, 6);
+  assert.ok(outcome.take?.compiled, "the published Take must carry a compiled predicate");
+  assert.equal(outcome.take!.compiled!.operator, "<=");
 });
