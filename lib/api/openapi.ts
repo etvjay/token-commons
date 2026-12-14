@@ -303,7 +303,7 @@ const newsItem = {
 const feedItem = {
   type: "object",
   description:
-    "One timeline item: `token_event`, `market_update`, `take`, `fork` or `challenge`. Every item carries its own `provenance` (sourced or attributed). Shapes are the same ones `lib/feed.ts` returns to the token page.",
+    "One timeline item: `token_event`, `market_update`, `take`, `fork` or `challenge`. Every item carries its own `provenance` (sourced or attributed). A `market_update` is one UTC day, not one snapshot: its `id` is `market-day:YYYY-MM-DD`, `update` is that day's closing observation, and `day` carries the summarised window, the observation count, the two observations the move spans and `changePct` (null when no prior-day observation or price exists). Shapes are the same ones `lib/feed.ts` returns to the token page.",
   required: ["kind", "id", "at", "provenance"],
   additionalProperties: true,
 } as const;
@@ -320,7 +320,12 @@ const feed = {
       additionalProperties: true,
       description: "The page-level market read, with `freshness` and `error`.",
     },
-    marketUpdates: { type: "array", items: feedItem },
+    marketUpdates: {
+      type: "array",
+      items: feedItem,
+      description:
+        "The page's coalesced market days, one entry per UTC day, each holding that day's closing observation.",
+    },
     events: { type: "array", items: feedItem },
     takes: { type: "array", items: feedItem },
     forks: { type: "array", items: feedItem },
@@ -924,7 +929,7 @@ export function openApiDocument() {
                 },
               },
               description:
-                "Restrict the page to one or more item kinds. Repeatable (`?kind=take&kind=fork`) or comma-separated (`?kind=take,fork`); both forms are equivalent. Filtered in the query before the page is cut, so a page holds `limit` matching items. Omitted, the full timeline is returned, and a kind outside the enum is a 400 naming the valid set.",
+                "Restrict the page to one or more item kinds. Repeatable (`?kind=take&kind=fork`) or comma-separated (`?kind=take,fork`); both forms are equivalent. Filtered in the query before the page is cut, so a page holds `limit` matching items, and `kind=market_update` returns one coalesced entry per UTC day. Omitted, the full timeline is returned, and a kind outside the enum is a 400 naming the valid set.",
             },
           ],
           responses: {

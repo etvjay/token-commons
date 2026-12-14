@@ -298,8 +298,16 @@ function feedFixture(overrides: Partial<TokenFeedPayload> = {}): TokenFeedPayloa
     forks: [],
     challenges: [],
     timeline: [],
-    page: { limit: 25, cursor: null, nextCursor: null, hasMore: false },
-    counts: { rootTakes: 0, events: 1, marketUpdates: 0, challenges: 0, forks: 0, endorsements: 0 },
+    page: { limit: 25, cursor: null, nextCursor: null, hasMore: false, marketRowsOmitted: 0 },
+    counts: {
+      rootTakes: 0,
+      events: 1,
+      marketUpdates: 0,
+      marketDays: 0,
+      challenges: 0,
+      forks: 0,
+      endorsements: 0,
+    },
     dataNotes: [],
     ...overrides,
   };

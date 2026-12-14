@@ -12,9 +12,11 @@ import {
   FEED_STREAM_ACTIVE_SQL,
   FEED_STREAM_LATEST_SQL,
   MAX_FEED_LIMIT,
+  MARKET_ROWS_PER_PAGE_MAX,
   parseFeedQueryParams,
   type DecodeCursorResult,
   type FeedDeps,
+  type FeedItem,
   type FeedQueryable,
 } from "./feed";
 import type { MarketView } from "./market";
@@ -87,7 +89,10 @@ const STUB_MARKET: MarketView = {
 async function createFeedDb(): Promise<{ db: FeedQueryable; deps: Partial<FeedDeps> }> {
   const mem = newDb();
   // Register the two standard PostgreSQL UTC formatting functions used by the
-  // keyset stream query so pg-mem executes the exact production SQL text.
+  // stream queries so pg-mem executes the exact production SQL text. `to_char`
+  // honours the two formats lib/feed.ts uses — the day key `YYYY-MM-DD` and the
+  // microsecond cursor stamp — because a stub that ignored the format would make
+  // the harness assert a different stream id from production (#70).
   mem.public.registerFunction({
     name: "timezone",
     args: [DataType.text, DataType.timestamptz],
@@ -98,7 +103,8 @@ async function createFeedDb(): Promise<{ db: FeedQueryable; deps: Partial<FeedDe
     name: "to_char",
     args: [DataType.timestamp, DataType.text],
     returns: DataType.text,
-    implementation: (d: Date) => d.toISOString(),
+    implementation: (d: Date, format: string) =>
+      format === "YYYY-MM-DD" ? new Date(d).toISOString().slice(0, 10) : new Date(d).toISOString(),
   });
   mem.public.none(SCHEMA_SQL);
 
@@ -326,6 +332,8 @@ test("a page of the feed carries all five kinds with lineage and provenance inta
   assert.ok(feed);
 
   // All 5 kinds appear on the page, ordered newest-first, with zero duplicate rows.
+  // The single 2026-12-12 snapshot is one day entry, and it sits where its
+  // observation does (#70).
   assert.equal(feed.timeline.length, 6);
   const kinds = new Set(feed.timeline.map((i) => i.kind));
   assert.deepEqual(
@@ -334,7 +342,7 @@ test("a page of the feed carries all five kinds with lineage and provenance inta
   );
   assert.deepEqual(
     feed.timeline.map((i) => i.id),
-    ["snap_01", "evt_01", "chal_agent_01", "chal_human_01", "take_fork_01", "take_root_01"],
+    ["market-day:2026-12-12", "evt_01", "chal_agent_01", "chal_human_01", "take_fork_01", "take_root_01"],
   );
 
   // Market update provenance preserved.
@@ -347,6 +355,19 @@ test("a page of the feed carries all five kinds with lineage and provenance inta
   assert.equal(marketItem.provenance.retrievedAt, "2026-12-12T15:50:00.000Z");
   assert.equal(marketItem.update.priceUsd, 142.08);
   assert.equal(marketItem.update.stale, false);
+  assert.equal(marketItem.provenance.sourceRef, "market-day:2026-12-12");
+
+  // The entry states the window it summarises, and refuses to invent a move
+  // from this single observation with no previous day behind it.
+  assert.equal(marketItem.day.day, "2026-12-12");
+  assert.equal(marketItem.day.windowStart, "2026-12-12T00:00:00.000Z");
+  assert.equal(marketItem.day.windowEnd, "2026-12-13T00:00:00.000Z");
+  assert.equal(marketItem.day.observations, 1);
+  assert.equal(marketItem.day.first.snapshotId, "snap_01");
+  assert.equal(marketItem.day.last.snapshotId, "snap_01");
+  assert.equal(marketItem.day.prior, null);
+  assert.equal(marketItem.day.intervalSeconds, null);
+  assert.equal(marketItem.day.changePct, null);
 
   // Token event provenance preserved.
   const eventItem = feed.timeline.find((i) => i.kind === "token_event");
@@ -401,6 +422,7 @@ test("a page of the feed carries all five kinds with lineage and provenance inta
     challenges: 2,
     events: 1,
     marketUpdates: 1,
+    marketDays: 1,
     endorsements: 0,
   });
   assert.equal(feed.page.hasMore, false);
@@ -439,6 +461,17 @@ async function seed200MixedItems(db: FeedQueryable): Promise<string[]> {
     ids.push(takeId, forkId, chalId, evtId, snapId);
   }
   return ids;
+}
+
+/**
+ * `seed200MixedItems` writes its 40 snapshots inside one UTC day, so the stream
+ * carries one `market-day` entry for them instead of 40 rows (#70). Every other
+ * seeded row keeps its own entry.
+ */
+const SEEDED_MARKET_DAY_ID = "market-day:2026-12-01";
+
+function coalescedIds(ids: readonly string[]): string[] {
+  return [...ids.filter((id) => !id.startsWith("snap_")), SEEDED_MARKET_DAY_ID];
 }
 
 test("paging a 200-item feed with items inserted mid-page yields every original item exactly once", async () => {
@@ -502,10 +535,15 @@ test("paging a 200-item feed with items inserted mid-page yields every original 
     assert.ok(pages < 20, "pagination must terminate");
   }
 
-  assert.equal(pages, 8);
-  assert.equal(seen.length, 200, "must yield all 200 original items with zero duplicates");
-  assert.equal(new Set(seen).size, 200, "every yielded id must be unique");
-  assert.deepEqual([...seen].sort(), [...originalIds].sort());
+  const expected = coalescedIds(originalIds);
+  assert.equal(pages, 7);
+  assert.equal(
+    seen.length,
+    expected.length,
+    "every seeded entry exactly once; the 40 same-day snapshots are one entry",
+  );
+  assert.equal(new Set(seen).size, expected.length, "every yielded id must be unique");
+  assert.deepEqual([...seen].sort(), [...expected].sort());
 });
 
 test("paging a 200-item feed with an item inserted behind the cursor yields all 201 items once", async () => {
@@ -550,9 +588,10 @@ test("paging a 200-item feed with an item inserted behind the cursor yields all 
     cursorStr = feed.page.nextCursor;
   }
 
-  assert.equal(seen.length, 201);
-  assert.equal(new Set(seen).size, 201);
-  assert.deepEqual([...seen].sort(), [...originalIds, insertedId].sort());
+  const expected = coalescedIds(originalIds);
+  assert.equal(seen.length, expected.length + 1);
+  assert.equal(new Set(seen).size, expected.length + 1);
+  assert.deepEqual([...seen].sort(), [...expected, insertedId].sort());
 });
 
 test("exact timestamp ties across a page boundary split deterministically on id", async () => {
@@ -594,8 +633,15 @@ test("exact timestamp ties across a page boundary split deterministically on id"
     cursorStr = feed.page.nextCursor;
   }
 
-  assert.deepEqual(pageSizes, [3, 3, 1]);
-  assert.deepEqual(collected, ["take_b", "take_a", "snap_b", "snap_a", "fork_a", "evt_a", "chal_a"]);
+  assert.deepEqual(pageSizes, [3, 3]);
+  assert.deepEqual(collected, [
+    "take_b",
+    "take_a",
+    "market-day:2026-12-12",
+    "fork_a",
+    "evt_a",
+    "chal_a",
+  ]);
 });
 
 test("paging a 200-item feed under sort=active with mid-page insert yields every original item once", async () => {
@@ -638,9 +684,10 @@ test("paging a 200-item feed under sort=active with mid-page insert yields every
     assert.ok(pages < 20);
   }
 
-  assert.equal(seen.length, 200);
-  assert.equal(new Set(seen).size, 200);
-  assert.deepEqual([...seen].sort(), [...originalIds].sort());
+  const expected = coalescedIds(originalIds);
+  assert.equal(seen.length, expected.length);
+  assert.equal(new Set(seen).size, expected.length);
+  assert.deepEqual([...seen].sort(), [...expected].sort());
 });
 
 test("an empty token feed returns empty collections and hasMore=false", async () => {
@@ -658,6 +705,7 @@ test("an empty token feed returns empty collections and hasMore=false", async ()
     cursor: null,
     nextCursor: null,
     hasMore: false,
+    marketRowsOmitted: 0,
   });
   assert.deepEqual(feed.counts, {
     rootTakes: 0,
@@ -665,6 +713,7 @@ test("an empty token feed returns empty collections and hasMore=false", async ()
     challenges: 0,
     events: 0,
     marketUpdates: 0,
+    marketDays: 0,
     endorsements: 0,
   });
 });
@@ -940,6 +989,20 @@ test("kind narrows the timeline inside the query, before the page is cut", async
   assert.deepEqual(takes.counts, all.counts);
 });
 
+test("both feed routes hand `kind` to the stream, so a narrowed page is never cut first (#59, #70)", () => {
+  for (const file of [
+    path.join("app", "api", "tokens", "[network]", "[address]", "feed", "route.ts"),
+    path.join("app", "api", "v1", "tokens", "[network]", "[address]", "feed", "route.ts"),
+  ]) {
+    const src = fs.readFileSync(path.join(process.cwd(), file), "utf8");
+    assert.match(
+      src,
+      /kinds:\s*parsed\.kinds/,
+      `${file} must pass the parsed kinds through: a route that parses kind and then drops it answers a different question than it was asked`,
+    );
+  }
+});
+
 test("repeatable and comma-separated kind produce the same page", async () => {
   const { db, deps } = await createFeedDb();
   await seedKindFilterFeed(db);
@@ -1013,4 +1076,241 @@ test("no kind is byte-identical to the pre-filter route, and paging a filtered s
   } while (cursorStr);
 
   assert.deepEqual(seen, ["take_k2", "take_k1", "take_k0"], "every Take once, no event leaks in");
+});
+
+/* --------------------------------------- day coalescing & page composition (#70) */
+
+function marketEntries(items: readonly FeedItem[]): Extract<FeedItem, { kind: "market_update" }>[] {
+  return items.filter(
+    (item): item is Extract<FeedItem, { kind: "market_update" }> => item.kind === "market_update",
+  );
+}
+
+test("snapshots coalesce to one entry per UTC day, carrying the move its close states", async () => {
+  const { db, deps } = await createFeedDb();
+  await insertSnapshotRow(db, { id: "snap_d1", price: 100, retrievedAt: "2026-12-11T12:00:00.000Z" });
+  await insertSnapshotRow(db, { id: "snap_d2_a", price: 104, retrievedAt: "2026-12-12T09:00:00.000Z" });
+  await insertSnapshotRow(db, { id: "snap_d2_b", price: 108, retrievedAt: "2026-12-12T12:00:00.000Z" });
+  await insertSnapshotRow(db, { id: "snap_d2_c", price: 110, retrievedAt: "2026-12-12T15:00:00.000Z" });
+
+  const feed = await buildTokenFeed(TOKEN_1.network, TOKEN_1.address, "latest", {}, deps);
+  assert.ok(feed);
+
+  const market = marketEntries(feed.timeline);
+  assert.deepEqual(
+    market.map((entry) => entry.id),
+    ["market-day:2026-12-12", "market-day:2026-12-11"],
+    "one entry per UTC day, not one per snapshot",
+  );
+
+  const day = market[0];
+  assert.equal(day.at, "2026-12-12T15:00:00.000Z", "the entry sits at the day's last observation");
+  assert.equal(day.day.observations, 3);
+  assert.equal(day.day.windowStart, "2026-12-12T00:00:00.000Z");
+  assert.equal(day.day.windowEnd, "2026-12-13T00:00:00.000Z");
+  assert.equal(day.day.first.snapshotId, "snap_d2_a");
+  assert.equal(day.day.first.priceUsd, 104);
+  assert.equal(day.day.last.snapshotId, "snap_d2_c");
+  assert.equal(day.day.last.priceUsd, 110);
+  assert.equal(day.update.snapshotId, "snap_d2_c", "`update` is the day's close");
+  assert.equal(day.day.prior?.snapshotId, "snap_d1", "the move's basis is the prior day's close");
+  assert.equal(
+    day.day.intervalSeconds,
+    27 * 3600,
+    "the stated interval is between the two observations the move spans",
+  );
+  assert.equal(day.day.changePct, 10, "100 → 110 across the stated interval");
+
+  // The token's earliest day has nothing behind it, so it states no move at all.
+  const earliest = market[1];
+  assert.equal(earliest.day.prior, null);
+  assert.equal(earliest.day.intervalSeconds, null);
+  assert.equal(earliest.day.changePct, null);
+
+  // The stored rows are untouched: four snapshots, presented as two days.
+  assert.equal(feed.counts.marketUpdates, 4);
+  assert.equal(feed.counts.marketDays, 2);
+});
+
+test("a day with no snapshot gets no entry, and the day after a gap states no move rather than a zero", async () => {
+  const { db, deps } = await createFeedDb();
+  await insertSnapshotRow(db, { id: "snap_before_gap", price: 100, retrievedAt: "2026-12-09T12:00:00.000Z" });
+  await insertSnapshotRow(db, { id: "snap_after_gap", price: 90, retrievedAt: "2026-12-11T12:00:00.000Z" });
+
+  const feed = await buildTokenFeed(TOKEN_1.network, TOKEN_1.address, "latest", {}, deps);
+  assert.ok(feed);
+
+  const market = marketEntries(feed.timeline);
+  assert.deepEqual(
+    market.map((entry) => entry.id),
+    ["market-day:2026-12-11", "market-day:2026-12-09"],
+    "2026-12-10 had no snapshot, so it gets no entry",
+  );
+  assert.equal(market[0].day.prior, null, "no observation on the previous day");
+  assert.equal(market[0].day.changePct, null, "a gap is never rendered as a zero move");
+  assert.equal(market[0].day.intervalSeconds, null);
+});
+
+test("a lone Take stays on the page behind 30 newer market days (#70)", async () => {
+  const { db, deps } = await createFeedDb();
+  const nowMs = Date.parse("2026-12-12T12:00:00.000Z");
+  for (let day = 0; day < 30; day += 1) {
+    await insertSnapshotRow(db, {
+      id: `snap_day_${String(day).padStart(2, "0")}`,
+      price: 100 + day,
+      retrievedAt: new Date(nowMs - day * 86_400_000).toISOString(),
+    });
+  }
+  await insertTakeRow(db, {
+    id: "take_only",
+    title: "The only argument on this token",
+    createdAt: "2026-10-30T12:00:00.000Z",
+  });
+
+  const feed = await buildTokenFeed(TOKEN_1.network, TOKEN_1.address, "latest", { limit: 25 }, deps);
+  assert.ok(feed);
+
+  const takes = feed.timeline.filter((item) => item.kind === "take");
+  assert.deepEqual(takes.map((item) => item.id), ["take_only"], "the Take must be on page one");
+
+  const market = marketEntries(feed.timeline);
+  assert.equal(market.length, MARKET_ROWS_PER_PAGE_MAX, "market rows per page are bounded");
+  assert.equal(
+    feed.timeline[0].kind,
+    "market_update",
+    "the page stays chronological: the cull never reorders what it keeps",
+  );
+  assert.equal(feed.page.hasMore, true, "more market days remain behind the page");
+  assert.ok(
+    feed.page.marketRowsOmitted > 0,
+    "the market days this page's range held above its bound are disclosed, not silently gone",
+  );
+
+  // …and the disclosure points somewhere real: asking for market rows alone
+  // returns the unbroken daily series, uncapped.
+  const marketOnly = await buildTokenFeed(
+    TOKEN_1.network,
+    TOKEN_1.address,
+    "latest",
+    { limit: 100, kinds: ["market_update"] },
+    deps,
+  );
+  assert.ok(marketOnly);
+  assert.equal(marketOnly.timeline.length, 30);
+  assert.equal(marketOnly.page.marketRowsOmitted, 0);
+});
+
+test("every market entry states the window it summarises, and the page never exceeds the market bound", async () => {
+  const { db, deps } = await createFeedDb();
+  const nowMs = Date.parse("2026-12-12T12:00:00.000Z");
+  for (let day = 0; day < 40; day += 1) {
+    await insertSnapshotRow(db, {
+      id: `snap_d${String(day).padStart(2, "0")}`,
+      price: 50 + day,
+      retrievedAt: new Date(nowMs - day * 86_400_000).toISOString(),
+    });
+  }
+
+  const seen: string[] = [];
+  let cursorStr: string | null = null;
+  let pages = 0;
+
+  while (true) {
+    const decoded: DecodeCursorResult | null = cursorStr
+      ? decodeFeedCursor(cursorStr, "latest")
+      : null;
+    if (decoded) assert.equal(decoded.ok, true);
+    const feed = await buildTokenFeed(
+      TOKEN_1.network,
+      TOKEN_1.address,
+      "latest",
+      {
+        limit: 25,
+        cursor: decoded && decoded.ok ? decoded.cursor : null,
+        rawCursor: cursorStr,
+      },
+      deps,
+    );
+    assert.ok(feed);
+    pages += 1;
+
+    const market = marketEntries(feed.timeline);
+    assert.ok(
+      market.length <= MARKET_ROWS_PER_PAGE_MAX,
+      `page ${pages} carried ${market.length} market rows`,
+    );
+    assert.equal(typeof feed.page.marketRowsOmitted, "number", "the field is always present");
+    for (const entry of market) {
+      assert.equal(entry.day.day, entry.id.slice("market-day:".length));
+      assert.equal(entry.day.observations, 1);
+      assert.equal(entry.day.windowStart, `${entry.day.day}T00:00:00.000Z`);
+      assert.equal(entry.day.windowEnd, `${shiftDay(entry.day.day)}T00:00:00.000Z`);
+      assert.equal(
+        entry.day.changePct,
+        entry.day.prior
+          ? Math.round(
+              ((entry.day.last.priceUsd ?? 0) / (entry.day.prior.priceUsd ?? 1) - 1) * 100 * 10000,
+            ) / 10000
+          : null,
+        "a day states the move between the two observations it names",
+      );
+      seen.push(entry.id);
+    }
+
+    if (!feed.page.hasMore) break;
+    assert.ok(feed.page.nextCursor);
+    cursorStr = feed.page.nextCursor;
+    assert.ok(pages < 20, "pagination must terminate");
+  }
+
+  assert.equal(pages, 4);
+  assert.equal(seen.length, 40, "every market day appears exactly once across pages");
+  assert.equal(new Set(seen).size, 40);
+});
+
+function shiftDay(day: string): string {
+  return new Date(Date.parse(`${day}T00:00:00.000Z`) + 86_400_000).toISOString().slice(0, 10);
+}
+
+test("kind=market_update returns coalesced day entries one per day, uncapped by the mixed-page bound", async () => {
+  const { db, deps } = await createFeedDb();
+  const nowMs = Date.parse("2026-12-12T12:00:00.000Z");
+  for (let day = 0; day < 15; day += 1) {
+    await insertSnapshotRow(db, {
+      id: `snap_k${String(day).padStart(2, "0")}`,
+      price: 70 + day,
+      retrievedAt: new Date(nowMs - day * 86_400_000).toISOString(),
+    });
+  }
+  await insertTakeRow(db, { id: "take_mixed", createdAt: "2026-12-11T00:00:00.000Z" });
+
+  const marketOnly = await buildTokenFeed(
+    TOKEN_1.network,
+    TOKEN_1.address,
+    "latest",
+    { limit: 25, kinds: ["market_update"] },
+    deps,
+  );
+  assert.ok(marketOnly);
+  assert.equal(marketOnly.timeline.length, 15, "a market-only request is not capped");
+  assert.deepEqual(
+    marketOnly.timeline.map((item) => item.kind),
+    Array(15).fill("market_update"),
+  );
+  assert.equal(marketOnly.timeline[0].id, "market-day:2026-12-12");
+
+  const mixed = await buildTokenFeed(
+    TOKEN_1.network,
+    TOKEN_1.address,
+    "latest",
+    { limit: 25, kinds: ["market_update", "take"] },
+    deps,
+  );
+  assert.ok(mixed);
+  const mixedMarket = marketEntries(mixed.timeline);
+  assert.equal(mixedMarket.length, MARKET_ROWS_PER_PAGE_MAX, "a mixed page keeps the bound");
+  assert.deepEqual(
+    mixed.timeline.filter((item) => item.kind === "take").map((item) => item.id),
+    ["take_mixed"],
+  );
 });

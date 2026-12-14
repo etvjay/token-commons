@@ -4,14 +4,20 @@ import { resolveTokenForPage } from "@/lib/search";
 
 export const dynamic = "force-dynamic";
 
+
 /**
  * GET /api/tokens/{network}/{address}/feed?sort=latest|active&limit=25&cursor=...
  *
- * One cursor-paginated payload: provider-stamped market updates, sourced token
- * events, root Takes, forks (with `parent_take_id`), and attributed challenges
- * (with `take_id` and author). Challenge, fork, and endorsement counts travel
- * as display metadata only; ordering never reads endorsements or support
- * amounts (D-011, D-017).
+ * One cursor-paginated payload: provider-stamped market day summaries, sourced
+ * token events, root Takes, forks (with `parent_take_id`), and attributed
+ * challenges (with `take_id` and author). Challenge, fork, and endorsement
+ * counts travel as display metadata only; ordering never reads endorsements or
+ * support amounts (D-011, D-017).
+ *
+ * `kind` (repeatable or comma-separated, #59) is honoured here too, because the
+ * token page's kind filter re-reads the stream as that kind: a single-kind view
+ * is an unbroken series of that kind rather than a client filter over a page cut
+ * for a mixed stream (#70).
  */
 export async function GET(
   req: NextRequest,
@@ -33,6 +39,7 @@ export async function GET(
     limit: parsed.limit,
     cursor: parsed.cursor,
     rawCursor: parsed.rawCursor,
+    kinds: parsed.kinds,
   });
   if (!feed) return NextResponse.json({ error: "unknown token" }, { status: 404 });
 

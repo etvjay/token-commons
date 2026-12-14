@@ -102,7 +102,7 @@ export function buildTools() {
       title: "Token timeline",
       description: withTakeLimits(
         "The token's timeline: sourced events, market updates, root Takes, forks and challenges. `sort=latest` is chronological, `sort=active` orders by engagement; page with the `page.nextCursor` value from the previous response. " +
-          "Every item carries its own `kind` — token_event, market_update, take, fork or challenge — and its own provenance. " +
+          "Every item carries its own `kind` — token_event, market_update, take, fork or challenge — and its own provenance. A `market_update` is one UTC day, not one snapshot: `day` states the window it summarises and the move between the two observations it names. " +
           "Pass `kind` to have the server return only those kinds; without it you get the full timeline and can filter after reading. " +
           "Delegates to GET /api/v1/tokens/{network}/{address}/feed?sort=&limit=&cursor=&kind=.",
       ),
