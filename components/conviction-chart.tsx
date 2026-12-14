@@ -1,5 +1,5 @@
 import type { ConvictionChartModel, DailyBucket, EngagementKind } from "@/lib/conviction";
-import { ENGAGEMENT_KINDS } from "@/lib/conviction";
+import { ENGAGEMENT_KINDS, ENGAGEMENT_ROLLING_DAYS } from "@/lib/conviction";
 
 /**
  * The conviction chart (issue #37): two indexed lines above, daily event bars
@@ -7,9 +7,12 @@ import { ENGAGEMENT_KINDS } from "@/lib/conviction";
  *
  * The labels carry the honesty: the engagement axis is a count of endorsements
  * and the like, never a "conviction score", because a per-account headcount does
- * not measure how good an argument is. A price hole is drawn as a hole. A series
- * the data cannot support is left out and the caption says which and why. All of
- * that is decided in `lib/conviction.ts`; this file only draws what it is given.
+ * not measure how good an argument is. The default engagement line is a rolling
+ * week (#39), because a running total can only rise and would always read as
+ * "engagement winning"; the cumulative total is one click away and labelled as
+ * such. A price hole is drawn as a hole. A series the data cannot support is
+ * left out and the caption says which and why. All of that is decided in
+ * `lib/conviction.ts`; this file only draws what it is given.
  *
  * Colour is never the only cue: the two lines differ by dash pattern and both
  * carry a direct text label, and the four bar series differ by hatch as well as
@@ -28,6 +31,12 @@ const LINE_STYLE: Record<"price" | "engagement", { colour: string; dash: string;
   price: { colour: "var(--color-ink-50)", dash: "", label: "price" },
   engagement: { colour: "var(--color-violet-400)", dash: "6 4", label: "engagement" },
 };
+
+function engagementLabel(model: ConvictionChartModel): string {
+  return model.engagement?.mode === "cumulative"
+    ? "cumulative engagement"
+    : `${ENGAGEMENT_ROLLING_DAYS}-day engagement`;
+}
 
 const BAR_STYLE: Record<EngagementKind, { colour: string; hatch: string; label: string }> = {
   takes: { colour: "var(--color-jade-400)", hatch: "none", label: "takes" },
@@ -102,7 +111,7 @@ export function ConvictionChart({ model }: { model: ConvictionChartModel }) {
           viewBox={`0 0 ${WIDTH} ${PANEL_B.top + PANEL_B.height + 26}`}
           className="w-full"
           role="img"
-          aria-label={`Engagement against price over ${model.window.label}. ${summary} Both lines are indexed to 100 at their first observation and plotted on a logarithmic scale; the price line is ${model.price ? "drawn" : "withheld"}.`}
+          aria-label={`${engagementLabel(model)} against price over ${model.window.label}. ${summary} Both lines are indexed to 100 at their first observation and plotted on a logarithmic scale; the price line is ${model.price ? "drawn" : "withheld"}.`}
         >
           <defs>
             <pattern id="conv-hatch-endorsements" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
@@ -196,7 +205,9 @@ export function ConvictionChart({ model }: { model: ConvictionChartModel }) {
               y={engagementEnd}
               anchorY={rawEngagementEnd}
               glyph={LINE_STYLE.engagement}
-              caption={`cumulative, ${model.engagement.points.at(-1)!.total} events`}
+              caption={`${model.engagement.points.at(-1)!.value} events${
+                model.engagement.mode === "rolling" ? ` / ${ENGAGEMENT_ROLLING_DAYS}d` : ""
+              }`}
             />
           ) : null}
 
@@ -274,7 +285,11 @@ export function ConvictionChart({ model }: { model: ConvictionChartModel }) {
 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 pt-1">
           <LegendLine glyph={LINE_STYLE.price} label="price" extra={model.price ? undefined : "not drawn"} />
-          <LegendLine glyph={LINE_STYLE.engagement} label="cumulative engagement" extra={model.engagement ? undefined : "not drawn"} />
+          <LegendLine
+            glyph={LINE_STYLE.engagement}
+            label={model.engagement ? engagementLabel(model) : "engagement"}
+            extra={model.engagement ? undefined : "not drawn"}
+          />
           <span className="text-[10px] text-ink-500">·</span>
           {ENGAGEMENT_KINDS.map((kind) => (
             <span key={kind} className="inline-flex items-center gap-1.5 text-[10.5px] text-ink-300">
@@ -308,33 +323,71 @@ function Header({ model }: { model?: ConvictionChartModel }) {
         </p>
       </div>
       {model ? (
-        <div className="flex items-center gap-1.5 text-[10.5px]">
-          {[
-            { w: "30", label: "30d" },
-            { w: "7", label: "7d" },
-            { w: "all", label: "all" },
-          ].map((option) => {
-            const active =
-              (option.w === "all" && model.window.kind === "all") ||
-              (option.w !== "all" && model.window.kind === Number(option.w));
-            return (
-              <a
-                key={option.w}
-                href={`?window=${option.w}`}
-                className={`rounded border px-1.5 py-0.5 ${
-                  active
-                    ? "border-ink-500 bg-ink-800 text-ink-100"
-                    : "border-ink-700 text-ink-400 hover:border-ink-500 hover:text-ink-200"
-                }`}
-                aria-current={active ? "true" : undefined}
-              >
-                {option.label}
-              </a>
-            );
-          })}
+        <div className="flex flex-wrap items-center gap-3 text-[10.5px]">
+          <div className="flex items-center gap-1.5">
+            <span className="text-ink-500">window</span>
+            {[
+              { w: "30", label: "30d" },
+              { w: "7", label: "7d" },
+              { w: "all", label: "all" },
+            ].map((option) => {
+              const active =
+                (option.w === "all" && model.window.kind === "all") ||
+                (option.w !== "all" && model.window.kind === Number(option.w));
+              return (
+                <Pill
+                  key={option.w}
+                  href={queryHref(model, { window: option.w })}
+                  active={active}
+                  label={option.label}
+                />
+              );
+            })}
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-ink-500">engagement</span>
+            <Pill
+              href={queryHref(model, { series: "rolling" })}
+              active={model.engagement?.mode !== "cumulative"}
+              label={`rolling ${ENGAGEMENT_ROLLING_DAYS}d`}
+            />
+            <Pill
+              href={queryHref(model, { series: "cumulative" })}
+              active={model.engagement?.mode === "cumulative"}
+              label="cumulative"
+            />
+          </div>
         </div>
       ) : null}
     </div>
+  );
+}
+
+function queryHref(
+  model: ConvictionChartModel,
+  change: { window?: string; series?: string },
+): string {
+  const params = new URLSearchParams();
+  const windowValue = change.window ?? String(model.window.kind);
+  const seriesValue = change.series ?? model.engagement?.mode ?? "rolling";
+  params.set("window", windowValue);
+  params.set("series", seriesValue);
+  return `?${params.toString()}`;
+}
+
+function Pill({ href, active, label }: { href: string; active: boolean; label: string }) {
+  return (
+    <a
+      href={href}
+      className={`rounded border px-1.5 py-0.5 ${
+        active
+          ? "border-ink-500 bg-ink-800 text-ink-100"
+          : "border-ink-700 text-ink-400 hover:border-ink-500 hover:text-ink-200"
+      }`}
+      aria-current={active ? "true" : undefined}
+    >
+      {label}
+    </a>
   );
 }
 
@@ -412,6 +465,18 @@ function Caption({ model, summary }: { model: ConvictionChartModel; summary: str
         <p className="text-[10.5px] text-ink-400">
           The price line breaks at {model.price.breaks} gap{model.price.breaks === 1 ? "" : "s"} where
           no snapshot was recorded. A straight segment across a hole would be an invented price.
+        </p>
+      ) : null}
+      {model.engagement ? (
+        <p className="text-[10.5px] text-ink-400">
+          {model.engagement.mode === "rolling"
+            ? `Engagement is the number of events in the trailing ${ENGAGEMENT_ROLLING_DAYS} days, so it can fall — a quiet week is visible as a fall.`
+            : "Engagement is a running total from the first event, so it can only rise; the rolling seven-day line is the default for that reason."}
+          {model.engagement.leadInDays > 0
+            ? ` The line starts ${model.engagement.leadInDays} day${
+                model.engagement.leadInDays === 1 ? "" : "s"
+              } into the window, where a full ${ENGAGEMENT_ROLLING_DAYS}-day history exists.`
+            : ""}
         </p>
       ) : null}
       {model.omitted.map((entry) => (

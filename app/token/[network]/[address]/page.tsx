@@ -1,7 +1,11 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { buildTokenFeed, type FeedSort } from "@/lib/feed";
-import { loadConvictionModel, parseConvictionWindow } from "@/lib/conviction";
+import {
+  loadConvictionModel,
+  parseConvictionSeries,
+  parseConvictionWindow,
+} from "@/lib/conviction";
 import {
   listEndorsedTakeIdsForToken,
   listEventsForToken,
@@ -28,11 +32,12 @@ export default async function TokenPage({
   searchParams,
 }: {
   params: Promise<{ network: string; address: string }>;
-  searchParams?: Promise<{ sort?: string; window?: string }>;
+  searchParams?: Promise<{ sort?: string; window?: string; series?: string }>;
 }) {
   const [{ network, address }, query] = await Promise.all([
     params,
-    searchParams ?? Promise.resolve({} as { sort?: string; window?: string }),
+    searchParams ??
+      Promise.resolve({} as { sort?: string; window?: string; series?: string }),
   ]);
 
   const token = await resolveTokenForPage(
@@ -51,7 +56,9 @@ export default async function TokenPage({
     listEventsForToken(token.id, 50),
     listRootTakesForToken(token.id),
     currentAccountId(),
-    loadConvictionModel(token.id, parseConvictionWindow(query.window)),
+    loadConvictionModel(token.id, parseConvictionWindow(query.window), {
+      series: parseConvictionSeries(query.series),
+    }),
   ]);
   if (!feed) notFound();
 

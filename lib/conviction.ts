@@ -2,19 +2,25 @@ import type { QueryResultRow } from "pg";
 import { query as dbQuery } from "./db";
 
 /**
- * The conviction chart: price against cumulative engagement on one indexed
- * axis, with daily event bars underneath (issue #37).
+ * The conviction chart: price against engagement on one indexed axis, with daily
+ * event bars underneath (issues #37 and #39).
  *
  * "Engagement" here is a count of things people did — Takes, endorsements,
  * challenges, forks. It is not a score. An unweighted headcount cannot measure
- * whether an argument is any good, so nothing in this module or its labels
- * calls it one, and popularity never feeds an evaluation verdict (CREW §6).
+ * whether an argument is any good, so nothing in this module or its labels calls
+ * it one, and popularity never feeds an evaluation verdict (CREW §6).
+ *
+ * The default engagement line is a **rolling seven-day count**, not a running
+ * total (#39). A running total can only rise, so plotted against price it
+ * always reads as "engagement winning", whatever the market did. A rolling
+ * count can fall, and a quiet week shows up as one. The cumulative total is
+ * still available, labelled as such, behind `?series=cumulative`.
  *
  * What this module refuses to do, because the data cannot support it:
  *   - It never bridges a missing hour of price. Observations far enough apart to
  *     be a hole break the polyline instead of becoming a straight segment.
- *   - It never starts a cumulative line below its first event. Nothing is drawn
- *     backwards to zero.
+ *   - It never draws a rolling count from a partial week, or a cumulative line
+ *     below its first event. Nothing is invented to fill either end.
  *   - It never divides by a zero or absent first value: a series with no usable
  *     base is left out, and the caption says which one and why.
  *   - It never treats a quiet day as missing: a day with no events is a zero.
@@ -26,9 +32,11 @@ import { query as dbQuery } from "./db";
  */
 
 export const CONVICTION_WINDOW_DAYS = 30;
+export const ENGAGEMENT_ROLLING_DAYS = 7;
 export const DAY_MS = 86_400_000;
 
 export type ConvictionWindow = 7 | 30 | "all";
+export type ConvictionSeries = "rolling" | "cumulative";
 
 export const ENGAGEMENT_KINDS = ["takes", "endorsements", "challenges", "forks"] as const;
 export type EngagementKind = (typeof ENGAGEMENT_KINDS)[number];
@@ -67,7 +75,8 @@ export interface IndexedPricePoint {
 export interface IndexedEngagementPoint {
   t: number;
   index: number;
-  total: number;
+  /** The count being indexed: a rolling seven-day total, or a running total. */
+  value: number;
 }
 
 export interface ConvictionChartModel {
@@ -91,8 +100,13 @@ export interface ConvictionChartModel {
     breaks: number;
   } | null;
   engagement: {
+    mode: ConvictionSeries;
+    /** Seven for a rolling line; null for a running total. */
+    spanDays: number | null;
     points: IndexedEngagementPoint[];
     base: number;
+    /** Days of history the line could not cover, before its first point. */
+    leadInDays: number;
   } | null;
   omitted: { series: "price" | "engagement"; reason: string }[];
 }
@@ -138,7 +152,7 @@ export function countEventsByDay(events: ConvictionEvent[]): DailyCountRow[] {
 }
 
 /**
- * One bucket per UTC day across the window, zero-filled. A day with no events is
+ * One bucket per UTC day across the range, zero-filled. A day with no events is
  * a real zero — the bars may be invisible, but the day stays on the axis.
  */
 export function bucketDaily(
@@ -185,16 +199,50 @@ export function cumulativePoints(
   buckets: DailyBucket[],
   baseline: EngagementCounts,
   nowMs: number,
-): { t: number; total: number }[] {
+): { t: number; value: number }[] {
   let running = ENGAGEMENT_KINDS.reduce((sum, kind) => sum + (baseline[kind] ?? 0), 0);
-  const points: { t: number; total: number }[] = [];
+  const points: { t: number; value: number }[] = [];
   for (const bucket of buckets) {
     if (bucket.total === 0 && running === 0) continue;
     running += bucket.total;
-    const dayEnd = utcDayStartMs(bucket.day) + DAY_MS - 1;
-    points.push({ t: Math.min(dayEnd, nowMs), total: running });
+    points.push({ t: dayEnd(bucket.day, nowMs), value: running });
   }
   return points;
+}
+
+/**
+ * The count of events in the trailing `spanDays` days, point per window day.
+ *
+ * `extended` runs from the lead-in days before the window through the window
+ * itself, so the first drawn point already has a full trailing week behind it.
+ * A day whose trailing week reaches past the token's first event is skipped
+ * rather than drawn as a partial count — an eight-day-old token has no
+ * seven-day figure to show.
+ */
+export function rollingPoints(
+  extended: DailyBucket[],
+  windowStartIndex: number,
+  engagementStartDay: string | null,
+  spanDays: number,
+  nowMs: number,
+): { t: number; value: number }[] {
+  const points: { t: number; value: number }[] = [];
+  let running = 0;
+  for (let i = 0; i < extended.length; i += 1) {
+    running += extended[i].total;
+    if (i >= spanDays) running -= extended[i - spanDays].total;
+    if (i < windowStartIndex) continue;
+    const trailingStart = extended[i - spanDays + 1];
+    if (!trailingStart) continue;
+    if (i - spanDays + 1 < 0) continue;
+    if (engagementStartDay !== null && trailingStart.day < engagementStartDay) continue;
+    points.push({ t: dayEnd(extended[i].day, nowMs), value: running });
+  }
+  return points;
+}
+
+function dayEnd(day: string, nowMs: number): number {
+  return Math.min(utcDayStartMs(day) + DAY_MS - 1, nowMs);
 }
 
 /* ------------------------------------------------------- index and gaps */
@@ -270,6 +318,11 @@ export function parseConvictionWindow(raw: string | string[] | null | undefined)
   return CONVICTION_WINDOW_DAYS;
 }
 
+export function parseConvictionSeries(raw: string | string[] | null | undefined): ConvictionSeries {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return value === "cumulative" ? "cumulative" : "rolling";
+}
+
 export function resolveConvictionWindow(
   nowMs: number,
   kind: ConvictionWindow,
@@ -282,7 +335,8 @@ export function resolveConvictionWindow(
       : null;
   const floor = requestedDays === null ? null : nowMs - requestedDays * DAY_MS;
   const startMs = floor === null ? (earliest ?? nowMs) : Math.max(earliest ?? floor, floor);
-  const truncatedToHistory = requestedDays !== null && earliest !== null && floor !== null && earliest > floor;
+  const truncatedToHistory =
+    requestedDays !== null && earliest !== null && floor !== null && earliest > floor;
   const label =
     requestedDays === null
       ? "all recorded history"
@@ -304,38 +358,75 @@ export function resolveConvictionWindow(
 export interface ConvictionModelInput {
   now: number;
   window: ConvictionWindow;
+  series?: ConvictionSeries;
   historyStartMs: number | null;
+  /** The first engagement event, which bounds how far back a rolling count can go. */
+  engagementStartMs?: number | null;
   dailyRows: DailyCountRow[];
   baseline: EngagementCounts;
   prices: ConvictionPriceObservation[];
 }
 
 export function buildConvictionModel(input: ConvictionModelInput): ConvictionChartModel {
+  const mode = input.series ?? "rolling";
   const window = resolveConvictionWindow(input.now, input.window, input.historyStartMs);
   const startMs = Date.parse(window.startIso);
-  const daily = bucketDaily(input.dailyRows, startMs, input.now);
+  const windowDay = utcDayKey(startMs);
+  const leadInMs = startMs - (ENGAGEMENT_ROLLING_DAYS - 1) * DAY_MS;
+
+  const extended = bucketDaily(input.dailyRows, leadInMs, input.now);
+  const daily = extended.filter((bucket) => bucket.day >= windowDay);
+  const leadInDays = extended.length - daily.length;
   const counts = sumCounts(daily);
   const omitted: ConvictionChartModel["omitted"] = [];
 
-  const cumulative = cumulativePoints(daily, input.baseline, input.now);
+  const engagementStartDay =
+    input.engagementStartMs !== null && input.engagementStartMs !== undefined
+      ? utcDayKey(input.engagementStartMs)
+      : null;
+
   let engagement: ConvictionChartModel["engagement"] = null;
-  if (cumulative.length === 0) {
+  const rawPoints =
+    mode === "rolling"
+      ? engagementStartDay === null
+        ? []
+        : rollingPoints(
+          extended,
+          leadInDays,
+          engagementStartDay,
+          ENGAGEMENT_ROLLING_DAYS,
+          input.now,
+        )
+      : cumulativePoints(daily, input.baseline, input.now);
+
+  if (rawPoints.length === 0) {
     omitted.push({
       series: "engagement",
-      reason: "no takes, endorsements, challenges, or forks in this window",
+      reason:
+        mode === "rolling"
+          ? engagementStartDay === null
+            ? "no takes, endorsements, challenges, or forks have been recorded for this token"
+            : `a trailing ${ENGAGEMENT_ROLLING_DAYS}-day count needs ${ENGAGEMENT_ROLLING_DAYS} days of history after the first event, and this window does not contain that`
+          : "no takes, endorsements, challenges, or forks in this window",
     });
   } else {
-    const base = cumulative[0].total;
-    const indexed = indexTo100(cumulative.map((p) => p.total));
+    const base = rawPoints[0].value;
+    const indexed = indexTo100(rawPoints.map((p) => p.value));
     if (indexed === null) {
       omitted.push({
         series: "engagement",
-        reason: `its first running total is ${base}, so there is no base to index against`,
+        reason:
+          mode === "rolling"
+            ? `the first trailing ${ENGAGEMENT_ROLLING_DAYS}-day count was ${base}, so there is no base to index against`
+            : `its first running total is ${base}, so there is no base to index against`,
       });
     } else {
       engagement = {
+        mode,
+        spanDays: mode === "rolling" ? ENGAGEMENT_ROLLING_DAYS : null,
         base,
-        points: cumulative.map((p, i) => ({ t: p.t, index: indexed[i], total: p.total })),
+        leadInDays: mode === "rolling" ? Math.max(0, cumulativeLeadIn(daily, rawPoints[0].t)) : 0,
+        points: rawPoints.map((p, i) => ({ t: p.t, index: indexed[i], value: p.value })),
       };
     }
   }
@@ -381,6 +472,12 @@ export function buildConvictionModel(input: ConvictionModelInput): ConvictionCha
     engagement,
     omitted,
   };
+}
+
+/** Days between the window opening and the first rolling point, for the caption. */
+function cumulativeLeadIn(daily: DailyBucket[], firstPointAt: number): number {
+  const firstDay = utcDayKey(firstPointAt);
+  return daily.filter((bucket) => bucket.day < firstDay).length;
 }
 
 /* ------------------------------------------------------------------ reads */
@@ -440,6 +537,11 @@ export const CONVICTION_BASELINE_SQL = `
    GROUP BY kind
 `;
 
+export const CONVICTION_ENGAGEMENT_START_SQL = `
+  SELECT to_char(timezone('UTC', MIN(at)), 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS first_at
+    FROM (${CONVICTION_EVENT_SOURCE_SQL}) AS events
+`;
+
 export const CONVICTION_HISTORY_START_SQL = `
   SELECT to_char(timezone('UTC', MIN(at)), 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS first_at
     FROM (
@@ -462,13 +564,15 @@ export const CONVICTION_PRICE_SQL = `
 
 export interface LoadConvictionOptions {
   now?: number;
+  series?: ConvictionSeries;
   db?: ConvictionQueryable;
 }
 
 /**
- * Read one token's chart. Three queries, each aggregated by the database: the
- * window's per-day counts, the counts that predate it, and the price
- * observations. No full row set crosses into JavaScript.
+ * Read one token's chart. Four queries, each aggregated by the database: the
+ * window plus lead-in per-day counts, the counts that predate the window, the
+ * first engagement event, and the window's price observations. No full row set
+ * crosses into JavaScript.
  */
 export async function loadConvictionModel(
   tokenId: string,
@@ -478,17 +582,22 @@ export async function loadConvictionModel(
   const db = options.db ?? defaultConvictionQueryable;
   const now = options.now ?? Date.now();
 
-  const historyRows = await db.query<{ first_at: string | null }>(
-    CONVICTION_HISTORY_START_SQL,
-    [tokenId],
-  );
+  const [historyRows, engagementStartRows] = await Promise.all([
+    db.query<{ first_at: string | null }>(CONVICTION_HISTORY_START_SQL, [tokenId]),
+    db.query<{ first_at: string | null }>(CONVICTION_ENGAGEMENT_START_SQL, [tokenId]),
+  ]);
   const firstAt = historyRows.rows[0]?.first_at ?? null;
   const historyStartMs = firstAt ? Date.parse(firstAt) : null;
+  const engagementFirstAt = engagementStartRows.rows[0]?.first_at ?? null;
+  const engagementStartMs = engagementFirstAt ? Date.parse(engagementFirstAt) : null;
 
   const window = resolveConvictionWindow(now, kind, historyStartMs);
+  const leadInStartIso = new Date(
+    Date.parse(window.startIso) - (ENGAGEMENT_ROLLING_DAYS - 1) * DAY_MS,
+  ).toISOString();
 
   const [dailyRows, baselineRows, priceRows] = await Promise.all([
-    db.query<DailyCountRow>(CONVICTION_DAILY_SQL, [tokenId, window.startIso, window.endIso]),
+    db.query<DailyCountRow>(CONVICTION_DAILY_SQL, [tokenId, leadInStartIso, window.endIso]),
     db.query<{ kind: EngagementKind; n: number }>(CONVICTION_BASELINE_SQL, [
       tokenId,
       window.startIso,
@@ -508,7 +617,9 @@ export async function loadConvictionModel(
   return buildConvictionModel({
     now,
     window: kind,
+    series: options.series,
     historyStartMs,
+    engagementStartMs,
     dailyRows: dailyRows.rows,
     baseline,
     prices: priceRows.rows
