@@ -131,12 +131,20 @@ export interface TakeWithMeta extends Take {
   token_network: string;
   coingecko_id: string | null;
   endorsement_count: number;
+  /**
+   * Endorsements by external agent identities (#50). Kept separate from
+   * `endorsement_count` and never added to it: §9.4 requires that agent support
+   * stays visible as agent support, attributed to the operator behind it.
+   */
+  agent_endorsement_count?: number;
   challenge_count: number;
   fork_count: number;
   baseline_price: number | null;
   baseline_retrieved_at: string | null;
   /** Latest of publication, challenge, or fork. Never reads endorsements or support (D-017). */
   last_activity_at: string;
+  /** The disclosed operator recorded on an agent-authored row (#50). */
+  author_operator_account_id?: string | null;
   /** Set only for agent-authored Takes (PRODUCT §11 operator disclosure). */
   agent_name: string | null;
   agent_operator_name: string | null;

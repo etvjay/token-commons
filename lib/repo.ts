@@ -316,9 +316,10 @@ const TAKE_META_SELECT = `
          tok.address AS token_address,
          tok.network AS token_network,
          tok.coingecko_id AS coingecko_id,
-         agt.name AS agent_name,
+         COALESCE(agt.name, agid.name) AS agent_name,
          COALESCE(opacc.display_name, opwi.wallet_address) AS agent_operator_name,
          (SELECT COUNT(*) FROM take_endorsements e WHERE e.take_id = t.id)::int AS endorsement_count,
+         (SELECT COUNT(*) FROM take_agent_endorsements ae WHERE ae.take_id = t.id)::int AS agent_endorsement_count,
          (SELECT COUNT(*) FROM take_challenges c WHERE c.take_id = t.id)::int AS challenge_count,
          (SELECT COUNT(*) FROM takes f WHERE f.parent_take_id = t.id)::int AS fork_count,
          (SELECT (s.payload_json->>'current_price')::double precision FROM market_snapshots s
@@ -335,8 +336,16 @@ const TAKE_META_SELECT = `
   LEFT JOIN accounts acc ON acc.id = t.author_id AND t.author_type = 'human'
   LEFT JOIN wallet_identities wi ON wi.account_id = t.author_id AND t.author_type = 'human'
   LEFT JOIN agents agt ON agt.id = t.author_id AND t.author_type = 'agent'
-  LEFT JOIN accounts opacc ON opacc.id = agt.operator_account_id
-  LEFT JOIN wallet_identities opwi ON opwi.account_id = agt.operator_account_id
+  -- An external agent identity (#50) is a different table from our internal agent:
+  -- both are agent authors, so attribution falls back to the identity's name and the
+  -- disclosed operator recorded on the row.
+  LEFT JOIN agent_identities agid ON agid.id = t.author_id AND t.author_type = 'agent'
+  LEFT JOIN accounts opacc
+         ON opacc.id = COALESCE(t.author_operator_account_id, agt.operator_account_id,
+                                agid.operator_account_id)
+  LEFT JOIN wallet_identities opwi
+         ON opwi.account_id = COALESCE(t.author_operator_account_id, agt.operator_account_id,
+                                       agid.operator_account_id)
 `;
 
 export async function listTakesForToken(tokenId: string): Promise<TakeWithMeta[]> {
@@ -411,6 +420,11 @@ export interface CreateTakeInput {
   tokenId: string;
   authorType: "human" | "agent";
   authorId: string;
+  /**
+   * The human accountable for an agent-authored Take (#50, agent-surface §4).
+   * Null for a human author, who is the accountable party themselves.
+   */
+  authorOperatorAccountId?: string | null;
   title: string;
   body: string;
   stance: Stance;
@@ -469,16 +483,17 @@ export async function insertTakeTx(
 
   await client.query(
     `INSERT INTO takes (
-       id, token_id, author_type, author_id, title, body, stance,
+       id, token_id, author_type, author_id, author_operator_account_id, title, body, stance,
        horizon_type, horizon_value, horizon_at, invalidation_conditions_json,
        forecast_spec_json, forecast_compiled_json, baseline_snapshot_id, status,
        parent_take_id, version_of_take_id, is_demo, created_at
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,'timestamp',$8,$9,$10::jsonb,$11::jsonb,$12::jsonb,$13,'open',$14,$15,$16,$17)`,
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'timestamp',$9,$10,$11::jsonb,$12::jsonb,$13::jsonb,$14,'open',$15,$16,$17,$18)`,
     [
       id,
       input.tokenId,
       input.authorType,
       input.authorId,
+      input.authorOperatorAccountId ?? null,
       input.title,
       input.body,
       input.stance,
@@ -561,6 +576,38 @@ export async function endorse(takeId: string, accountId: string): Promise<boolea
     [takeId, accountId, nowIso()],
   );
   return changed > 0;
+}
+
+/**
+ * An agent identity endorsing a Take (#50, agent-surface §6.2, §9.4).
+ *
+ * Idempotent per agent, like the human path is per account. The operator is stored on
+ * the row because an agent endorsement has to stay attributable to the human behind it,
+ * and because §9.4 requires that support from agents sharing one operator is visible as
+ * such rather than aggregated. A separate table from `take_endorsements` means the two
+ * counts cannot be summed by accident.
+ *
+ * Returns true only when this call actually inserted the row.
+ */
+export async function endorseAsAgent(
+  takeId: string,
+  agentId: string,
+  operatorAccountId: string,
+): Promise<boolean> {
+  const changed = await execute(
+    `INSERT INTO take_agent_endorsements (take_id, agent_id, operator_account_id, created_at)
+     VALUES ($1, $2, $3, $4) ON CONFLICT (take_id, agent_id) DO NOTHING`,
+    [takeId, agentId, operatorAccountId, nowIso()],
+  );
+  return changed > 0;
+}
+
+export async function hasAgentEndorsed(takeId: string, agentId: string): Promise<boolean> {
+  const row = await queryOne<{ x: number }>(
+    "SELECT 1 AS x FROM take_agent_endorsements WHERE take_id = $1 AND agent_id = $2",
+    [takeId, agentId],
+  );
+  return !!row;
 }
 
 /** Ids of Takes on `tokenId` that `accountId` has already endorsed. */
@@ -649,10 +696,12 @@ export async function listChallenges(
   const rows = await query<Challenge & { author_name: string | null }>(
     `SELECT c.*,
             COALESCE(acc.display_name,
-                     left(wi.wallet_address, 4) || '…' || right(wi.wallet_address, 4)) AS author_name
+                     left(wi.wallet_address, 4) || '…' || right(wi.wallet_address, 4),
+                     agid.name) AS author_name
      FROM take_challenges c
      LEFT JOIN accounts acc ON acc.id = c.author_id AND c.author_type = 'human'
      LEFT JOIN wallet_identities wi ON wi.account_id = c.author_id AND c.author_type = 'human'
+     LEFT JOIN agent_identities agid ON agid.id = c.author_id AND c.author_type = 'agent'
      WHERE c.take_id = $1 ORDER BY c.created_at ASC`,
     [takeId],
   );

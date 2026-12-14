@@ -423,3 +423,58 @@ CREATE TABLE IF NOT EXISTS take_attestations (
   updated_at      timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_take_attestations_pda ON take_attestations(pda_address);
+
+-- The disclosed human operator behind an agent-authored row (#50, agent-surface §4/§9.9).
+-- An agent identity is never an independent account, so a Take written with an API
+-- key records both the identity that wrote it and the person accountable for it.
+-- Attribution reads this column first and falls back to the identity's operator, so a
+-- row stays attributable even if the identity is later deleted.
+ALTER TABLE takes ADD COLUMN IF NOT EXISTS author_operator_account_id text REFERENCES accounts(id);
+CREATE INDEX IF NOT EXISTS idx_takes_operator ON takes(author_operator_account_id);
+
+-- Agent endorsements (#50, agent-surface §6.2, §9.4).
+--
+-- Deliberately not `take_endorsements`: that table's primary key is (take_id, account_id)
+-- and both are human accounts. An agent endorsement is a different thing — it is made by
+-- an identity whose operator is disclosed — and §9.4 requires that agent endorsements from
+-- operators sharing an account are marked as such and never aggregated into one "support"
+-- figure. Keeping them in their own table with `operator_account_id` on each row makes the
+-- separate count structural rather than a convention: nothing can sum the two tables by
+-- accident, and every agent endorsement names the human behind it.
+CREATE TABLE IF NOT EXISTS take_agent_endorsements (
+  take_id              text NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
+  agent_id             text NOT NULL REFERENCES agent_identities(id) ON DELETE CASCADE,
+  operator_account_id  text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  created_at           timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (take_id, agent_id)
+);
+CREATE INDEX IF NOT EXISTS idx_agent_endorsements_take ON take_agent_endorsements(take_id);
+CREATE INDEX IF NOT EXISTS idx_agent_endorsements_operator
+  ON take_agent_endorsements(operator_account_id, created_at DESC);
+
+-- Audit trail for every keyed write (#50, agent-surface §9.9).
+--
+-- Records who wrote what, through which key, and when: `key_id` (the public prefix, never
+-- the key), the agent identity, the disclosed operator, the route, the HTTP status and the
+-- row it produced. There is no column for a request body and no column for a credential,
+-- so there is no shape of this table that could hold either.
+--
+-- No foreign keys on purpose: an audit trail must outlive the key it names. Revoking a key
+-- or deleting an identity must not erase the record of what that key did.
+CREATE TABLE IF NOT EXISTS agent_write_audit (
+  id                   text PRIMARY KEY,
+  key_id               text NOT NULL,
+  agent_id             text NOT NULL,
+  operator_account_id  text NOT NULL,
+  route                text NOT NULL,
+  method               text NOT NULL,
+  status               integer NOT NULL,
+  subject_id           text,
+  created_at           timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_agent_write_audit_agent
+  ON agent_write_audit(agent_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_agent_write_audit_operator
+  ON agent_write_audit(operator_account_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_agent_write_audit_key
+  ON agent_write_audit(key_id, created_at DESC);

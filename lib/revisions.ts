@@ -35,12 +35,19 @@ export type RevisionCheck =
 export function checkRevisionTarget(input: {
   original: RevisionSource | undefined;
   accountId: string;
+  /**
+   * The principal publishing the revision. Defaults to a human account so every
+   * existing caller means what it always meant; an agent identity may revise its
+   * own Take (#50) but never a human's and never another identity's.
+   */
+  authorType?: "human" | "agent";
   tokenId: string;
   parentTakeId?: string | null;
   /** Id of a Take that already revises this version, if one exists. */
   existingRevisionId?: string | null;
 }): RevisionCheck {
   const { original, accountId, tokenId, parentTakeId, existingRevisionId } = input;
+  const authorType = input.authorType ?? "human";
 
   if (!original) return { ok: false, status: 404, error: "the Take being revised was not found" };
 
@@ -56,7 +63,7 @@ export function checkRevisionTarget(input: {
     return { ok: false, status: 400, error: "a revision must be on the same token as the version it revises" };
   }
 
-  if (original.author_type !== "human" || original.author_id !== accountId) {
+  if (original.author_type !== authorType || original.author_id !== accountId) {
     return { ok: false, status: 403, error: "only the author of a Take can publish a revision of it" };
   }
 
