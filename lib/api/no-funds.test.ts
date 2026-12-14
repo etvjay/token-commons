@@ -193,3 +193,71 @@ test("the write surface itself never references a trade, wallet or signing modul
     }
   }
 });
+
+/**
+ * The notional pool ledger (#62) is the one place in this repository that talks about
+ * stakes, payouts and a rake, so it is the one place most likely to grow a chain call by
+ * accident. It is a ledger: a deposit is a row, a payout is a number in a `jsonb` column,
+ * and there is no custody anywhere in it. These assertions hold that structurally.
+ */
+test("the notional pool ledger cannot reach a chain, a wallet or a signing helper", () => {
+  const ledgerModules = ["lib/pool-ledger.ts", "scripts/notional-pools-dry-run.ts"];
+  const chainPackages = /@solana\/|web3\.js|tweetnacl|bs58|anchor/i;
+
+  for (const rel of ledgerModules) {
+    const file = path.join(ROOT, rel);
+    assert.ok(fs.existsSync(file), `${rel} is missing`);
+
+    const own = fs.readFileSync(file, "utf8");
+    assert.equal(
+      chainPackages.test(own),
+      false,
+      `${rel} imports or names a chain, keypair or signing package`,
+    );
+
+    const closure = importClosure(file);
+    assert.ok(closure.size > 1, `${rel} resolved no imports, so the walk proves nothing`);
+    for (const module of closure) {
+      const moduleRel = path.relative(ROOT, module).split(path.sep).join("/");
+      for (const forbidden of FORBIDDEN) {
+        assert.equal(
+          moduleRel.includes(forbidden),
+          false,
+          `${rel} reaches ${moduleRel}, which can move funds`,
+        );
+      }
+      const source = fs.readFileSync(module, "utf8");
+      for (const symbol of FORBIDDEN_SYMBOLS) {
+        assert.equal(
+          source.includes(symbol),
+          false,
+          `${rel} reaches ${moduleRel}, which mentions ${symbol}`,
+        );
+      }
+    }
+  }
+
+  // A notional stake has no on-chain representation, so the ledger's tables must have
+  // nowhere to put one: no address, no key, no signature, no mint. A column that could
+  // hold any of those would mean this table was reconciling against a chain, which is
+  // exactly what the notional dry run exists to avoid.
+  const schema = fs.readFileSync(path.join(ROOT, "lib", "schema.sql"), "utf8");
+  const identifiers = /(address|wallet|signature|tx_|mint|keypair|private_key|secret)/i;
+  for (const table of ["take_pools", "pool_deposits", "pool_settlements"]) {
+    const match = schema.match(new RegExp(`CREATE TABLE IF NOT EXISTS ${table} \\(([\\s\\S]*?)\\n\\);`));
+    assert.ok(match, `${table} is not in lib/schema.sql`);
+    const columns = match![1]
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith("--") && !line.startsWith("CONSTRAINT"))
+      .map((line) => line.split(/\s+/)[0]);
+    assert.ok(columns.length > 3, `${table} has no columns (${columns.length})`);
+    for (const column of columns) {
+      assert.equal(
+        identifiers.test(column),
+        false,
+        `${table}.${column} looks like an on-chain identifier; the ledger is notional`,
+      );
+    }
+  }
+});
