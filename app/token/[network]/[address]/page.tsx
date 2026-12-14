@@ -2,6 +2,11 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { buildTokenFeed, type FeedSort } from "@/lib/feed";
 import {
+  loadConvictionModel,
+  parseConvictionSeries,
+  parseConvictionWindow,
+} from "@/lib/conviction";
+import {
   listEndorsedTakeIdsForToken,
   listEventsForToken,
   listOperatedAgentIds,
@@ -15,6 +20,7 @@ import { currentAccountId } from "@/lib/session";
 import { abbreviateAddr, compact, pct, usd } from "@/lib/format";
 import { Badge, FreshnessNote } from "@/components/ui";
 import { Sparkline } from "@/components/sparkline";
+import { ConvictionChart } from "@/components/conviction-chart";
 import { TokenAboutPanel } from "@/components/token-about-panel";
 import { TokenLiquidityPanel } from "@/components/token-liquidity-panel";
 import { TokenFeedSurface } from "@/components/token-feed-surface";
@@ -26,11 +32,12 @@ export default async function TokenPage({
   searchParams,
 }: {
   params: Promise<{ network: string; address: string }>;
-  searchParams?: Promise<{ sort?: string }>;
+  searchParams?: Promise<{ sort?: string; window?: string; series?: string }>;
 }) {
   const [{ network, address }, query] = await Promise.all([
     params,
-    searchParams ?? Promise.resolve({} as { sort?: string }),
+    searchParams ??
+      Promise.resolve({} as { sort?: string; window?: string; series?: string }),
   ]);
 
   const token = await resolveTokenForPage(
@@ -41,7 +48,7 @@ export default async function TokenPage({
 
   const initialSort: FeedSort = query.sort === "active" ? "active" : "latest";
 
-  const [feed, series, profile, pools, events, roots, accountId] = await Promise.all([
+  const [feed, series, profile, pools, events, roots, accountId, conviction] = await Promise.all([
     buildTokenFeed(token.network, token.address, initialSort, { limit: 25 }),
     priceSeriesForToken(token.id, 7),
     getCachedTokenProfile(token),
@@ -49,6 +56,9 @@ export default async function TokenPage({
     listEventsForToken(token.id, 50),
     listRootTakesForToken(token.id),
     currentAccountId(),
+    loadConvictionModel(token.id, parseConvictionWindow(query.window), {
+      series: parseConvictionSeries(query.series),
+    }),
   ]);
   if (!feed) notFound();
 
@@ -155,6 +165,9 @@ export default async function TokenPage({
           </div>
         </section>
       </header>
+
+      {/* ENGAGEMENT CHART: price against engagement, daily counts below (additive) */}
+      <ConvictionChart model={conviction} />
 
       {/* BODY: unified living surface (About + Liquidity + inline Composer + 5-kind Timeline | Discussion rail + Spot Trade) */}
       <TokenFeedSurface
