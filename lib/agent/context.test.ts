@@ -764,6 +764,37 @@ test("an over-long title, thesis and invalidation condition are truncated too", 
   assert.ok((outcome.take?.invalidationConditions[0].length ?? 0) <= 240);
 });
 
+test("enum spellings and registry aliases are canonicalised, not rejected", async () => {
+  const outcome = await decideOnEvidence({
+    snapshot: snapshot(),
+    context: context(),
+    adapter: stubAdapter(
+      JSON.stringify({
+        decision: "Publish",
+        take: {
+          title: "JUP is quiet and the book is thin",
+          stance: "Bear",
+          horizon_days: 14,
+          thesis:
+            "The 24h change is -0.3791% and the 7d change is -0.2822%, so price is flat rather than rising and the pool is thin against the market cap.",
+          invalidation_conditions: ["the 7d change turns positive"],
+          // Alias metric, unicode operator, lowercase unit: all the same values.
+          forecast: { metric: "price", operator: "≤", expected_move_pct: -6, quote_unit: "usd" },
+          evidence: [
+            { field: "price_change_percentage_24h", note: "flat short window" },
+            { source: "pool_1", note: "depth relative to market cap" },
+          ],
+        },
+      }),
+    ),
+  });
+  assert.equal(outcome.status, "published", JSON.stringify(outcome.problems));
+  assert.equal(outcome.take!.stance, "bearish");
+  assert.equal(outcome.take!.compiled!.metricId, "price_usd");
+  assert.equal(outcome.take!.forecast!.operator, "<=");
+  assert.ok((outcome.take!.compiled!.target ?? 0) < 0.2022179);
+});
+
 test("a publish with no evidence array abstains instead of failing the schema", async () => {
   const outcome = await decideOnEvidence({
     snapshot: snapshot(),

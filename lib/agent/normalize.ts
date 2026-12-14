@@ -1,4 +1,5 @@
-import { ModelOutputSchema } from "./types";
+import { metricDefinition } from "../metrics";
+import { AGENT_FORECAST_METRICS, ModelOutputSchema } from "./types";
 
 /** The top-level keys the schema marks `.optional()`, computed once. */
 const OPTIONAL_TOP_LEVEL = new Set(
@@ -60,6 +61,13 @@ export function normalizeModelOutput(parsed: unknown): unknown {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return parsed;
   let out: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
 
+  // 1a. Enum spellings. `"Publish"`, `"Bullish"`, `"usd"` and `"≤"` are the same
+  //     values as their canonical forms, and a case difference must not consume an
+  //     attempt or fail a run.
+  if (typeof out.decision === "string") {
+    out.decision = out.decision.trim().toLowerCase();
+  }
+
   // 1. An optional field that is empty/whitespace string or explicit null is
   //    "not stated", not a present-but-invalid value.
   for (const key of OPTIONAL_TOP_LEVEL) {
@@ -93,6 +101,34 @@ export function normalizeModelOutput(parsed: unknown): unknown {
   const take = out.take as Record<string, unknown> | undefined;
   if (take && typeof take === "object" && !Array.isArray(take)) {
     const t: Record<string, unknown> = { ...take };
+
+    // 3a0. Enum spellings inside the Take, and a metric named by one of its
+    //      registry aliases ("price", "volume") rather than its canonical id.
+    if (typeof t.stance === "string") {
+      const stance = t.stance.trim().toLowerCase();
+      t.stance =
+        stance === "bull" || stance === "long"
+          ? "bullish"
+          : stance === "bear" || stance === "short"
+            ? "bearish"
+            : stance;
+    }
+    const forecast = t.forecast as Record<string, unknown> | null | undefined;
+    if (forecast && typeof forecast === "object" && !Array.isArray(forecast)) {
+      const f: Record<string, unknown> = { ...forecast };
+      if (typeof f.operator === "string") {
+        const op = f.operator.trim().replace(/\s+/g, "");
+        f.operator = op === "≤" || op === "=<" ? "<=" : op === "≥" || op === "=>" ? ">=" : op;
+      }
+      if (typeof f.quote_unit === "string") f.quote_unit = f.quote_unit.trim().toUpperCase();
+      if (typeof f.metric === "string") {
+        const def = metricDefinition(f.metric);
+        f.metric = def && (AGENT_FORECAST_METRICS as readonly string[]).includes(def.id)
+          ? def.id
+          : f.metric.trim().toLowerCase();
+      }
+      t.forecast = f;
+    }
 
     // 3a. Prose lengths. A longer title or thesis is truncated at a boundary.
     if (typeof t.title === "string") t.title = truncateAtBoundary(t.title.trim(), FIELD_LIMITS.title);
