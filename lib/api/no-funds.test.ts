@@ -208,6 +208,8 @@ test("the write surface itself never references a trade, wallet or signing modul
 test("the notional pool ledger and both scheduled jobs cannot reach a chain, a wallet or a signing helper", () => {
   const ledgerModules = [
     "lib/pool-ledger.ts",
+    "lib/pool-view.ts",
+    "lib/pool-deposit.ts",
     "scripts/notional-pools-dry-run.ts",
     "lib/ledger-sweep.ts",
     "scripts/ledger-sweep.ts",

@@ -32,6 +32,9 @@ import { parseForecast, parseInvalidations } from "@/lib/types";
 import { parseJsonColumn } from "@/lib/repo";
 import { SupportContribution } from "@/components/support-contribution";
 import { TakeAttestationCard } from "@/components/take-attestation-card";
+import { TakePool } from "@/components/take-pool";
+import { ledgerForTake } from "@/lib/pool-ledger";
+import { takePoolView } from "@/lib/pool-view";
 import { readSupportAssetCached } from "@/lib/support-chain";
 import { formatAtoms } from "@/lib/swap-amounts";
 import {
@@ -72,6 +75,7 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
     linkedEvents,
     attestationRecord,
     authorWallets,
+    poolLedger,
   ] = await Promise.all([
     listEvidence(take.id),
     listChallenges(take.id),
@@ -88,6 +92,9 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
     listLinkedEventsForTake(take.id),
     getTakeAttestation(take.id),
     listVerifiedWalletsForTakeAuthor(take),
+    // The notional pool is a ledger read. If it cannot be read, the page says so
+    // rather than rendering zeros that would look like an empty pool.
+    ledgerForTake(take.id).catch(() => null),
   ]);
 
   const attestationData = buildAttestTakeArgs(take);
@@ -346,6 +353,25 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
               and inventing one would misrepresent it.
             </p>
           </section>
+
+          {poolLedger ? (
+            <TakePool
+              view={takePoolView({
+                ledger: poolLedger,
+                take,
+                viewerAccountId: accountId,
+                nowMs: Date.now(),
+              })}
+            />
+          ) : (
+            <section className="card flex flex-col gap-2 p-5">
+              <h2 className="text-[13px] font-semibold text-ink-100">Notional pool</h2>
+              <p className="text-[12px] leading-relaxed text-amber-300/90">
+                The pool ledger could not be read for this Take, so no figures are shown — an
+                unavailable pool is not an empty one, and a zero would misstate it.
+              </p>
+            </section>
+          )}
 
           <section id="trade" className="card flex flex-col gap-4 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
