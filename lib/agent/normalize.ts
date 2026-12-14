@@ -18,12 +18,44 @@ const OPTIONAL_TOP_LEVEL = new Set(
  *
  *  - any **optional** top-level field whose value is an empty/whitespace string
  *    is treated as absent (so a present-but-empty optional never trips `min(1)`);
- *  - a publish whose `forecast.expected_move_pct` is zero or negative is a model
- *    declining to state a direction, so it becomes an honest abstention.
+ *  - a publish whose `forecast.expected_move_pct` is zero is a model declining
+ *    to state a direction, so it becomes an honest abstention;
+ *  - a **length** overrun in prose is truncated at a word or sentence boundary,
+ *    never rejected: a Take must not die over the character count of a note;
+ *  - a publish with no evidence array becomes an abstention ("no evidence"),
+ *    because inventing citations is worse than abstaining.
  *
  * Everything else — a publish with a bad evidence field, a missing take, a
  * non-numeric claim — is left untouched and still fails the schema/verifier.
  */
+
+/** Character limits, kept in one place so the prompt and the truncation agree. */
+export const FIELD_LIMITS = {
+  title: 160,
+  evidenceNote: 240,
+  invalidationCondition: 240,
+  thesis: 4000,
+  abstainReason: 4000,
+} as const;
+
+/**
+ * Cut a string to `max` characters at the nearest sentence, clause or word
+ * boundary, with an ellipsis. Mechanical and lossless in meaning: the model wrote
+ * more than the contract allows, which is a length problem, not a lie.
+ */
+export function truncateAtBoundary(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const budget = Math.max(1, max - 1);
+  const head = text.slice(0, budget);
+  const boundary = Math.max(
+    head.lastIndexOf(". "),
+    head.lastIndexOf("; "),
+    head.lastIndexOf(", "),
+    head.lastIndexOf(" "),
+  );
+  const body = boundary > budget * 0.5 ? head.slice(0, boundary) : head;
+  return `${body.trimEnd()}…`;
+}
 export function normalizeModelOutput(parsed: unknown): unknown {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return parsed;
   let out: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
@@ -43,9 +75,16 @@ export function normalizeModelOutput(parsed: unknown): unknown {
     else out.confidence = c;
   }
 
-  // 2. A reason-less abstention is still an abstention.
+  // 2. A reason-less abstention is still an abstention; an over-long one is a log
+  //    field, so it is truncated rather than failing the run.
   if (out.decision === "abstain" && out.abstain_reason === undefined) {
     out = { ...out, abstain_reason: "model abstained without stating a reason" };
+  }
+  if (typeof out.abstain_reason === "string") {
+    out = {
+      ...out,
+      abstain_reason: truncateAtBoundary(out.abstain_reason.trim(), FIELD_LIMITS.abstainReason),
+    };
   }
 
   // 3. Structural fields inside a publish: a horizon that is missing, zero,
@@ -54,6 +93,10 @@ export function normalizeModelOutput(parsed: unknown): unknown {
   const take = out.take as Record<string, unknown> | undefined;
   if (take && typeof take === "object" && !Array.isArray(take)) {
     const t: Record<string, unknown> = { ...take };
+
+    // 3a. Prose lengths. A longer title or thesis is truncated at a boundary.
+    if (typeof t.title === "string") t.title = truncateAtBoundary(t.title.trim(), FIELD_LIMITS.title);
+    if (typeof t.thesis === "string") t.thesis = truncateAtBoundary(t.thesis.trim(), FIELD_LIMITS.thesis);
 
     const h = t.horizon_days;
     const hNum = typeof h === "number" ? h : Number(h);
@@ -66,13 +109,16 @@ export function normalizeModelOutput(parsed: unknown): unknown {
     // Empty invalidation entries are not conditions; drop them, and if none
     // remain the model declined to say what would prove it wrong, so abstain.
     if (Array.isArray(t.invalidation_conditions)) {
-      t.invalidation_conditions = (t.invalidation_conditions as unknown[]).filter(
-        (c) => typeof c === "string" && c.trim().length > 0,
-      );
+      t.invalidation_conditions = (t.invalidation_conditions as unknown[])
+        .filter((c) => typeof c === "string" && c.trim().length > 0)
+        .map((c) =>
+          truncateAtBoundary(String(c).trim(), FIELD_LIMITS.invalidationCondition),
+        );
     }
 
     // An empty evidence note is prose-less, not a fabrication; name the field
-    // (or the supplied source id) it cites.
+    // (or the supplied source id) it cites. An over-long note is truncated: the
+    // citation is the content, and its character count must not cost a Take.
     if (Array.isArray(t.evidence)) {
       t.evidence = (t.evidence as unknown[]).map((e) => {
         if (e && typeof e === "object" && !Array.isArray(e)) {
@@ -80,6 +126,9 @@ export function normalizeModelOutput(parsed: unknown): unknown {
           if (typeof ev.note === "string" && ev.note.trim() === "") {
             if (typeof ev.field === "string") return { ...ev, note: `the ${ev.field} field` };
             if (typeof ev.source === "string") return { ...ev, note: `the ${ev.source} source` };
+          }
+          if (typeof ev.note === "string") {
+            return { ...ev, note: truncateAtBoundary(ev.note.trim(), FIELD_LIMITS.evidenceNote) };
           }
         }
         return e;
@@ -140,12 +189,19 @@ export function normalizeModelOutput(parsed: unknown): unknown {
         };
       }
     }
-    const cleaned = out.take as { invalidation_conditions?: unknown[] } | undefined;
+    const cleaned = out.take as { invalidation_conditions?: unknown[]; evidence?: unknown } | undefined;
     if (Array.isArray(cleaned?.invalidation_conditions) && cleaned.invalidation_conditions.length === 0) {
       return {
         decision: "abstain",
         abstain_reason: "model published without invalidation conditions",
       };
+    }
+    // A take that carries no citations is not a Take. Abstaining is honest;
+    // inventing or accepting an empty evidence set is not. A publish with no
+    // `take` at all is left for the schema, because that is a malformed reply
+    // rather than a view without support.
+    if (cleaned && (!Array.isArray(cleaned.evidence) || cleaned.evidence.length === 0)) {
+      return { decision: "abstain", abstain_reason: "model published without evidence" };
     }
   }
 

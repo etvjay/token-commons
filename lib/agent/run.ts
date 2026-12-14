@@ -52,6 +52,8 @@ export interface RunResult {
   attempts: number;
   /** What each attempt did — a timeout, a trim, or a publish downgraded to abstention. */
   attemptLog: { attempt: number; outcome: string; detail: string | null }[];
+  /** Raw model replies, present only when AGENT_DEBUG_RAW=1. */
+  rawOutputs?: { attempt: number; text: string }[];
   /** How much context the run was given, so a thin prompt is visible in the audit. */
   contextLayers?: { news: number; pools: number; rivalTakes: number; derived: number };
 }
@@ -221,6 +223,7 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
   let promptChars = 0;
   /** Full attempt trail for the audit row: the count alone explains nothing. */
   let attemptTrail: AttemptLogEntry[] = [];
+  let rawOutputs: { attempt: number; text: string }[] = [];
 
   const base: Omit<RunResult, "status" | "reason"> = {
     runId,
@@ -267,6 +270,7 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
           context_layers: result.contextLayers ?? null,
           attempts: attemptTrail,
           attempt_count: result.attempts,
+          raw_outputs: result.rawOutputs?.length ? result.rawOutputs : undefined,
           prompt_chars: promptChars,
           latency_ms: Date.now() - startedAt,
           hash_algorithm: "none",
@@ -332,6 +336,7 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
     base.attempts = outcome.attempts;
     base.problems = outcome.problems;
     attemptTrail = outcome.attemptsLog;
+    if (outcome.rawOutputs.length > 0) base.rawOutputs = outcome.rawOutputs;
     base.attemptLog = outcome.attemptsLog.map((a) => ({
       attempt: a.attempt,
       outcome: a.outcome,

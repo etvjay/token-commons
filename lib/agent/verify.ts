@@ -165,6 +165,15 @@ interface ParsedNumeral {
   tolerance: number;
   /** Direction asserted by nearby words: 1 up, -1 down, 0 none/ambiguous. */
   direction: 1 | -1 | 0;
+  /**
+   * Can this token plausibly be a falsified datum?
+   *
+   * A figure with a decimal point, a currency prefix or a k/m/b scale suffix is
+   * a measurement and must trace to the evidence. A bare integer is a count, an
+   * ordinal or a round phrase ("top 100", "100%", "three sessions"), and holding
+   * those to the snapshot produced rejections of correct prose.
+   */
+  precise: boolean;
 }
 
 function parseNumeral(raw: string): ParsedNumeral | null {
@@ -182,6 +191,7 @@ function parseNumeral(raw: string): ParsedNumeral | null {
     tolerance:
       0.5 * Math.pow(10, -decimals) * scale + 0.5 * Math.pow(10, -PROMPT_DECIMALS) * scale,
     direction: 0,
+    precise: /\$/.test(raw) || decimals > 0 || scaleMatch !== null,
   };
 }
 
@@ -259,6 +269,8 @@ function unsupportedIn(text: string, allowed: number[], extraAllowed: number[]):
   const stripped = text.replace(WINDOW_TOKEN, " ");
   const pool = [...allowed, ...extraAllowed];
   return numeralsIn(stripped)
+    // Only a figure that could be a measurement can be a falsified measurement.
+    .filter((n) => n.precise)
     .filter((n) => !pool.some((v) => matchesClaim(n, v)))
     .map((n) => n.raw.trim());
 }
@@ -292,6 +304,8 @@ export interface SuppliedEvidence {
   urls: Set<string>;
   /** Lowercased headlines, for tracing an event claim to a report. */
   reportedText: string;
+  /** Lowercased rival Take titles and openings, for tracing a *described premise*. */
+  rivalText: string;
 }
 
 export function suppliedEvidence(
@@ -313,6 +327,7 @@ export function suppliedEvidence(
       dates: new Set(),
       urls: new Set(),
       reportedText: "",
+      rivalText: "",
     };
   }
   return {
@@ -329,6 +344,9 @@ export function suppliedEvidence(
     dates: new Set(contextDates(context, snapshot)),
     urls: new Set(context.news.map((n) => n.url).filter((u): u is string => !!u)),
     reportedText: context.news.map((n) => n.headline.toLowerCase()).join(" \n "),
+    rivalText: context.rivalTakes
+      .map((t) => `${t.title} ${t.excerpt}`.toLowerCase())
+      .join(" \n "),
   };
 }
 
@@ -349,11 +367,21 @@ function attributionIsSupplied(name: string, supplied: SuppliedEvidence): boolea
 }
 
 /**
- * An event claim is admissible only when a supplied headline reports it. With no
- * news in context this is exactly the old rule: the agent cannot see any event,
- * so claiming one fails.
+ * An event claim is admissible only when the run supplied the event: a headline
+ * that reports it, or a rival Take whose premise names it.
+ *
+ * The second case matters because answering a rival is the product's premise
+ * ("the rival says an unlock adds supply"). Naming that premise is not the agent
+ * asserting the event happened, and rejecting it made correct output fail.
+ * With no news and no rival Takes this is exactly the old rule: the agent cannot
+ * see any event, so claiming one fails.
  */
 function eventIsReported(word: string, supplied: SuppliedEvidence): boolean {
+  if (reportedInText(word, supplied.reportedText)) return true;
+  return reportedInText(word, supplied.rivalText);
+}
+
+function reportedInText(word: string, haystack: string): boolean {
   // Inflection differs between the claim and the headline ("partnership" /
   // "partners", "announced" / "announces"), so try the word, its suffix-stripped
   // stem, and that stem's first six letters. All of them still have to appear in
@@ -361,7 +389,8 @@ function eventIsReported(word: string, supplied: SuppliedEvidence): boolean {
   const lower = word.toLowerCase();
   const stems = new Set<string>([lower, lower.replace(/(ing|ed|d|s)$/, "")]);
   for (const stem of [...stems]) if (stem.length > 6) stems.add(stem.slice(0, 6));
-  return [...stems].some((s) => s.length >= 4 && supplied.reportedText.includes(s));
+  if (haystack === "") return false;
+  return [...stems].some((s) => s.length >= 4 && haystack.includes(s));
 }
 
 export interface VerifyContext {

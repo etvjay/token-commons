@@ -5,6 +5,7 @@
  *   npm run agent:live -- JUP               # one token by symbol or id
  *   npm run agent:live -- --no-news         # skip the news ingest
  *   npm run agent:live -- --require-publish # exit non-zero unless a Take lands
+ *   AGENT_DEBUG_RAW=1 npm run agent:live    # also store each raw model reply
  *
  * `--require-publish` is for an acceptance check. Without it a run that publishes
  * nothing exits 0 and prints the reasons, which is right for a probe and wrong
@@ -62,9 +63,11 @@ async function main() {
     process.exit(1);
   }
 
+  const captureRaw = process.env.AGENT_DEBUG_RAW === "1";
   const adapter = resolveAdapter();
   console.log(`agent:   ${agent.name} (${agent.id})`);
   console.log(`model:   ${adapter.label}${adapter.isLanguageModel ? "" : "  <-- NOT a language model; publish runs will be stubs"}`);
+  if (captureRaw) console.log("debug:   AGENT_DEBUG_RAW=1 — raw replies go to agent_runs.prompt_meta_json.raw_outputs");
 
   const tokens = (await listTokens()).filter(
     (t) => !only || t.symbol.toLowerCase() === only.toLowerCase() || t.id === only,
@@ -108,6 +111,12 @@ async function main() {
     }
     if (r.problems.length > 0) {
       for (const p of r.problems) console.log(`       problem: ${p.code} ${p.detail}`);
+    }
+    if (captureRaw && r.rawOutputs) {
+      for (const raw of r.rawOutputs) {
+        console.log(`       --- raw attempt ${raw.attempt} (${raw.text.length} chars) ---`);
+        console.log(raw.text);
+      }
     }
   }
 

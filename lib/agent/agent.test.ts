@@ -518,11 +518,20 @@ test("a long, honest abstention reason (>400 chars) passes the schema", () => {
   assert.equal(parsed.success, true, JSON.stringify(parsed.success ? [] : parsed.error.issues));
 });
 
-test("an abstention up to 1500 chars passes; beyond is rejected", () => {
-  const ok = "x".repeat(1500);
+test("an abstention reason is a log field: capped at 4000, truncated not rejected", () => {
+  const ok = "x".repeat(4000);
   assert.equal(ModelOutputSchema.safeParse({ decision: "abstain", abstain_reason: ok }).success, true);
-  const tooLong = "x".repeat(1501);
-  assert.equal(ModelOutputSchema.safeParse({ decision: "abstain", abstain_reason: tooLong }).success, false);
+
+  // A longer reason is truncated by the normaliser so the run still records an
+  // honest abstention instead of failing on a character count.
+  const long = "This evidence is thin. ".repeat(400);
+  assert.ok(long.length > 4000);
+  const normalised = normalizeModelOutput({ decision: "abstain", abstain_reason: long }) as {
+    abstain_reason: string;
+  };
+  assert.ok(normalised.abstain_reason.length <= 4000);
+  assert.ok(normalised.abstain_reason.endsWith("…"));
+  assert.equal(ModelOutputSchema.safeParse(normalised).success, true);
 });
 
 test("a direction word at the head of the clause still governs the number", () => {
@@ -592,13 +601,21 @@ test("'7 trading days' and 'the past 7 sessions' are window labels, not claims",
   }
 });
 
-test("'24 of 30 tokens' still reads as two claims (the guard holds)", () => {
-  const r = verifyTake(
-    solTake("Only 24 of 30 tokens in this basket are trading at all, and the price here is $59.07, which is not a supplied field value."),
+test("bare counts are ordinary prose; a precise invented figure in the same sentence is not", () => {
+  // A count cannot be a falsified measurement: "top 100", "24 of 30", "100%".
+  const counts = verifyTake(
+    solTake("The top 100 holders control a large share and 24 of 30 tracked pairs traded, with the price at $59.07."),
     { snapshot: solSnapshot(), extraAllowed: [14] },
   );
-  assert.equal(r.ok, false);
-  assert.ok(r.problems.some((p) => p.code === "unsupported_numeric"));
+  assert.deepEqual(counts.problems, []);
+
+  // A decimal or currency figure still has to trace to the snapshot.
+  const precise = verifyTake(
+    solTake("The top 100 holders control the float, and volume printed $99.99B today at a price of $59.07."),
+    { snapshot: solSnapshot(), extraAllowed: [14] },
+  );
+  assert.equal(precise.ok, false);
+  assert.ok(precise.problems.some((p) => p.detail.includes("99.99")));
 });
 
 /* -------------------- the empty/zero class, on the real schema + normaliser */

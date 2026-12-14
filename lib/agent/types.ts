@@ -97,7 +97,9 @@ export const ModelOutputSchema = z
     // Any non-empty reason is acceptable, and a reasoning model may write a
     // long, genuinely honest abstention: a tight cap turns that into a failed
     // run. Keep a generous ceiling rather than a prose-length limit.
-    abstain_reason: z.string().trim().min(1).max(1500).optional(),
+    // An abstention reason is a log field, not user-facing prose: it is capped
+    // generously and truncated by the normaliser, never used to reject a run.
+    abstain_reason: z.string().trim().min(1).max(4000).optional(),
     confidence: z.number().min(0).max(1).optional(),
     take: z
       .object({

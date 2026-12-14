@@ -161,12 +161,17 @@ The schema is applied automatically on first connection. `npm run seed` fetches 
 ### Exercising the agent against the real model
 
 ```bash
-npm run agent:live            # news ingest, one run per token, then evaluate
-npm run agent:live -- JUP     # one token
+npm run agent:live                      # news ingest, one run per token, then evaluate
+npm run agent:live -- JUP               # one token
+npm run agent:live -- --require-publish # exit non-zero unless a Take lands
+AGENT_DEBUG_RAW=1 npm run agent:live    # also store each raw model reply
 ```
 
 The runner ingests publisher news, runs the agent once per registered token through the real
-pipeline, evaluates any Take it published, and prints every abstention reason in full. It never
+pipeline, evaluates any Take it published, and prints every abstention reason and attempt outcome in
+full. With `AGENT_DEBUG_RAW=1` each raw model reply is kept in
+`agent_runs.prompt_meta_json.raw_outputs` (and printed), so a live failure can be captured as a
+fixture and reproduced in `npm test` without a model key. It never
 publishes on the model's behalf: an abstention is recorded as the honest outcome it is.
 
 The agent reasons over four evidence layers, each of which it may cite by id (`news_1`, `pool_1`,

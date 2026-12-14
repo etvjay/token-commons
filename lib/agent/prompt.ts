@@ -47,7 +47,7 @@ export const AGENT_SYSTEM_PROMPT = [
   '"evidence":[{"field":"<snapshot field name>","note":"why it matters"},',
   '{"source":"<news_1|pool_1|take_1|derived_1>","note":"why it matters"}]}}',
   "",
-  "Use between 2 and 6 distinct evidence entries, strongest first, each naming either a snapshot field or a supplied context id. Every number in your prose must be one of the printed values below.",
+  "Use between 2 and 6 distinct evidence entries, strongest first, each naming either a snapshot field or a supplied context id. Give each note ONE short sentence, at most 240 characters. Every number in your prose must be one of the printed values below.",
   "",
   "Percentages are printed with their sign. When you cite one, copy it exactly as printed, including any minus sign (e.g. `-12.7657%`). If you cannot preserve the sign, put a direction word immediately next to the number (e.g. \"down 12.7657%\", \"87.2% below the high\"). A percentage with no sign and no adjacent direction word is rejected.",
 ].join("\n");

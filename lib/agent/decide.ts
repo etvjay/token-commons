@@ -66,6 +66,14 @@ export interface DecideOutcome {
   evidence: VerifiedEvidence[];
   take: DecidedTake | null;
   promptChars: number;
+  /**
+   * Raw model text per attempt, captured only when `AGENT_DEBUG_RAW=1`.
+   *
+   * A live failure is invisible without it: the schema error names a field, not
+   * the reply that produced it. Captured once, these become fixtures, and every
+   * failure is then reproducible in `npm test` with no model key.
+   */
+  rawOutputs: { attempt: number; text: string }[];
 }
 
 const MAX_ATTEMPTS = 2;
@@ -214,6 +222,8 @@ export async function decideOnEvidence(input: DecideInput): Promise<DecideOutcom
   const context = input.context ?? EMPTY_AGENT_CONTEXT;
   const horizonHintDays = input.horizonHintDays ?? DEFAULT_HORIZON_HINT;
   const attemptsLog: AttemptLogEntry[] = [];
+  const rawOutputs: { attempt: number; text: string }[] = [];
+  const captureRaw = process.env.AGENT_DEBUG_RAW === "1";
   let problems: VerificationProblem[] = [];
 
   const basePrompt = buildPrompt(snapshot, horizonHintDays, context);
@@ -229,6 +239,7 @@ export async function decideOnEvidence(input: DecideInput): Promise<DecideOutcom
     // The number of attempts made, not the number of log lines: one attempt can
     // record two facts (a trim and then a verify, or a downgrade).
     attempts: attemptsLog.reduce((max, a) => Math.max(max, a.attempt), 0),
+    rawOutputs,
     problems,
     attemptsLog,
     evidence: [],
@@ -248,6 +259,7 @@ export async function decideOnEvidence(input: DecideInput): Promise<DecideOutcom
         allowedNumbers: suppliedEvidence(snapshot, context).numbers,
       });
       raw = res.text;
+      if (captureRaw) rawOutputs.push({ attempt, text: raw.slice(0, 40_000) });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       if (isModelTimeout(err) && attempt < MAX_ATTEMPTS) {

@@ -367,18 +367,19 @@ test("a figure printed inside a supplied headline may be cited", () => {
   assert.deepEqual(r.problems, [], JSON.stringify(r.problems));
 });
 
-test("a figure that appears in no supplied headline is still rejected", () => {
+test("a precise figure that appears in no supplied headline is still rejected", () => {
   const ctx = buildAgentContext({
     snapshot: snapshot(),
     events: [event({ title: "Jupiter fee vote draws 1,200,000 ballots" })],
+    pool: pool(),
   });
   const out = parsedTake({
     thesis:
-      "The vote drew 4,500,000 ballots, while the 24h change is -0.3791% and the 7d change is -0.2822%, so price itself is flat.",
+      "The vote drew $4.5M in ballots, while the 24h change is -0.3791% and the 7d change is -0.2822%, so price itself is flat.",
   });
   const r = verifyTake(out, { snapshot: snapshot(), context: ctx, extraAllowed: [14] });
   assert.equal(r.ok, false);
-  assert.ok(r.problems.some((p) => p.detail.includes("4,500,000")));
+  assert.ok(r.problems.some((p) => p.detail.includes("4.5M")), JSON.stringify(r.problems));
 });
 
 test("an invented publisher in an attribution fails", () => {
@@ -717,6 +718,105 @@ test("an agent Take stores its compiled predicate and mixed evidence kinds", asy
   const kinds = (ev.rows as { kind: string }[]).map((r) => r.kind);
   assert.deepEqual(kinds, ["author_claim", "external_source", "onchain_metric"]);
   await client.end();
+});
+
+/* ------------------------------- length and schema: mechanical, never fatal */
+
+/**
+ * A Take must not die on a character count, an empty evidence array, or a bare
+ * integer in a note. All three consumed live attempts on 14 Dec while carrying no
+ * semantic content: SOL's view was destroyed three times by string lengths.
+ */
+
+test("a 300-character evidence note publishes truncated, not abstained", async () => {
+  const longNote = `${"The deepest pool is small against the market cap ".repeat(8)}done.`;
+  assert.ok(longNote.length > 300);
+  const outcome = await decideOnEvidence({
+    snapshot: snapshot(),
+    context: context(),
+    adapter: stubAdapter(
+      publishJson({
+        evidence: [
+          { source: "pool_1", note: longNote },
+          { field: "price_change_percentage_24h", note: "flat short window" },
+        ],
+      }),
+    ),
+  });
+  assert.equal(outcome.status, "published", JSON.stringify(outcome.problems));
+});
+
+test("an over-long title, thesis and invalidation condition are truncated too", async () => {
+  const outcome = await decideOnEvidence({
+    snapshot: snapshot(),
+    context: context(),
+    adapter: stubAdapter(
+      publishJson({
+        title: `JUP is quiet ${"and the book is thin ".repeat(12)}`,
+        thesis: `The 24h change is -0.3791% and the 7d change is -0.2822%. ${"This sentence is padding for length. ".repeat(160)}`,
+        invalidation_conditions: [`the 7d change turns positive ${"while volume expands ".repeat(20)}`],
+      }),
+    ),
+  });
+  assert.equal(outcome.status, "published", JSON.stringify(outcome.problems));
+  assert.ok((outcome.take?.title.length ?? 0) <= 160);
+  assert.ok((outcome.take?.thesis.length ?? 0) <= 4000);
+  assert.ok((outcome.take?.invalidationConditions[0].length ?? 0) <= 240);
+});
+
+test("a publish with no evidence array abstains instead of failing the schema", async () => {
+  const outcome = await decideOnEvidence({
+    snapshot: snapshot(),
+    context: context(),
+    adapter: stubAdapter(publishJson({ evidence: [] })),
+  });
+  assert.equal(outcome.status, "abstained");
+  assert.equal(outcome.reason, "model published without evidence");
+});
+
+test("a bare integer in a note is prose; an invented decimal price is not", () => {
+  const ok = verifyTake(
+    parsedTake({
+      evidence: [
+        { field: "price_change_percentage_24h", note: "top 100 holders, 100% of the float, 24 sessions" },
+        { source: "pool_1", note: "depth" },
+      ],
+    }),
+    { snapshot: snapshot(), context: context(), extraAllowed: [14] },
+  );
+  assert.deepEqual(ok.problems, [], JSON.stringify(ok.problems));
+
+  const bad = verifyTake(
+    parsedTake({
+      evidence: [
+        { field: "price_change_percentage_24h", note: "the price printed $0.2876 in the book" },
+        { source: "pool_1", note: "depth" },
+      ],
+    }),
+    { snapshot: snapshot(), context: context(), extraAllowed: [14] },
+  );
+  assert.equal(bad.ok, false);
+  assert.ok(bad.problems.some((p) => p.detail.includes("0.2876")));
+});
+
+test("a rival Take's premise may be named without asserting the event happened", () => {
+  // The live JUP run was rejected for the word "unlock" while describing exactly
+  // this rival: "the unlock adds supply into a thin book".
+  const out = parsedTake({
+    thesis:
+      "The rival Take argues an unlock adds supply into a thin book, but the 7d change is -0.2822% and the 24h change is -0.3791%, so the snapshot shows no move for that supply to explain.",
+  });
+  const r = verifyTake(out, { snapshot: snapshot(), context: context(), extraAllowed: [14] });
+  assert.deepEqual(r.problems, [], JSON.stringify(r.problems));
+});
+
+test("an event word in no supplied headline and no rival Take still fails", () => {
+  const out = parsedTake({
+    thesis:
+      "After the announced partnership the 24h change is -0.3791% and the 7d change is -0.2822%, which is a description padded to meet the length floor.",
+  });
+  const r = verifyTake(out, { snapshot: snapshot(), context: context(), extraAllowed: [14] });
+  assert.ok(r.problems.some((p) => p.code === "unsupported_event"));
 });
 
 /* --------------------------------------- a signed forecast is not a zero move */
