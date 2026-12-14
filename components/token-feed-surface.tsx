@@ -94,6 +94,9 @@ export function TokenFeedSurface({
   const [sort, setSort] = useState<FeedSort>(initialFeed.sort);
   const [filter, setFilter] = useState<FilterKind>("all");
   const [timeline, setTimeline] = useState<FeedItem[]>(initialFeed.timeline);
+  const [railChallenges, setRailChallenges] = useState<FeedChallenge[]>(() =>
+    challengesOf(initialFeed.timeline),
+  );
   const [counts, setCounts] = useState(initialFeed.counts);
   const [page, setPage] = useState(initialFeed.page);
   const [dataNotes, setDataNotes] = useState(initialFeed.dataNotes);
@@ -128,12 +131,16 @@ export function TokenFeedSurface({
   }, []);
 
   const feedEndpoint = useCallback(
-    (targetSort: FeedSort, cursor: string | null) => {
+    (targetSort: FeedSort, cursor: string | null, kinds: FilterKind) => {
       const qs = new URLSearchParams({
         sort: targetSort,
         limit: String(page.limit || 25),
       });
       if (cursor) qs.set("cursor", cursor);
+      // A single-kind view is fetched as a single kind, not filtered after the
+      // page was cut: the server then returns an unbroken series of that kind
+      // (for market rows, one entry per UTC day and no per-page market bound).
+      if (kinds !== "all") qs.set("kind", kinds);
       return `/api/tokens/${encodeURIComponent(token.network)}/${encodeURIComponent(
         token.address,
       )}/feed?${qs.toString()}`;
@@ -142,17 +149,18 @@ export function TokenFeedSurface({
   );
 
   const reloadFeed = useCallback(
-    async (targetSort: FeedSort) => {
+    async (targetSort: FeedSort, kinds: FilterKind = "all") => {
       setLoadingFeed(true);
       setFeedError(null);
       try {
-        const res = await fetch(feedEndpoint(targetSort, null), { cache: "no-store" });
+        const res = await fetch(feedEndpoint(targetSort, null, kinds), { cache: "no-store" });
         const json = (await res.json()) as TokenFeedPayload & { error?: string };
         if (!res.ok) {
           setFeedError(json.error ?? `could not load feed (${res.status})`);
           return;
         }
         setTimeline(json.timeline);
+        if (kinds === "all") setRailChallenges(challengesOf(json.timeline));
         setCounts(json.counts);
         setPage(json.page);
         setDataNotes(json.dataNotes);
@@ -168,7 +176,13 @@ export function TokenFeedSurface({
   async function switchSort(nextSort: FeedSort) {
     if (nextSort === sort && !feedError) return;
     setSort(nextSort);
-    await reloadFeed(nextSort);
+    await reloadFeed(nextSort, filter);
+  }
+
+  async function selectFilter(nextFilter: FilterKind) {
+    if (nextFilter === filter) return;
+    setFilter(nextFilter);
+    await reloadFeed(sort, nextFilter);
   }
 
   async function loadMore() {
@@ -176,7 +190,7 @@ export function TokenFeedSurface({
     setLoadingMore(true);
     setFeedError(null);
     try {
-      const res = await fetch(feedEndpoint(sort, page.nextCursor), { cache: "no-store" });
+      const res = await fetch(feedEndpoint(sort, page.nextCursor, filter), { cache: "no-store" });
       const json = (await res.json()) as TokenFeedPayload & { error?: string };
       if (!res.ok) {
         setFeedError(json.error ?? `could not load next page (${res.status})`);
@@ -187,6 +201,12 @@ export function TokenFeedSurface({
         const appended = json.timeline.filter((i) => !existing.has(`${i.kind}:${i.id}`));
         return [...prev, ...appended];
       });
+      if (filter === "all") {
+        setRailChallenges((prev) => {
+          const seen = new Set(prev.map((c) => c.id));
+          return [...prev, ...challengesOf(json.timeline).filter((c) => !seen.has(c.id))];
+        });
+      }
       setCounts(json.counts);
       setPage(json.page);
     } catch (err) {
@@ -309,13 +329,10 @@ export function TokenFeedSurface({
     return map;
   }, [timeline]);
 
-  const feedChallenges = useMemo<FeedChallenge[]>(() => {
-    const out: FeedChallenge[] = [];
-    for (const item of timeline) {
-      if (item.kind === "challenge") out.push(item.challenge);
-    }
-    return out;
-  }, [timeline]);
+  // The Discussion rail is token-level, not page-level: it keeps the challenges
+  // from the unfiltered stream so narrowing the timeline to Takes or Market does
+  // not make the rail claim the token has no objections (#70).
+  const feedChallenges = railChallenges;
 
   const visibleTimeline = useMemo(
     () => (filter === "all" ? timeline : timeline.filter((i) => i.kind === filter)),
@@ -345,7 +362,7 @@ export function TokenFeedSurface({
               onCancel={() => setComposerMode(null)}
               onPublished={async () => {
                 setComposerMode(null);
-                await reloadFeed(sort);
+                await reloadFeed(sort, filter);
                 router.refresh();
               }}
             />
@@ -378,7 +395,7 @@ export function TokenFeedSurface({
               <h2 className="text-[15px] font-semibold text-ink-100">Timeline</h2>
               <span className="tnum text-[11px] text-ink-500">
                 {counts.rootTakes} takes · {counts.forks} forks · {counts.challenges} challenges ·{" "}
-                {counts.events} events · {counts.marketUpdates} snapshots
+                {counts.events} events · {counts.marketDays} market days
               </span>
             </div>
 
@@ -407,7 +424,7 @@ export function TokenFeedSurface({
                 <button
                   key={f.key}
                   type="button"
-                  onClick={() => setFilter(f.key)}
+                  onClick={() => void selectFilter(f.key)}
                   className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
                     filter === f.key
                       ? "border-violet-500/50 bg-violet-500/15 text-violet-300"
@@ -483,6 +500,15 @@ export function TokenFeedSurface({
             </div>
           )}
 
+          {page.marketRowsOmitted > 0 ? (
+            <p className="tnum text-[10.5px] leading-relaxed text-ink-500">
+              {page.marketRowsOmitted} further market{" "}
+              {page.marketRowsOmitted === 1 ? "day" : "days"} in this page&apos;s range are left out
+              so Takes, forks and challenges keep their place. The Market filter shows the
+              unbroken daily series.
+            </p>
+          ) : null}
+
           {showsMarketUpdates ? <DataAttribution source="market" /> : null}
 
           {page.hasMore ? (
@@ -522,10 +548,10 @@ export function TokenFeedSurface({
           onChallengeCreated={(target) => {
             // Prefill trade panel via direction(stance, "challenge") — no order created (D-015).
             openTradeForTake(target, "challenge", false);
-            void reloadFeed(sort);
+            void reloadFeed(sort, filter);
           }}
           onResponseSaved={() => {
-            void reloadFeed(sort);
+            void reloadFeed(sort, filter);
           }}
         />
 
@@ -603,7 +629,20 @@ export function TokenFeedSurface({
   );
 }
 
+/** Every challenge a page of the stream carries, for the token-level side rail. */
+function challengesOf(items: readonly FeedItem[]): FeedChallenge[] {
+  return items.flatMap((item) => (item.kind === "challenge" ? [item.challenge] : []));
+}
+
 /* --------------------------------------------------------------- stream rows */
+
+/** How far apart the two observations a day's move spans actually are (#70). */
+function intervalLabel(seconds: number): string {
+  const hours = seconds / 3600;
+  if (hours < 1) return `${Math.max(1, Math.round(seconds / 60))}m`;
+  if (hours < 48) return `${Number.isInteger(hours) ? hours : hours.toFixed(1)}h`;
+  return `${Math.round(hours / 24)}d`;
+}
 
 function StreamRow({
   item,
@@ -625,39 +664,57 @@ function StreamRow({
   onFocusChallengeItem: (challenge: FeedChallenge) => void;
 }) {
   if (item.kind === "market_update") {
-    const u = item.update;
+    // One entry per UTC day (#70): the row names the day, the close it prices,
+    // and the two observations its move is measured between. A day with no
+    // prior-day observation states no move rather than a zero, and a historical
+    // close is never dressed up as a current price.
+    const day = item.day;
+    const close = day.last;
+    const isPastDay = day.day < new Date().toISOString().slice(0, 10);
     return (
-      <article className="flex flex-col gap-1.5 px-4 py-3">
+      <article data-feed-item="market-day" className="flex flex-col gap-1.5 px-4 py-3">
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
           <span className="tnum text-ink-500">{relativeTime(item.at)}</span>
           <Badge>market</Badge>
-          {u.stale ? <Badge tone="amber">stale</Badge> : null}
-          <span className="tnum text-[13px] font-semibold text-ink-100">
-            {u.priceUsd === null ? "unavailable" : usd(u.priceUsd)}
+          <span className="tnum text-[10.5px] font-medium uppercase tracking-wide text-ink-400">
+            {day.day} · day
           </span>
-          {u.change24hPct !== null ? (
-            <span
-              className={`tnum font-medium ${
-                u.change24hPct >= 0 ? "text-jade-400" : "text-rose-400"
-              }`}
-            >
-              {pct(u.change24hPct)} 24h
+          {!isPastDay && close.stale ? <Badge tone="amber">stale</Badge> : null}
+          <span className="tnum text-[13px] font-semibold text-ink-100">
+            {close.priceUsd === null ? "unavailable" : usd(close.priceUsd)}
+          </span>
+          <span className="text-[10px] text-ink-500">close</span>
+          {day.changePct !== null && day.intervalSeconds !== null ? (
+            <>
+              <span
+                className={`tnum font-medium ${
+                  day.changePct >= 0 ? "text-jade-400" : "text-rose-400"
+                }`}
+              >
+                {pct(day.changePct)}
+              </span>
+              <span className="text-ink-500">vs prior close · {intervalLabel(day.intervalSeconds)}</span>
+            </>
+          ) : (
+            <span className="text-ink-500">
+              {day.prior
+                ? "no move stated — close or prior price missing"
+                : "no prior-day observation — no move stated"}
             </span>
-          ) : null}
-          {u.volume24hUsd !== null ? (
-            <span className="tnum text-ink-400">vol {compact(u.volume24hUsd)}</span>
+          )}
+          {close.volume24hUsd !== null ? (
+            <span className="tnum text-ink-400">vol {compact(close.volume24hUsd)}</span>
           ) : null}
         </div>
         <div className="tnum flex flex-wrap items-center gap-2 text-[10.5px] text-ink-500">
-          <span>{u.provider}</span>
+          <span>
+            summarises {day.day} 00:00–24:00 UTC · {day.observations}{" "}
+            {day.observations === 1 ? "observation" : "observations"}
+          </span>
           <span>·</span>
-          <span>retrieved {isoDate(u.retrievedAt)}</span>
-          {u.observedAt ? (
-            <>
-              <span>·</span>
-              <span>observed {isoDate(u.observedAt)}</span>
-            </>
-          ) : null}
+          <span>{close.provider}</span>
+          <span>·</span>
+          <span>retrieved {isoDate(close.retrievedAt)}</span>
         </div>
       </article>
     );

@@ -36,6 +36,16 @@ import {
  *   - Ordering never reads endorsements or support amounts (D-017). `latest` is
  *     strictly chronological; `active` orders by recency of real activity (new
  *     Take, new challenge, new fork, new event, or market snapshot).
+ *
+ * Market rows are day summaries, not ticks (#70). A token polled hourly used to
+ * produce one `market_update` per snapshot, so a page of 25 could be 20 price
+ * prints and no Takes — the product's actual subject pushed off its own surface,
+ * and self-reinforcing because every page view captured another snapshot. The
+ * stream now carries at most one `market_update` per UTC day per token, and a
+ * page composes at most `MARKET_ROWS_PER_PAGE_MAX` of them, so arguments cannot
+ * be crowded out. `market_snapshots` rows are untouched: the coalescing is
+ * presentation, and each day entry states the observation window it summarises
+ * and the two observations its move spans rather than inventing a move.
  */
 
 export type FeedSort = "latest" | "active";
@@ -63,6 +73,15 @@ export function isFeedItemKind(value: string): value is FeedItemKind {
 export const DEFAULT_FEED_LIMIT = 25;
 export const MAX_FEED_LIMIT = 100;
 
+/**
+ * Market rows are one per UTC day (#70); a page never carries more than this
+ * many, whatever its `limit`, so a timeline cannot become a price ticker.
+ */
+export const MARKET_ROWS_PER_PAGE_MAX = 10;
+
+/** …and never more than this share of a page, so arguments keep the majority. */
+export const MARKET_PAGE_SHARE = 0.4;
+
 /** A snapshot older than this is reported as stale rather than current. */
 export const STALE_AFTER_SECONDS = 15 * 60;
 
@@ -78,6 +97,49 @@ export interface MarketUpdate {
   change24hPct: number | null;
   volume24hUsd: number | null;
   marketCapUsd: number | null;
+}
+
+/**
+ * One UTC day of market observations, summarised as a single timeline entry
+ * (#70). `observations` counts the snapshots inside the day; `first` and `last`
+ * are real observations from that day, never interpolated. `changePct` is the
+ * close-to-close move against the previous day's last observation and is null
+ * when there is no previous-day observation or no price on either side — a
+ * single point is never turned into a move, and a missing day is never a zero.
+ */
+export interface MarketDaySummary {
+  /** UTC calendar day this entry summarises, `YYYY-MM-DD`. */
+  day: string;
+  /** Inclusive start of the summarised window (00:00:00 UTC of `day`). */
+  windowStart: string;
+  /** Exclusive end of the summarised window (00:00:00 UTC of the next day). */
+  windowEnd: string;
+  /** Snapshots taken inside the window. Always at least 1. */
+  observations: number;
+  /** Earliest observation inside the window. */
+  first: MarketUpdate;
+  /** Latest observation inside the window — the day's close, also `update`. */
+  last: MarketUpdate;
+  /** The previous UTC day's last observation, the move's basis. Null when that day had none. */
+  prior: MarketUpdate | null;
+  /** Seconds between `prior` and `last`; null without a `prior`. */
+  intervalSeconds: number | null;
+  /** Close-to-close percent move across `intervalSeconds`; null when unmeasurable. */
+  changePct: number | null;
+}
+
+export const MARKET_DAY_ID_PREFIX = "market-day:";
+
+/** Stream id for a coalesced day entry, e.g. `market-day:2026-12-14`. */
+export function marketDayId(day: string): string {
+  return `${MARKET_DAY_ID_PREFIX}${day}`;
+}
+
+/** The UTC day a stream id names, or null when it is not a day entry. */
+export function parseMarketDayId(id: string): string | null {
+  if (!id.startsWith(MARKET_DAY_ID_PREFIX)) return null;
+  const day = id.slice(MARKET_DAY_ID_PREFIX.length);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
 }
 
 export interface SourcedProvenance {
@@ -139,6 +201,9 @@ export type FeedItem =
       id: string;
       at: string;
       provenance: SourcedProvenance;
+      /** The UTC-day summary this entry stands for (#70). */
+      day: MarketDaySummary;
+      /** The day's closing observation, kept for readers of the single row. */
       update: MarketUpdate;
     }
   | {
@@ -179,12 +244,22 @@ export interface FeedPageMeta {
   cursor: string | null;
   nextCursor: string | null;
   hasMore: boolean;
+  /**
+   * Market day entries this page's range held but did not show, because the
+   * per-page market bound gives those slots to Takes, forks and challenges
+   * (#70). They are disclosed rather than silently dropped; `?kind=market_update`
+   * returns the unbroken daily series.
+   */
+  marketRowsOmitted: number;
 }
 
 export interface TokenFeedCounts {
   rootTakes: number;
   events: number;
+  /** Market snapshots stored for this token, not the number of day entries. */
   marketUpdates: number;
+  /** Distinct UTC days with at least one snapshot — the timeline's market rows. */
+  marketDays: number;
   /** Display metadata, explicitly not a truth score. */
   challenges: number;
   forks: number;
@@ -364,6 +439,10 @@ export function parseFeedQueryParams(searchParams: URLSearchParams): ParseFeedQu
 /**
  * Chronological stream (`sort=latest`) over all five feed kinds.
  *
+ * Market snapshots collapse to one `market_update` per UTC day (#70): the entry
+ * is keyed `market-day:YYYY-MM-DD` and sits at the day's last observation. The
+ * snapshots themselves are untouched — this is how the timeline presents them.
+ *
  * Notice that neither `take_endorsements` nor `support_intents` appears
  * anywhere in this query (D-017).
  */
@@ -377,10 +456,11 @@ export const FEED_STREAM_LATEST_SQL = `
   UNION ALL
 
   SELECT 'market_update'::text AS kind,
-         s.id AS id,
-         s.retrieved_at AS at
+         '${MARKET_DAY_ID_PREFIX}' || to_char(timezone('UTC', s.retrieved_at), 'YYYY-MM-DD') AS id,
+         MAX(s.retrieved_at) AS at
     FROM market_snapshots s
    WHERE s.token_id = $1
+   GROUP BY to_char(timezone('UTC', s.retrieved_at), 'YYYY-MM-DD')
 
   UNION ALL
 
@@ -413,7 +493,8 @@ export const FEED_STREAM_LATEST_SQL = `
  *
  * Takes and forks are ordered by the latest of their own publication, their
  * latest challenge, or their latest fork. Neither `take_endorsements` nor
- * `support_intents` is read (D-017).
+ * `support_intents` is read (D-017). Market snapshots collapse to one row per
+ * UTC day exactly as in `sort=latest` (#70).
  */
 export const FEED_STREAM_ACTIVE_SQL = `
   SELECT 'token_event'::text AS kind,
@@ -425,10 +506,11 @@ export const FEED_STREAM_ACTIVE_SQL = `
   UNION ALL
 
   SELECT 'market_update'::text AS kind,
-         s.id AS id,
-         s.retrieved_at AS at
+         '${MARKET_DAY_ID_PREFIX}' || to_char(timezone('UTC', s.retrieved_at), 'YYYY-MM-DD') AS id,
+         MAX(s.retrieved_at) AS at
     FROM market_snapshots s
    WHERE s.token_id = $1
+   GROUP BY to_char(timezone('UTC', s.retrieved_at), 'YYYY-MM-DD')
 
   UNION ALL
 
@@ -547,15 +629,122 @@ function toMarketUpdate(snapshot: StoredSnapshot, now: number): MarketUpdate {
   };
 }
 
+/** Kinds whose rows are arguments — attributed claims, never capped per page. */
+const ARGUMENT_KINDS = ["take", "fork", "challenge"] as const satisfies readonly FeedItemKind[];
+
+/** The candidate groups a page is composed from, each fetched on its own budget. */
+const FEED_CANDIDATE_GROUPS: readonly (readonly FeedItemKind[])[] = [
+  ARGUMENT_KINDS,
+  ["token_event"],
+  ["market_update"],
+];
+
+/** Market rows a page may carry: bounded in absolute terms and by page share (#70). */
+export function marketRowsPerPage(limit: number): number {
+  return Math.max(1, Math.min(MARKET_ROWS_PER_PAGE_MAX, Math.floor(limit * MARKET_PAGE_SHARE)));
+}
+
 /**
- * Fetch one keyset-paginated slice of `(kind, id, at)` entries from the unified
- * token stream. Fetches `limit + 1` rows so `hasMore` is exact without a
- * second count query.
+ * Fetch one keyset-paginated slice of `(kind, id, at)` entries for a single kind
+ * group, `limit + 1` rows deep so the caller knows whether the group continues.
  *
  * `kinds` narrows the stream inside the query, before `LIMIT`, so a filtered
- * page holds `limit` rows of the requested kinds rather than whatever survived
- * a slice taken first. Filtering here never changes an item's `at`, the
- * ordering, or the token-level counts.
+ * page holds rows of the requested kinds rather than whatever survived a slice
+ * taken first. Filtering here never changes an item's `at`, the ordering, or the
+ * token-level counts.
+ */
+async function queryStreamGroup(
+  db: FeedQueryable,
+  args: {
+    tokenId: string;
+    sort: FeedSort;
+    cursor: FeedCursor | null;
+    limit: number;
+    kinds: readonly FeedItemKind[];
+  },
+): Promise<{ rows: FeedStreamEntry[]; truncated: boolean }> {
+  const inner = args.sort === "active" ? FEED_STREAM_ACTIVE_SQL : FEED_STREAM_LATEST_SQL;
+  const fetchLimit = args.limit + 1;
+
+  const kindParams = args.kinds.map((_, i) => `$${i + (args.cursor ? 5 : 3)}`).join(", ");
+
+  const sql = args.cursor
+    ? `SELECT kind, id, to_char(timezone('UTC', at), 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+         FROM (${inner}) AS stream
+        WHERE (at < $2::timestamptz OR (at = $2::timestamptz AND id < $3::text))
+          AND kind IN (${kindParams})
+        ORDER BY at DESC, id DESC
+        LIMIT $4`
+    : `SELECT kind, id, to_char(timezone('UTC', at), 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+         FROM (${inner}) AS stream
+        WHERE kind IN (${kindParams})
+        ORDER BY at DESC, id DESC
+        LIMIT $2`;
+
+  const params = args.cursor
+    ? [args.tokenId, args.cursor.at, args.cursor.id, fetchLimit, ...args.kinds]
+    : [args.tokenId, fetchLimit, ...args.kinds];
+
+  const res = await db.query<FeedStreamEntry>(sql, params);
+  const truncated = res.rows.length > args.limit;
+  return { rows: truncated ? res.rows.slice(0, args.limit) : res.rows, truncated };
+}
+
+function compareFeedEntriesDesc(a: FeedStreamEntry, b: FeedStreamEntry): number {
+  if (a.at !== b.at) return a.at < b.at ? 1 : -1;
+  if (a.id !== b.id) return a.id < b.id ? 1 : -1;
+  return 0;
+}
+
+/**
+ * Compose one page from per-kind candidate groups (#70).
+ *
+ * Arguments and events are taken in chronological order without a cap, so a
+ * page of arguments can never be all ticks; market rows are dropped once
+ * `marketCap` of them have been placed, and a market row is the only thing this
+ * function ever drops. Because the walk stops on the last emitted entry, every
+ * row it skipped by cap sits above the next cursor and is deliberately retired —
+ * exactly the ticks the page exists to summarise away.
+ */
+export function composeFeedPage(
+  groups: ReadonlyArray<{ rows: FeedStreamEntry[]; truncated: boolean }>,
+  opts: { limit: number; marketCap: number },
+): { entries: FeedStreamEntry[]; hasMore: boolean; marketRowsOmitted: number } {
+  const merged = groups.flatMap((g) => g.rows).sort(compareFeedEntriesDesc);
+  const entries: FeedStreamEntry[] = [];
+  let marketRows = 0;
+  let dropped = 0;
+
+  for (const entry of merged) {
+    if (entries.length >= opts.limit) break;
+    if (entry.kind === "market_update") {
+      if (marketRows >= opts.marketCap) {
+        dropped += 1;
+        continue;
+      }
+      marketRows += 1;
+    }
+    entries.push(entry);
+  }
+
+  return {
+    entries,
+    // A dropped row means the stream continues past what this page kept, and a
+    // row never examined below the cursor means the same: in both cases the
+    // next page has something to fetch.
+    hasMore: groups.some((g) => g.truncated) || dropped > 0 || entries.length < merged.length,
+    marketRowsOmitted: dropped,
+  };
+}
+
+/**
+ * Fetch one keyset-paginated page of `(kind, id, at)` entries from the unified
+ * token stream, composed so market rows stay bounded and arguments keep their
+ * place (#70).
+ *
+ * Each kind group is fetched `limit + 1` rows deep below the cursor, then
+ * composed. A client that named `kinds` gets exactly those groups, and a
+ * market-only request gets the full page of day entries rather than the cull.
  */
 export async function queryFeedStreamPage(
   db: FeedQueryable,
@@ -566,38 +755,29 @@ export async function queryFeedStreamPage(
     limit: number;
     kinds?: readonly FeedItemKind[] | null;
   },
-): Promise<{ entries: FeedStreamEntry[]; hasMore: boolean }> {
-  const inner = args.sort === "active" ? FEED_STREAM_ACTIVE_SQL : FEED_STREAM_LATEST_SQL;
-  const fetchLimit = args.limit + 1;
+): Promise<{ entries: FeedStreamEntry[]; hasMore: boolean; marketRowsOmitted: number }> {
+  const requested = args.kinds && args.kinds.length > 0 ? new Set(args.kinds) : null;
+  const groups = FEED_CANDIDATE_GROUPS.map((group) =>
+    group.filter((kind) => !requested || requested.has(kind)),
+  ).filter((group) => group.length > 0);
 
-  const kinds = args.kinds && args.kinds.length > 0 ? args.kinds : null;
-  const kindParams = kinds
-    ? kinds.map((_, i) => `$${i + (args.cursor ? 5 : 3)}`).join(", ")
-    : null;
+  const results = await Promise.all(
+    groups.map((kinds) =>
+      queryStreamGroup(db, {
+        tokenId: args.tokenId,
+        sort: args.sort,
+        cursor: args.cursor,
+        limit: args.limit,
+        kinds,
+      }),
+    ),
+  );
 
-  const sql = args.cursor
-    ? `SELECT kind, id, to_char(timezone('UTC', at), 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
-         FROM (${inner}) AS stream
-        WHERE (at < $2::timestamptz OR (at = $2::timestamptz AND id < $3::text))${
-          kindParams ? ` AND kind IN (${kindParams})` : ""
-        }
-        ORDER BY at DESC, id DESC
-        LIMIT $4`
-    : `SELECT kind, id, to_char(timezone('UTC', at), 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
-         FROM (${inner}) AS stream${
-           kindParams ? `\n        WHERE kind IN (${kindParams})` : ""
-         }
-        ORDER BY at DESC, id DESC
-        LIMIT $2`;
+  // A request that asks only for market rows asked for ticks; only a mixed page
+  // needs the cap that keeps ticks from crowding arguments out.
+  const marketCap = requested && requested.size === 1 ? args.limit : marketRowsPerPage(args.limit);
 
-  const params = args.cursor
-    ? [args.tokenId, args.cursor.at, args.cursor.id, fetchLimit, ...(kinds ?? [])]
-    : [args.tokenId, fetchLimit, ...(kinds ?? [])];
-
-  const res = await db.query<FeedStreamEntry>(sql, params);
-  const hasMore = res.rows.length > args.limit;
-  const entries = hasMore ? res.rows.slice(0, args.limit) : res.rows;
-  return { entries, hasMore };
+  return composeFeedPage(results, { limit: args.limit, marketCap });
 }
 
 export async function queryFeedCounts(
@@ -620,6 +800,10 @@ export async function queryFeedCounts(
      SELECT 'market_updates'::text AS k, COUNT(*)::int AS n
        FROM market_snapshots WHERE token_id = $1
      UNION ALL
+     SELECT 'market_days'::text AS k,
+            COUNT(DISTINCT to_char(timezone('UTC', retrieved_at), 'YYYY-MM-DD'))::int AS n
+       FROM market_snapshots WHERE token_id = $1
+     UNION ALL
      SELECT 'endorsements'::text AS k, COUNT(*)::int AS n
        FROM take_endorsements e JOIN takes t ON t.id = e.take_id WHERE t.token_id = $1`,
     [tokenId],
@@ -632,6 +816,7 @@ export async function queryFeedCounts(
     challenges: byKey.get("challenges") ?? 0,
     events: byKey.get("events") ?? 0,
     marketUpdates: byKey.get("market_updates") ?? 0,
+    marketDays: byKey.get("market_days") ?? 0,
     endorsements: byKey.get("endorsements") ?? 0,
   };
 }
@@ -684,18 +869,142 @@ async function hydrateEvents(db: FeedQueryable, ids: string[]): Promise<Map<stri
   );
 }
 
-async function hydrateSnapshots(
+const DAY_MS = 86_400_000;
+
+function utcDayStartMs(day: string): number {
+  return Date.parse(`${day}T00:00:00.000Z`);
+}
+
+function shiftUtcDay(day: string, delta: number): string {
+  return new Date(utcDayStartMs(day) + delta * DAY_MS).toISOString().slice(0, 10);
+}
+
+function roundPct(value: number): number {
+  return Math.round(value * 10_000) / 10_000;
+}
+
+interface MarketDayAggregateRow {
+  day: string;
+  observations: number;
+  first_at: Date | string;
+  last_at: Date | string;
+}
+
+/**
+ * Hydrate coalesced `market-day:YYYY-MM-DD` entries into day summaries (#70).
+ *
+ * One aggregate query counts each day's observations and names its first and
+ * last retrieval time; one fetch pulls those boundary snapshots; the previous
+ * UTC day's last observation comes from the same range, which is why the range
+ * starts a day early. Days with no snapshot never appear — the stream never
+ * emits them — and a day whose predecessor has no snapshot reports
+ * `changePct: null` rather than a zero or a fabricated multi-day move.
+ */
+async function hydrateMarketDays(
   db: FeedQueryable,
+  tokenId: string,
   ids: string[],
   now: number,
-): Promise<Map<string, MarketUpdate>> {
-  if (ids.length === 0) return new Map();
-  const ph = inPlaceholders(ids.length);
-  const res = await db.query<StoredSnapshot>(
-    `SELECT * FROM market_snapshots WHERE id IN (${ph})`,
-    ids,
+): Promise<Map<string, MarketDaySummary>> {
+  const days = [
+    ...new Set(ids.map(parseMarketDayId).filter((d): d is string => d !== null)),
+  ].sort();
+  if (days.length === 0) return new Map();
+
+  const aggregates = await db.query<MarketDayAggregateRow>(
+    `SELECT to_char(timezone('UTC', retrieved_at), 'YYYY-MM-DD') AS day,
+            COUNT(*)::int AS observations,
+            MIN(retrieved_at) AS first_at,
+            MAX(retrieved_at) AS last_at
+       FROM market_snapshots
+      WHERE token_id = $1
+        AND retrieved_at >= $2::timestamptz
+        AND retrieved_at < $3::timestamptz
+      GROUP BY to_char(timezone('UTC', retrieved_at), 'YYYY-MM-DD')`,
+    [
+      tokenId,
+      `${shiftUtcDay(days[0], -1)}T00:00:00.000Z`,
+      `${shiftUtcDay(days[days.length - 1], 1)}T00:00:00.000Z`,
+    ],
   );
-  return new Map(res.rows.map((s) => [s.id, toMarketUpdate(s, now)]));
+  if (aggregates.rows.length === 0) return new Map();
+
+  const stamps = new Set<string>();
+  for (const row of aggregates.rows) {
+    stamps.add(toIsoRequired(row.first_at as unknown as Date | string));
+    stamps.add(toIsoRequired(row.last_at as unknown as Date | string));
+  }
+  const stampList = [...stamps];
+  const edges = await db.query<StoredSnapshot>(
+    `SELECT * FROM market_snapshots
+      WHERE token_id = $1 AND retrieved_at IN (${inPlaceholders(stampList.length, 2)})`,
+    [tokenId, ...stampList],
+  );
+
+  // Snapshots sharing a retrieval time are ordered by id, matching the stream's
+  // `(at, id)` tie-break so first/last agree with the row the entry sits at.
+  const byStamp = new Map<string, StoredSnapshot[]>();
+  for (const row of edges.rows) {
+    const stamp = toIsoRequired(row.retrieved_at as unknown as Date | string);
+    const list = byStamp.get(stamp) ?? [];
+    list.push(row);
+    byStamp.set(stamp, list);
+  }
+  const orderedAt = (stamp: string): StoredSnapshot[] =>
+    (byStamp.get(stamp) ?? []).slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+
+  const aggregatesByDay = new Map(aggregates.rows.map((row) => [row.day, row]));
+  const summaries = new Map<string, MarketDaySummary>();
+
+  for (const day of days) {
+    const agg = aggregatesByDay.get(day);
+    if (!agg) continue;
+
+    const firstStamp = toIsoRequired(agg.first_at as unknown as Date | string);
+    const lastStamp = toIsoRequired(agg.last_at as unknown as Date | string);
+    const firstRow = orderedAt(firstStamp)[0];
+    const lastRows = orderedAt(lastStamp);
+    const lastRow = lastRows[lastRows.length - 1];
+    if (!firstRow || !lastRow) continue;
+
+    const priorAgg = aggregatesByDay.get(shiftUtcDay(day, -1));
+    const priorStamp = priorAgg
+      ? toIsoRequired(priorAgg.last_at as unknown as Date | string)
+      : null;
+    const priorRows = priorStamp ? orderedAt(priorStamp) : [];
+    const priorRow = priorRows.length > 0 ? priorRows[priorRows.length - 1] : undefined;
+
+    const first = toMarketUpdate(firstRow, now);
+    const last = toMarketUpdate(lastRow, now);
+    const prior = priorRow ? toMarketUpdate(priorRow, now) : null;
+
+    const intervalSeconds = prior
+      ? Math.round((Date.parse(last.retrievedAt) - Date.parse(prior.retrievedAt)) / 1000)
+      : null;
+    const changePct =
+      prior &&
+      intervalSeconds !== null &&
+      intervalSeconds > 0 &&
+      prior.priceUsd !== null &&
+      prior.priceUsd !== 0 &&
+      last.priceUsd !== null
+        ? roundPct((last.priceUsd / prior.priceUsd - 1) * 100)
+        : null;
+
+    summaries.set(marketDayId(day), {
+      day,
+      windowStart: `${day}T00:00:00.000Z`,
+      windowEnd: `${shiftUtcDay(day, 1)}T00:00:00.000Z`,
+      observations: Number(agg.observations),
+      first,
+      last,
+      prior,
+      intervalSeconds,
+      changePct,
+    });
+  }
+
+  return summaries;
 }
 
 async function hydrateTakes(
@@ -942,25 +1251,26 @@ async function hydrateChallenges(
  */
 export async function hydrateFeedEntries(
   db: FeedQueryable,
+  tokenId: string,
   entries: FeedStreamEntry[],
   now: number,
 ): Promise<FeedItem[]> {
   const eventIds: string[] = [];
-  const snapshotIds: string[] = [];
+  const marketDayIds: string[] = [];
   const takeIds: string[] = [];
   const challengeIds: string[] = [];
 
   for (const e of entries) {
     if (e.kind === "token_event") eventIds.push(e.id);
-    else if (e.kind === "market_update") snapshotIds.push(e.id);
+    else if (e.kind === "market_update") marketDayIds.push(e.id);
     else if (e.kind === "take" || e.kind === "fork") takeIds.push(e.id);
     else if (e.kind === "challenge") challengeIds.push(e.id);
   }
 
-  const [eventsById, snapshotsById, takesById, challengesById, linkedEventsByTake] =
+  const [eventsById, marketDaysById, takesById, challengesById, linkedEventsByTake] =
     await Promise.all([
       hydrateEvents(db, eventIds),
-      hydrateSnapshots(db, snapshotIds, now),
+      hydrateMarketDays(db, tokenId, marketDayIds, now),
       hydrateTakes(db, takeIds),
       hydrateChallenges(db, challengeIds),
       listLinkedEventsForTakes(takeIds, db),
@@ -988,23 +1298,24 @@ export async function hydrateFeedEntries(
         event,
       });
     } else if (entry.kind === "market_update") {
-      const update = snapshotsById.get(entry.id);
-      if (!update) continue;
+      const day = marketDaysById.get(entry.id);
+      if (!day) continue;
       timeline.push({
         kind: "market_update",
-        id: update.snapshotId,
+        id: entry.id,
         at: entry.at,
         provenance: {
           kind: "sourced",
-          provider: update.provider,
-          sourceEndpoint: update.sourceEndpoint,
-          sourceRef: update.snapshotId,
+          provider: day.last.provider,
+          sourceEndpoint: day.last.sourceEndpoint,
+          sourceRef: entry.id,
           sourceUrl: null,
-          observedAt: update.observedAt,
-          retrievedAt: update.retrievedAt,
+          observedAt: day.last.observedAt,
+          retrievedAt: day.last.retrievedAt,
           isDemo: false,
         },
-        update,
+        day,
+        update: day.last,
       });
     } else if (entry.kind === "take") {
       const loaded = takesById.get(entry.id);
@@ -1137,7 +1448,7 @@ export async function buildTokenFeed(
   // the stream immediately; on cursor pages, run in parallel because any new
   // snapshot sits strictly ahead of the cursor and cannot shift this page.
   let market: MarketView;
-  let streamPage: { entries: FeedStreamEntry[]; hasMore: boolean };
+  let streamPage: { entries: FeedStreamEntry[]; hasMore: boolean; marketRowsOmitted: number };
   let counts: TokenFeedCounts;
 
   if (cursor) {
@@ -1155,7 +1466,7 @@ export async function buildTokenFeed(
   }
 
   const now = deps.now();
-  const timeline = await hydrateFeedEntries(deps.db, streamPage.entries, now);
+  const timeline = await hydrateFeedEntries(deps.db, token.id, streamPage.entries, now);
 
   const lastEntry = streamPage.entries[streamPage.entries.length - 1];
   const nextCursor =
@@ -1180,6 +1491,7 @@ export async function buildTokenFeed(
   const dataNotes = [
     "Challenge, fork, and endorsement counts are display metadata, not truth or accuracy scores.",
     "Takes, forks, and challenges are attributed claims, never verified facts.",
+    "Market rows summarise one UTC day each; every entry states the window it covers and the two observations its move is measured between.",
     `Market snapshots older than ${Math.round(STALE_AFTER_SECONDS / 60)} minutes are labelled stale and are not presented as current.`,
   ];
   if (timeline.some((item) => item.provenance.isDemo)) {
@@ -1224,6 +1536,7 @@ export async function buildTokenFeed(
       cursor: options.rawCursor ?? (cursor ? encodeFeedCursor(cursor) : null),
       nextCursor,
       hasMore: streamPage.hasMore,
+      marketRowsOmitted: streamPage.marketRowsOmitted,
     },
     counts,
     dataNotes,
