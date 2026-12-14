@@ -4,8 +4,14 @@ on:
   pull_request:
   push:
     branches: [master]
+  # The hourly economic clock (#63, #68). One job, two steps: capture a snapshot per
+  # token for this UTC hour, then open and settle every notional pool that is due.
+  schedule:
+    - cron: "7 * * * *"
+  # So a person can run it once after configuring the secrets, instead of waiting.
+  workflow_dispatch:
 
-# Three jobs, on purpose:
+# Four jobs, on purpose:
 #   build — must pass. Typecheck, the test suite and the production build.
 #   mcp   — must pass. The MCP package's own typecheck and tests, which are the
 #           only thing enforcing that its tool descriptions keep stating the
@@ -15,6 +21,10 @@ on:
 #           moving while #28 is open: the agent still abstains on every run, so
 #           the Take criterion cannot pass yet. A red eval should inform a
 #           reviewer, not veto a pull request, until that lands.
+#   hourly — the scheduled economics job (#63, #68), on the cron above. It skips
+#           cleanly and exits 0 when its secrets are absent, so an unconfigured
+#           repository has a green job that says what is missing rather than a red
+#           one nobody reads. See README → Scheduled jobs.
 #
 # The environment values below are dummies for the runner only. Nothing here is
 # a real credential, and the workflow must never contain one.
@@ -139,6 +149,43 @@ jobs:
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY || "/dev/stdout", out);
             console.log(out);
           '
+
+  # One hourly job with two steps, deliberately not two jobs: both steps need the same
+  # database, both are cheap, and a second workflow editing this file is a merge conflict
+  # waiting to happen.
+  #
+  # The secrets are read into the environment and never echoed. With none configured both
+  # steps print what is missing and exit 0 — a scheduled job that goes red every hour for
+  # lack of a secret teaches people to ignore it.
+  hourly:
+    name: Hourly snapshots and settlement sweep
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Only on the clock, or when someone asks for it: the steps write to the configured
+    # database, and a pull request must never do that.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    env:
+      DATABASE_URL: ${{ secrets.TOKEN_COMMONS_DATABASE_URL }}
+      COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+      COINGECKO_PLAN: ${{ secrets.COINGECKO_PLAN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # A settlement up to an hour late is fine. A pool that never settles is not, which
+      # is what this job exists to fix.
+      - name: Capture this hour's market snapshots
+        run: npm run snapshot:all
+
+      - name: Open and settle every due pool
+        run: npm run ledger:sweep
 
   # The MCP package is a separate npm project with its own dependencies, its own
   # typecheck and its own test list, so it gets its own job rather than being

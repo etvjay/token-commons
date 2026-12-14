@@ -88,6 +88,7 @@ function snapshot(): StoredSnapshot {
     observed_at: "2026-12-14T11:59:00.000Z",
     retrieved_at: "2026-12-14T11:59:30.000Z",
     source_endpoint: "/coins/markets?ids=solana",
+    capture_kind: "page_view",
   };
 }
 

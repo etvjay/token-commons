@@ -70,6 +70,8 @@ export interface StoredSnapshot {
   observed_at: string | null;
   retrieved_at: string;
   source_endpoint: string;
+  /** `page_view` or `scheduled` (#63). Defaults to `page_view` for older rows. */
+  capture_kind: string;
 }
 
 /** Parse a jsonb column whether the driver hands back an object or a string. */

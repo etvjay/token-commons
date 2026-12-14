@@ -120,6 +120,8 @@ lib/
   coingecko.ts   server-side market client
   market.ts      freshness-aware market reads
   evaluate.ts    forecast evaluation (never uses endorsement count)
+  snapshots.ts   hourly scheduled market captures, idempotent per UTC hour (#63)
+  ledger-sweep.ts  the clock that opens and settles due pools (#68)
   auth.ts        nonce + ed25519 verification
   session.ts     HMAC-signed session cookie
   devnet-swap.ts CPMM quote, instruction build, simulation, confirmation
@@ -141,9 +143,71 @@ A Take is scored only after its declared horizon, and only against the forecast 
 - No data point at the horizon → `inconclusive` / `no_horizon_data`, and the Take stays open for retry.
 - Otherwise → `met` / `not_met`, scoring the metric the Take named (`lib/metrics.ts`) against its value **at the horizon**, not at evaluation time.
 
-The horizon value comes from `/coins/{id}/market_chart/range` for metrics with a published series (price, market cap, 24h volume) and from the stored `/coins/markets` snapshot nearest the horizon for the rest. `methodology_json` records the metric id, the payload field path, the resolved values, the horizon instant, the point used and the endpoint that supplied it, so the verdict can be re-derived from the stored row alone.
+The horizon value comes from `/coins/{id}/market_chart/range` for metrics with a published series (price, market cap, 24h volume) and from the stored `/coins/markets` snapshot nearest the horizon (±12h) for the rest. `methodology_json` records the metric id, the payload field path, the resolved values, the horizon instant, the point used and the endpoint that supplied it, so the verdict can be re-derived from the stored row alone.
+
+Those snapshots are taken hourly by [`npm run snapshot:all`](#scheduled-jobs-the-economic-clock), not only when somebody opens a page, and each one records which it was: `observed.capture_kind` is `scheduled` when the hourly job supplied the value and `page_view` when a reader's snapshot did.
 
 **Endorsement count is never an input.** Popularity is not correctness.
+
+---
+
+## Scheduled jobs (the economic clock)
+
+Two commands, both idempotent, run in that order by one hourly GitHub Actions job
+(`.github/workflows/ci.yml`, `schedule: cron "7 * * * *"`). A settlement up to an hour late is
+acceptable; a pool that pays out promptly is not worth a long-running worker.
+
+```bash
+npm run snapshot:all   # one market snapshot per token, at most once per UTC hour
+npm run ledger:sweep   # open every due settlement, then settle every closed dispute window
+```
+
+**`npm run snapshot:all` (#63).** A Take on `market_cap_rank`, `fdv_usd`, `circulating_supply` or
+`high_24h_usd` settles from the stored snapshot nearest its horizon, because CoinGecko publishes no
+history series for those fields. If the only snapshots that exist are the ones a page view happened
+to take, a pool refunds *because nobody looked* — which is not a settlement rule anyone can defend.
+
+The command writes exactly one `market_snapshots` row per token per UTC hour. Idempotency is
+structural rather than a guard around the write: the row id is
+`snap_sched_<YYYYMMDDHH>_<tokenId>`, so a second run in the same hour collides on the primary key and
+inserts nothing, and the run reports it as `already captured this hour` instead of claiming a write it
+did not make. The ±12h tolerance is kept as a fallback for metrics with no series.
+
+Every scheduled row is marked `capture_kind = 'scheduled'`; a page-view snapshot keeps the column's
+default, `page_view`. The horizon read copies that into `take_evaluations.methodology_json`, so a
+verdict states which kind of evidence settled it.
+
+**`npm run ledger:sweep` (#68).** For every Take that holds deposits: open a `pending` settlement once
+its horizon has passed and no settlement row exists, then settle it once `settles_at` has passed and
+it is still `pending`, re-reading the verdict at that moment. A verdict corrected inside the 72h
+dispute window therefore settles on the final reading while `opened_on_outcome` keeps the original.
+
+The sweep holds no arithmetic. The cutoff, the dispute window, the pro-rata split, the 20% rake and
+the `status = 'pending'` guard on the UPDATE all stay in `lib/pool-ledger.ts`; the sweep only decides
+when to call it. It prints what it opened, settled, refunded, skipped and is still waiting for, with
+counts, and a second identical run in the same minute writes nothing and says `No changes`.
+
+Both steps are notional end to end: a deposit is a row, a payout is a number in a `jsonb` column, and
+neither command can reach a chain, a wallet or a signing helper (`lib/api/no-funds.test.ts` asserts
+that structurally).
+
+### Secrets that enable the hourly job
+
+| Repository secret | Needed by | What it does |
+|---|---|---|
+| `TOKEN_COMMONS_DATABASE_URL` | both steps | The database the app already uses. The schema is applied on first connection, so a fresh database works from the first run. |
+| `COINGECKO_API_KEY` | `snapshot:all` | The provider credential. Without it the capture step skips instead of failing. |
+| `COINGECKO_PLAN` | `snapshot:all` | `demo` (default) or `pro`. It must match the key's tier: a Pro key sent to the demo host is a 401 that looks like a bad key. |
+
+**With any of them missing, the affected step prints what is missing and why, and exits 0.** A
+scheduled job that goes red every hour for lack of a secret is a job people learn to ignore — the same
+failure mode the advisory eval harness has (#67). `workflow_dispatch` runs the same job once by hand,
+which is how to check it after configuring the secrets; GitHub only fires `schedule` on the default
+branch.
+
+The sweep needs only the database — it reads a verdict that is already stored and never calls the
+provider — so with a database configured and no provider key, the snapshot step skips and the sweep
+still runs.
 
 ---
 
@@ -301,6 +365,7 @@ Built and reachable in this repository:
 - Contribution support: server-resolved recipient → exact transfer → on-chain verification → confirmed receipt
 - Wallet & activity screen (`/wallet`): verified wallets, payout wallet choice, and your own trade receipts and support payments
 - In-app notifications (`/notifications`) when someone challenges or forks your Take, written best effort after the challenge or fork lands. No email, no push
+- An hourly job (`.github/workflows/ci.yml`) that captures one snapshot per token per UTC hour and sweeps the notional pool ledger — opening settlements at the horizon and settling them once the 72h dispute window closes (`npm run snapshot:all`, `npm run ledger:sweep`)
 - Rate limiting on Take creation and agent runs (in-process, per account and per token)
 - A bounded research agent the operator can run: it reasons over the snapshot plus reported news, pool liquidity, competing Takes and derived facts, cites every claim by id, publishes a Take with a compiled forecast, or records why it abstained
 
