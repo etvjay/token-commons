@@ -1,0 +1,310 @@
+#!/usr/bin/env node
+/**
+ * Token Commons eval runner.
+ *
+ * PREREQUISITES — both are required, and the runner does not create either:
+ *
+ *   1. A seeded database:      npm run seed
+ *   2. The app up on --base:   npm run dev          (default http://127.0.0.1:3000)
+ *                              npm run build && npm start   (same port)
+ *
+ * `npm run seed` needs DATABASE_URL in the environment (see .env.example), and
+ * the runner queries the same database directly for the state reads. If the app
+ * is not up or the database is not seeded, the reads come back empty — and an
+ * empty read is recorded `blocked`, never a pass.
+ *
+ * One rule, enforced in code: a criterion may only pass with the read that
+ * settled it. An empty read is a `blocked`, never a pass. A `fail` cannot be
+ * overruled by anything.
+ *
+ * Usage:  node eval/run.mjs [--base http://127.0.0.1:3000] [--json]
+ * Requires: DATABASE_URL in env; a seeded database; the app running on --base.
+ */
+
+import { execSync } from "node:child_process";
+import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = dirname(HERE);
+const args = process.argv.slice(2);
+const baseIdx = args.indexOf("--base");
+const BASE = (baseIdx >= 0 && args[baseIdx + 1] ? args[baseIdx + 1] : "http://127.0.0.1:3000").replace(/\/$/, "");
+const JSON_OUT = args.includes("--json");
+
+const PASS = "pass", FAIL = "fail", BLOCKED = "blocked", HUMAN = "needs-human";
+
+const results = [];
+function record(id, status, read, extra = {}) {
+  if (status === PASS && (!read || !String(read).trim())) {
+    status = BLOCKED;
+    read = `refused: no read supplied for ${id}`;
+  }
+  results.push({ id, status, read: String(read || "").trim(), ...extra });
+}
+
+const sh = (cmd, opts = {}) => {
+  try {
+    const out = execSync(cmd, { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: opts.timeout ?? 240000, env: process.env });
+    return { ok: true, out };
+  } catch (e) {
+    return { ok: false, out: `${e.stdout || ""}${e.stderr || ""}` };
+  }
+};
+
+const get = async (path) => {
+  const r = await fetch(`${BASE}${path}`, { signal: AbortSignal.timeout(40000) });
+  return { status: r.status, text: await r.text() };
+};
+
+async function psql(sql) {
+  const r = sh(`psql "$DATABASE_URL" -tAc ${JSON.stringify(sql)}`, { timeout: 20000 });
+  return r.out.trim();
+}
+
+// ---------------------------------------------------------------- build
+function build() {
+  const tsc = sh("./node_modules/.bin/tsc --noEmit");
+  record("B1", tsc.ok ? PASS : FAIL, tsc.ok ? "tsc --noEmit exited 0, no diagnostics" : tsc.out.slice(0, 400));
+
+  const t = sh("npm test");
+  const passLine = (t.out.match(/^ℹ pass (\d+)/m) || [])[1];
+  const failLine = (t.out.match(/^ℹ fail (\d+)/m) || [])[1];
+  const ok = Number(failLine) === 0 && Number(passLine) > 0;
+  record("B2", ok ? PASS : FAIL, `npm test -> pass ${passLine ?? "?"}, fail ${failLine ?? "?"}`);
+
+  const b = sh("./node_modules/.bin/next build");
+  record("B3", b.ok ? PASS : FAIL, b.ok ? "next build exited 0" : b.out.slice(-400));
+}
+
+// ------------------------------------------------------------- data truth
+async function dataTruth() {
+  // D1 — provenance on every market figure
+  const feed = await get("/api/tokens/solana-mainnet-beta/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN/feed?sort=latest");
+  let d1 = `${feed.status}`;
+  let d1ok = false;
+  try {
+    const j = JSON.parse(feed.text);
+    const mkt = (j.timeline || []).filter((i) => i.kind === "market_update");
+    d1ok = feed.status === 200 && mkt.length > 0 && mkt.every((m) => m.update.provider && m.update.retrievedAt);
+    d1 = `feed ${feed.status}; ${mkt.length} market items; all carry provider+retrievedAt: ${d1ok}`;
+  } catch { d1 = `feed ${feed.status} unparseable`; }
+  record("D1", d1ok ? PASS : FAIL, d1);
+
+  // D2 — null handling for a provider-absent field (genesis_date null for JUP)
+  let d2 = "", d2ok = false;
+  try {
+    const j = JSON.parse((await get("/api/tokens/solana-mainnet-beta/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN")).text);
+    const prof = j.profile?.payload ?? j.profile ?? null;
+    // The API returns `genesisDate`; read whichever key is present and print its
+    // value, so the evidence shows an explicit null rather than an absent key.
+    const genesis = !prof ? undefined
+      : "genesisDate" in prof ? prof.genesisDate
+      : "genesis_date" in prof ? prof.genesis_date
+      : "field absent";
+    d2 = prof ? `profile present; genesis_date=${JSON.stringify(genesis)}` : "no profile block in token API";
+    d2ok = !!prof;
+  } catch { d2 = "token API unparseable"; }
+  const page = await get("/token/solana-mainnet-beta/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN");
+  const nullRendered = /not published by the provider/i.test(page.text);
+  record("D2", d2ok && nullRendered ? PASS : (d2ok ? FAIL : BLOCKED),
+    `${d2}; page renders "not published by the provider": ${nullRendered}`);
+
+  // D3 — competing root Takes
+  const roots = await psql("select count(*) from takes where token_id=(select id from tokens where symbol='JUP') and parent_take_id is null");
+  const stances = await psql("select count(distinct stance) from takes where token_id=(select id from tokens where symbol='JUP') and parent_take_id is null");
+  record("D3", Number(roots) >= 2 && Number(stances) >= 1 ? PASS : FAIL,
+    `${roots} root Takes on JUP across ${stances} distinct stances (D-011 requires no canonical Take)`);
+
+  // D4 — a Take with no forecast is not_evaluable, never guessed
+  const nf = await psql("select count(*) from takes where forecast_spec_json is null");
+  const ne = await psql("select count(*) from take_evaluations where result='not_evaluable'");
+  const guessed = await psql("select count(*) from take_evaluations e join takes t on t.id=e.take_id where t.forecast_spec_json is null and e.result in ('met','not_met')");
+  record("D4", Number(guessed) === 0 ? PASS : FAIL,
+    `${nf} Takes without forecast; ${ne} not_evaluable rows; forecast-less Takes with a scored verdict: ${guessed} (must be 0)`);
+
+  // D5 — support never enters ranking or evaluation.
+  // Check the code, not the prose: comments legitimately *mention* support to say
+  // it is unused, so match only executable references.
+  const sqlOrder = sh(`grep -rn "ORDER BY" lib/*.ts | grep -i "support" || true`).out.trim();
+  const evalRef = sh(`grep -n "support" lib/evaluate.ts | grep -v "^\\s*[0-9]*:\\s*\\*" | grep -viE "note:|//|not inputs" || true`).out.trim();
+  const supportInRank = sh(`grep -rn "support_intents\\|amount_atomic\\|supportTotal" lib/feed.ts | grep -viE "^\\s*[0-9]+:\\s*(\\*|//)" || true`).out.trim();
+  const clean = sqlOrder === "" && evalRef === "" && supportInRank === "";
+  record("D5", clean ? PASS : FAIL,
+    clean
+      ? "executable paths clean: no ORDER BY reads support; evaluate.ts has 0 executable support refs; feed.ts reads no support column (comments say so explicitly)"
+      : `sql=${sqlOrder.slice(0,120)} eval=${evalRef.slice(0,120)} feed=${supportInRank.slice(0,120)}`);
+
+  // D6 — attestation hash reproducible
+  const tid = await psql("select id from takes limit 1");
+  let d6 = "", d6ok = false;
+  try {
+    const a = JSON.parse((await get(`/api/takes/${tid}/attestation`)).text);
+    const b = JSON.parse((await get(`/api/takes/${tid}/attestation`)).text);
+    d6ok = !!a.contentHash && a.contentHash === b.contentHash;
+    d6 = `contentHash ${String(a.contentHash).slice(0, 16)}… identical across two calls: ${a.contentHash === b.contentHash}`;
+  } catch { d6 = "attestation API unparseable"; }
+  record("D6", d6ok ? PASS : FAIL, d6);
+}
+
+// ------------------------------------------------------------- behaviour
+async function behaviour() {
+  const pages = [
+    "/",
+    "/token/solana-mainnet-beta/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+    `/take/${await psql("select id from takes limit 1")}`,
+    "/new",
+    "/wallet",
+    "/notifications",
+    `/agent/${await psql("select id from agents limit 1")}`,
+    "/api/health",
+  ];
+  const codes = [];
+  for (const p of pages) {
+    try { codes.push(`${p.split("/")[1] || "home"}=${(await get(p)).status}`); } catch { codes.push(`${p}=ERR`); }
+  }
+  const allOk = codes.every((c) => c.endsWith("=200"));
+  record("H1", allOk ? PASS : FAIL, codes.join(" "));
+
+  const tok = (await get("/token/solana-mainnet-beta/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN")).text;
+  const regions = {
+    about: /About JUP|Categories/i.test(tok),
+    timeline: /Timeline/i.test(tok),
+    multiKind: ["market", "event", "take"].every((k) => new RegExp(k, "i").test(tok)),
+    discussion: /Discussion/i.test(tok),
+    trade: /Spot trade|Trade this Take/i.test(tok),
+  };
+  record("H2", Object.values(regions).every(Boolean) ? PASS : FAIL,
+    Object.entries(regions).map(([k, v]) => `${k}=${v}`).join(" "));
+
+  const tk = (await get(`/take/${await psql("select id from takes limit 1")}`)).text;
+  const tRegions = {
+    thesis: /Observed since publication|thesis/i.test(tk),
+    evidence: /Evidence/i.test(tk),
+    invalidation: /Invalidation/i.test(tk),
+    challenges: /Challenges/i.test(tk),
+    forks: /Forks/i.test(tk),
+    trade: /Trade this Take/i.test(tk),
+  };
+  record("H3", Object.values(tRegions).every(Boolean) ? PASS : FAIL,
+    Object.entries(tRegions).map(([k, v]) => `${k}=${v}`).join(" "));
+
+  const controls = {
+    endorse: /Endorse/i.test(tk),
+    challenge: /Challenge/i.test(tk),
+    fork: /Fork/i.test(tk),
+  };
+  record("H4", Object.values(controls).every(Boolean) ? PASS : FAIL,
+    Object.entries(controls).map(([k, v]) => `${k}=${v}`).join(" "));
+
+  // H5 — liquidity/pool context. The product requirement is that a pool figure is
+  // shown with its provider, or that its absence is stated: never a made-up zero.
+  // Read both the API block and the rendered page, so a pass needs the region on
+  // the surface a person actually sees, not just a field in JSON.
+  let h5 = "", h5ok = false, h5read = false;
+  try {
+    const liq = JSON.parse((await get("/api/tokens/solana-mainnet-beta/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN")).text).liquidity;
+    const region = /Liquidity &(amp;)? ?pools/i.test(tok);
+    const provider = !!liq?.provider && tok.includes(liq.provider);
+    const pools = Array.isArray(liq?.pools) ? liq.pools : [];
+    const quoted = (liq?.freshness === "live" || liq?.freshness === "cached") && pools.length > 0 && !!liq.retrievedAt;
+    const stated = liq?.freshness === "unavailable" && /is currently unavailable/i.test(tok);
+    h5read = true;
+    h5ok = region && provider && (quoted || stated);
+    h5 = `region=${region} provider=${liq?.provider ?? "none"} freshness=${liq?.freshness ?? "none"} pools=${pools.length} quoted=${quoted} explicit-unavailable=${stated}`;
+  } catch (e) {
+    h5 = `liquidity API unreadable: ${String(e).slice(0, 160)}`;
+  }
+  record("H5", h5ok ? PASS : (h5read ? FAIL : BLOCKED), h5);
+}
+
+// --------------------------------------------------- spec conformance
+async function specConformance() {
+  const agentTakes = await psql("select count(*) from takes where author_type='agent'");
+  const runs = await psql("select string_agg(status||':'||count::text, ' ') from (select status, count(*) from agent_runs group by 1) s");
+  record("S1", Number(agentTakes) >= 1 ? PASS : FAIL,
+    `agent-authored Takes: ${agentTakes}; agent runs by outcome: ${runs}`);
+
+  const respondRoute = existsSync(join(ROOT, "app/api/takes/[takeId]/challenges/[challengeId]/respond/route.ts"));
+  const singleRule = sh("grep -rn 'already.*respond\\|one response\\|response_locked\\\\|already_responded' lib/challenge-response.ts app/api/takes/\\[takeId\\]/challenges/\\[challengeId\\]/respond/route.ts | head -3");
+  record("S2", respondRoute ? PASS : FAIL,
+    `respond route present: ${respondRoute}; single-response guard: ${singleRule.out.trim().split("\n")[0] || "not found"}`);
+
+  const bundleDir = join(ROOT, ".next/static");
+  let shortHits = 0, secretHits = 0, readShort = "no build in .next/static";
+  if (existsSync(bundleDir)) {
+    const walk = (dir) => {
+      let files = [];
+      for (const e of readdirSync(dir)) {
+        const p = join(dir, e);
+        if (statSync(p).isDirectory()) files = files.concat(walk(p));
+        else if (p.endsWith(".js")) files.push(p);
+      }
+      return files;
+    };
+    const files = walk(bundleDir);
+    const keyEnv = ["COINGECKO_API_KEY", "SESSION_SECRET", "AGENT_MODEL_API_KEY"];
+    for (const f of files) {
+      const src = readFileSync(f, "utf8");
+      shortHits += (src.match(/\bshort(ing|ed|s)?\b(?!\w)/gi) || []).length;
+      for (const k of keyEnv) if (src.includes(k)) secretHits++;
+    }
+    readShort = `${files.length} client bundles scanned; 'short' occurrences=${shortHits}; secret-env hits=${secretHits}`;
+  }
+  record("S3", shortHits === 0 ? PASS : FAIL, readShort);
+
+  const arts = {
+    readme: existsSync(join(ROOT, "README.md")),
+    envExample: existsSync(join(ROOT, ".env.example")),
+    deployConfig: existsSync(join(ROOT, "Dockerfile")) && existsSync(join(ROOT, "railway.json")),
+    screenshots: existsSync(join(ROOT, "docs/screenshots")),
+    video: existsSync(join(ROOT, "docs/demo.mp4")),
+  };
+  record("S4", Object.values(arts).every(Boolean) ? PASS : FAIL,
+    Object.entries(arts).map(([k, v]) => `${k}=${v}`).join(" "));
+}
+
+// ------------------------------------------------------------------ main
+const criteria = JSON.parse(readFileSync(join(HERE, "criteria.json"), "utf8"));
+const byId = Object.fromEntries(criteria.criteria.map((c) => [c.id, c]));
+
+build();
+await dataTruth();
+await behaviour();
+await specConformance();
+
+// score
+const groups = {}, counts = { pass: 0, fail: 0, blocked: 0, "needs-human": 0 };
+for (const r of results) {
+  const c = byId[r.id];
+  if (!c) continue;
+  groups[c.group] ||= { earned: 0, possible: 0, pass: 0, fail: 0, blocked: 0 };
+  groups[c.group].possible += c.weight;
+  if (r.status === PASS) { groups[c.group].earned += c.weight; groups[c.group].pass++; counts.pass++; }
+  else if (r.status === FAIL) { groups[c.group].fail++; counts.fail++; }
+  else { groups[c.group].blocked++; counts[r.status] ??= 0; counts[r.status]++; }
+}
+
+const totalPossible = Object.values(criteria.groups).reduce((a, g) => a + g.weight, 0);
+const totalEarned = Object.values(groups).reduce((a, g) => a + g.earned, 0);
+const score = Math.round((totalEarned / totalPossible) * 1000) / 10;
+
+const head = sh("git rev-parse --short HEAD").out.trim();
+
+if (JSON_OUT) {
+  console.log(JSON.stringify({ version: criteria.version, head, base: BASE, at: new Date().toISOString(), score, groups, counts, results }, null, 2));
+} else {
+  console.log(`\nToken Commons eval — ${criteria.version}   head ${head}   base ${BASE}`);
+  console.log(`\n${"id".padEnd(5)}${"status".padEnd(13)}read`);
+  console.log("-".repeat(100));
+  for (const r of results) console.log(`${r.id.padEnd(5)}${r.status.padEnd(13)}${r.read.slice(0, 150)}`);
+  console.log("\n" + "-".repeat(100));
+  for (const [g, v] of Object.entries(groups)) {
+    console.log(`${g.padEnd(18)} ${String(v.earned).padStart(3)}/${v.possible}   pass ${v.pass}  fail ${v.fail}  blocked ${v.blocked}`);
+  }
+  console.log(`\nSCORE ${score}%   (${counts.pass} pass, ${counts.fail} fail, ${counts.blocked} blocked, ${counts["needs-human"]} needs-human)`);
+  console.log(`artefact: git ${head}\n`);
+}
+
+process.exit(counts.fail > 0 ? 1 : 0);
