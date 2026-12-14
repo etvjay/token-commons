@@ -107,10 +107,13 @@ function latestIso(values: (string | null | undefined)[]): string | null {
  * absence is honest emptiness or an unavailable news layer; see
  * `newsProvenance`.
  */
-export function eventSources(events: readonly TokenEvent[]): Provenance {
+export function eventSources(
+  events: readonly TokenEvent[],
+  prefix: "events" | "news" = "events",
+): Provenance {
   const byProvider = new Map<string, { provider: string; times: (string | null | undefined)[] }>();
   for (const e of events) {
-    const key = `news:${slug(e.source_provider)}`;
+    const key = `${prefix}:${slug(e.source_provider)}`;
     const bucket = byProvider.get(key) ?? { provider: e.source_provider, times: [] };
     bucket.times.push(e.retrieved_at);
     byProvider.set(key, bucket);
@@ -138,7 +141,7 @@ export function newsProvenance(
   events: readonly TokenEvent[],
   health: readonly NewsSourceHealthRow[],
 ): Provenance {
-  if (events.length > 0) return eventSources(events);
+  if (events.length > 0) return eventSources(events, "news");
 
   if (health.length === 0) {
     return {

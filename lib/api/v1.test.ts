@@ -310,9 +310,9 @@ test("feed provenance reports the market freshness and one entry per publisher",
   );
 
   const keys = Object.keys(payload.provenance).sort();
-  assert.deepEqual(keys, ["market", "news:cointelegraph", "news:the-defiant", "takes"]);
+  assert.deepEqual(keys, ["events:cointelegraph", "events:the-defiant", "market", "takes"]);
   assert.equal(payload.provenance.market.freshness, "live");
-  assert.equal(payload.provenance["news:the-defiant"].retrieved_at, "2026-12-14T09:00:00.000Z");
+  assert.equal(payload.provenance["events:the-defiant"].retrieved_at, "2026-12-14T09:00:00.000Z");
   // The feed itself is untouched: the API adds provenance, it does not rebuild.
   assert.equal(payload.timeline.length, 0);
   assert.equal(payload.counts.events, 1);

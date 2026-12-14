@@ -27,7 +27,7 @@ const provenanceEntry = {
 const provenance = {
   type: "object",
   description:
-    "One entry per source that contributed to the response. Keys are stable per route (`market`, `takes`, `liquidity`, `news:<publisher>`, `evidence:<provider>`, `evaluation`, `criterion`). A route that aggregates several sources never collapses them into one field, because a fresh price must not vouch for a stale pool read.",
+    "One entry per source that contributed to the response. Keys are stable per route (`market`, `takes`, `liquidity`, `events:<publisher>` in the feed, `news:<publisher>` in the news route, `evidence:<provider>`, `evaluation`, `criterion`). A route that aggregates several sources never collapses them into one field, because a fresh price must not vouch for a stale pool read.",
   additionalProperties: { $ref: "#/components/schemas/ProvenanceEntry" },
 } as const;
 
