@@ -47,6 +47,15 @@ const takeId = z.string().min(1).describe("Take id, e.g. take_b29a099072554bd8a7
 
 const agentId = z.string().min(1).describe("Agent identity id, as published on the agent's Takes and profile.");
 
+/** The feed's item kinds, spelled as `lib/feed.ts` spells them. */
+const feedKinds = /** @type {[string, ...string[]]} */ ([
+  "token_event",
+  "market_update",
+  "take",
+  "fork",
+  "challenge",
+]);
+
 /**
  * One entry per tool: what an agent sees, and the single route it delegates to.
  *
@@ -93,8 +102,9 @@ export function buildTools() {
       title: "Token timeline",
       description: withTakeLimits(
         "The token's timeline: sourced events, market updates, root Takes, forks and challenges. `sort=latest` is chronological, `sort=active` orders by engagement; page with the `page.nextCursor` value from the previous response. " +
-          "Every item carries its own `kind` — token_event, market_update, take, fork or challenge — and its own provenance. The route has no kind filter, so filter on `kind` after you read the page; do not ask for one. " +
-          "Delegates to GET /api/v1/tokens/{network}/{address}/feed?sort=&limit=&cursor=.",
+          "Every item carries its own `kind` — token_event, market_update, take, fork or challenge — and its own provenance. " +
+          "Pass `kind` to have the server return only those kinds; without it you get the full timeline and can filter after reading. " +
+          "Delegates to GET /api/v1/tokens/{network}/{address}/feed?sort=&limit=&cursor=&kind=.",
       ),
       inputSchema: {
         network,
@@ -114,10 +124,16 @@ export function buildTools() {
           .string()
           .optional()
           .describe("Opaque cursor from a previous response's `next_cursor`. Cursors are scoped to one sort order."),
+        kind: z
+          .union([z.enum(feedKinds), z.array(z.enum(feedKinds)).min(1)])
+          .optional()
+          .describe(
+            "Return only these item kinds: one kind, or a list of them. Sent to the route as a comma-separated `kind` query. Omitted, the whole timeline comes back.",
+          ),
       },
-      request: ({ network: net, address: addr, sort, limit, cursor }) => ({
+      request: ({ network: net, address: addr, sort, limit, cursor, kind }) => ({
         path: `/api/v1/tokens/${encodeURIComponent(net)}/${encodeURIComponent(addr)}/feed`,
-        query: { sort, limit, cursor },
+        query: { sort, limit, cursor, kind: Array.isArray(kind) ? kind.join(",") : kind },
       }),
     },
     {

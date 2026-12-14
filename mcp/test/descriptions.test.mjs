@@ -134,5 +134,6 @@ test("input schemas require exactly the path parameters the route takes", () => 
   assert.deepEqual(required("list_tokens"), []);
 
   const feedProps = Object.keys(tools.find((t) => t.name === "get_token_feed").inputSchema.properties);
-  assert.deepEqual(feedProps.sort(), ["address", "cursor", "limit", "network", "sort"]);
+  assert.deepEqual(feedProps.sort(), ["address", "cursor", "kind", "limit", "network", "sort"]);
+  assert.equal(required("get_token_feed").sort().join(","), "address,network", "kind is optional");
 });

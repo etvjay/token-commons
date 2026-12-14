@@ -136,6 +136,16 @@ test("feed and news pass only the query parameters the route accepts", async () 
     await call(client, "get_token_feed", { network: NET, address: JUP, cursor: "abc.def" });
     assert.deepEqual(Object.fromEntries(recorded.at(-1).query), { cursor: "abc.def" });
 
+    await call(client, "get_token_feed", { network: NET, address: JUP, kind: "take" });
+    assert.deepEqual(Object.fromEntries(recorded.at(-1).query), { kind: "take" });
+
+    await call(client, "get_token_feed", { network: NET, address: JUP, kind: ["take", "fork"] });
+    assert.deepEqual(
+      Object.fromEntries(recorded.at(-1).query),
+      { kind: "take,fork" },
+      "a kind list travels as the comma form the route also accepts",
+    );
+
     await call(client, "get_token_news", { network: NET, address: JUP, limit: 3 });
     assert.equal(recorded.at(-1).path, `/api/v1/tokens/${NET}/${JUP}/news`);
     assert.deepEqual(Object.fromEntries(recorded.at(-1).query), { limit: "3" });
