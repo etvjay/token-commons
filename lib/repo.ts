@@ -113,6 +113,26 @@ export async function listEventsForToken(
   );
 }
 
+/**
+ * News events matched to this token by the RSS router (`matched_by` set, #26).
+ *
+ * An event without `matched_by` is a direct source observation, not a headline,
+ * so the news route excludes it by contract. Kept in the repository layer so
+ * the read API and the news UI cannot grow different definitions of "matched".
+ */
+export async function listMatchedNewsEventsForToken(
+  tokenId: string,
+  limit = 50,
+): Promise<TokenEvent[]> {
+  return query<TokenEvent>(
+    `SELECT * FROM token_events
+      WHERE token_id = $1 AND matched_by IS NOT NULL
+      ORDER BY COALESCE(published_at, occurred_at, retrieved_at) DESC
+      LIMIT $2`,
+    [tokenId, limit],
+  );
+}
+
 export async function listEventsForTokenIds(
   tokenIds: string[],
   limit = 50,
