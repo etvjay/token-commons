@@ -1,5 +1,6 @@
 import type { ConvictionChartModel, DailyBucket, EngagementKind } from "@/lib/conviction";
 import { ENGAGEMENT_KINDS, ENGAGEMENT_ROLLING_DAYS } from "@/lib/conviction";
+import { DataAttribution } from "@/components/data-attribution";
 
 /**
  * The conviction chart (issue #37): two indexed lines above, daily event bars
@@ -488,6 +489,7 @@ function Caption({ model, summary }: { model: ConvictionChartModel; summary: str
         {summary} Engagement is how many people wrote, endorsed, challenged, or forked — a count, not
         a score: popularity is not accuracy.
       </p>
+      {model.price ? <DataAttribution source="market" /> : null}
     </div>
   );
 }

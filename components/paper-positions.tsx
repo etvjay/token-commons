@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { fetchSession, signInWithWallet, type SessionInfo } from "@/lib/wallet-client";
 import { isoDate, paperPnlPct, pct, relativeTime, usd } from "@/lib/format";
 import { Badge } from "@/components/ui";
+import { DataAttribution } from "@/components/data-attribution";
 import type { PaperDirection, PaperPositionWithAuthor } from "@/lib/types";
 
 /**
@@ -155,7 +156,7 @@ export function PaperPositionForm({
               {entryPriceAt ? (
                 <>
                   {" "}
-                  · CoinGecko, {entryPriceFreshness === "live" ? "retrieved" : "cached"} {relativeTime(entryPriceAt)}
+                  · {entryPriceFreshness === "live" ? "retrieved" : "cached"} {relativeTime(entryPriceAt)}
                 </>
               ) : null}
             </>
@@ -169,6 +170,8 @@ export function PaperPositionForm({
           <span className="text-[11px] text-rose-400">Notional must be a positive number.</span>
         ) : null}
       </div>
+
+      {priceAvailable ? <DataAttribution source="market" /> : null}
 
       {session === null ? null : session.signedIn ? (
         <button
@@ -258,7 +261,10 @@ export function PaperPositionsList({
           No current price is available, so open positions are not marked to market right now.
         </p>
       ) : currentPriceAt ? (
-        <p className="text-[10.5px] text-ink-500">Marked to {usd(currentPrice)} (CoinGecko, {relativeTime(currentPriceAt)}).</p>
+        <div className="flex flex-col gap-1">
+          <p className="text-[10.5px] text-ink-500">Marked to {usd(currentPrice)}, retrieved {relativeTime(currentPriceAt)}.</p>
+          <DataAttribution source="market" />
+        </div>
       ) : null}
       <ul className="flex flex-col divide-y divide-ink-800/70">
         {positions.map((p) => {

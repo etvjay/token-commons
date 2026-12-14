@@ -441,7 +441,9 @@ export function parseOnchainPoolsResponse(
 }
 
 /**
- * Fetch Solana onchain pools for a mint from CoinGecko Onchain (#25).
+ * Fetch Solana onchain pools for a mint (#25). This endpoint serves GeckoTerminal
+ * onchain data over the CoinGecko API host; the label stored with it is
+ * `POOL_PROVIDER` in `lib/pools.ts`, which names GeckoTerminal.
  *
  * Cached by `lib/pools.ts` on the same cadence as market snapshots; never called
  * uncached per page view when a warm `pool_snapshots` batch exists.

@@ -1,4 +1,5 @@
 import { Badge } from "./ui";
+import { DataAttribution } from "./data-attribution";
 import { isoDate, retrievedLabel } from "@/lib/format";
 import {
   formatGenesisDate,
@@ -147,11 +148,15 @@ export function TokenAboutPanel({
               rel="noreferrer noopener"
               className="text-ink-400 hover:text-ink-200"
             >
-              CoinGecko ↗
+              CoinGecko page ↗
             </a>
           ) : null}
         </div>
       ) : null}
+
+      {/* Description, categories, ATH/ATL, supplies and rank are all provider
+          market data; one attribution covers the panel. */}
+      <DataAttribution source="market" className="border-t border-ink-800/80 pt-2.5" />
     </section>
   );
 }

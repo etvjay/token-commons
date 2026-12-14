@@ -98,7 +98,7 @@ function event(over: Partial<TokenEvent> = {}): TokenEvent {
 
 function pool(): PoolContextView {
   return {
-    provider: "CoinGecko Onchain",
+    provider: "GeckoTerminal",
     sourceEndpoint: "/onchain/networks/solana/tokens/x/pools",
     freshness: "cached",
     retrievedAt: "2026-12-14T11:55:00Z",

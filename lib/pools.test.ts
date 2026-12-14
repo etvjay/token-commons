@@ -8,7 +8,13 @@ import {
   parseOnchainPoolsResponse,
   type CoinGeckoOnchainPoolRaw,
 } from "./coingecko";
-import { POOL_CACHE_TTL_MS, POOL_PROVIDER, poolsForToken, type PoolQueryable } from "./pools";
+import {
+  POOL_CACHE_TTL_MS,
+  POOL_PROVIDER,
+  insertPoolSnapshots,
+  poolsForToken,
+  type PoolQueryable,
+} from "./pools";
 import type { Token } from "./types";
 
 /**
@@ -234,6 +240,52 @@ test("provider failure after TTL expiry falls back honestly to cached pools with
   assert.equal(degraded.freshness, "cached");
   assert.equal(degraded.deepestPool?.dex, "meteora");
   assert.match(degraded.error ?? "", /429/);
+
+  await close();
+});
+
+/**
+ * A batch stored before the rename still carries the old provider label.
+ * Reading it must not print "CoinGecko Onchain" over GeckoTerminal data: the
+ * label is normalised on read, and the rows themselves are left untouched.
+ */
+test("a snapshot batch stored under the old provider label reads back as GeckoTerminal", async () => {
+  const { db, close } = await createPoolDb();
+  const retrievedAt = "2026-12-14T11:00:00.000Z";
+
+  await insertPoolSnapshots(
+    {
+      tokenId: JUP_TOKEN.id,
+      provider: "CoinGecko Onchain",
+      sourceEndpoint: ONCHAIN_TOKEN_POOLS_ENDPOINT(JUP_TOKEN.address),
+      retrievedAt,
+      pools: parseOnchainPoolsResponse({ data: SAMPLE_RAW_POOLS }),
+    },
+    db,
+  );
+
+  const view = await poolsForToken(JUP_TOKEN.id, {
+    db,
+    getTokenById: async () => JUP_TOKEN,
+    fetchOnchainTokenPools: async () => {
+      throw new Error("must not refetch inside the TTL");
+    },
+    now: () => Date.parse(retrievedAt) + 1_000,
+  });
+
+  assert.equal(view.freshness, "cached");
+  assert.equal(view.provider, POOL_PROVIDER);
+  assert.equal(view.provider, "GeckoTerminal");
+  assert.equal(view.deepestPool?.dex, "meteora");
+
+  const stored = await db.query<{ provider: string }>(
+    "SELECT provider FROM pool_snapshots ORDER BY reserve_in_usd DESC LIMIT 1",
+  );
+  assert.equal(
+    stored[0].provider,
+    "CoinGecko Onchain",
+    "the stored provenance is not rewritten — only the label printed from it",
+  );
 
   await close();
 });

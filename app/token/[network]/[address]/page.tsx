@@ -19,6 +19,7 @@ import { getCachedTokenProfile } from "@/lib/token-profile";
 import { currentAccountId } from "@/lib/session";
 import { abbreviateAddr, compact, pct, usd } from "@/lib/format";
 import { Badge, FreshnessNote } from "@/components/ui";
+import { DataAttribution } from "@/components/data-attribution";
 import { Sparkline } from "@/components/sparkline";
 import { ConvictionChart } from "@/components/conviction-chart";
 import { TokenAboutPanel } from "@/components/token-about-panel";
@@ -151,12 +152,20 @@ export default async function TokenPage({
 
           <Sparkline points={series.series} />
 
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <FreshnessNote
-              freshness={m.freshness}
-              retrievedAt={m.retrievedAt}
-              error={m.error}
-            />
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            {/* The market figures above carry their attribution inside the note;
+                the header's deepest-pool figure is GeckoTerminal data, so it
+                carries the on-chain line — but only when a pool figure is shown. */}
+            <div className="flex flex-col gap-1">
+              <FreshnessNote
+                freshness={m.freshness}
+                retrievedAt={m.retrievedAt}
+                error={m.error}
+              />
+              {pools.deepestPool?.reserveInUsd != null ? (
+                <DataAttribution source="onchain" />
+              ) : null}
+            </div>
             {series.error ? (
               <span className="text-[11px] text-amber-400">
                 chart unavailable — {series.error.slice(0, 60)}

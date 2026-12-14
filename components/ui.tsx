@@ -1,5 +1,6 @@
 import { STANCE_STYLE, retrievedLabel } from "@/lib/format";
 import type { Stance } from "@/lib/types";
+import { DataAttribution } from "@/components/data-attribution";
 
 export function Badge({
   children,
@@ -119,16 +120,21 @@ export function FreshnessNote({
     );
   }
   return (
-    <p className="text-[11px] text-ink-500">
-      <span className="inline-flex items-center gap-1">
-        <span
-          className={`h-1.5 w-1.5 rounded-full ${freshness === "live" ? "live-dot bg-jade-400" : "bg-ink-500"}`}
-        />
-        {freshness === "live" ? "Live" : "Cached"} · CoinGecko
-      </span>{" "}
-      · retrieved {retrievedLabel(retrievedAt)}
-      {error ? " · refresh failed, showing last good snapshot" : ""}
-    </p>
+    <div className="flex flex-col gap-1">
+      <p className="text-[11px] text-ink-500">
+        <span className="inline-flex items-center gap-1">
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${freshness === "live" ? "live-dot bg-jade-400" : "bg-ink-500"}`}
+          />
+          {freshness === "live" ? "Live" : "Cached"}
+        </span>{" "}
+        · retrieved {retrievedLabel(retrievedAt)}
+        {error ? " · refresh failed, showing last good snapshot" : ""}
+      </p>
+      {/* Naming the provider here was a label, not attribution; the guide wants a
+          hyperlinked sentence, so the figure carries the real one. */}
+      <DataAttribution source="market" />
+    </div>
   );
 }
 

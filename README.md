@@ -30,9 +30,34 @@ Three rules are enforced in code, not just documented:
 
 1. **The API key never reaches the browser.** Every CoinGecko call happens in a route handler or server component (`lib/coingecko.ts`). The key is read from `COINGECKO_API_KEY` server-side only.
 2. **Freshness is explicit.** A value is `live`, `cached` (with its retrieval time and its age), or `unavailable`. A stale number is never rendered as if it were current — `lib/market.ts` decides the state, and `FreshnessNote` prints the retrieval time with its age, adding the date whenever the read was not today.
-3. **Attribution is always visible.** Provider and retrieval time accompany any CoinGecko-derived figure.
+3. **Attribution is always visible.** Every surface that shows provider data carries a hyperlinked attribution sentence next to it, and the on-chain section names GeckoTerminal — see [Data attribution](#data-attribution). Provider and retrieval time accompany the figure as well.
 
 Every Take stores the snapshot id it was published against, so its performance is measured from the point it was actually argued, not from a convenient later date.
+
+---
+
+## Data attribution
+
+Two providers supply the numbers this app displays, and each is credited where its data appears, with a
+visible text sentence and a hyperlink — never a logo, and never a claim of partnership or endorsement.
+The rules come from [CoinGecko's attribution guide](https://brand.coingecko.com/resources/attribution-guide).
+
+| Data | Surface | Attribution |
+|---|---|---|
+| Price, market cap, volume, supply, ATH/ATL, categories, description, conviction-chart price line | home token list, token page header, chart, About panel, timeline market snapshots, paper-position entry and mark | `Data provided by [CoinGecko](https://www.coingecko.com/)` |
+| Pool depth and DEX volume (`/onchain/networks/solana/tokens/{mint}/pools`) | token page header figure, Liquidity & pools panel | `On-chain data provided by [GeckoTerminal](https://www.geckoterminal.com/)` |
+
+On-chain data is **GeckoTerminal** data, not CoinGecko data: the guide has a separate section for it and
+says not to attribute it to the wrong source. So `POOL_PROVIDER` in `lib/pools.ts` — the `provider` both
+read APIs return and the panel prints — names GeckoTerminal, and a `pool_snapshots` row written under an
+older label is normalised on read rather than relabelled in storage.
+
+`components/data-attribution.tsx` holds both sentences, and `lib/data-attribution.test.ts` renders the
+surfaces and fails if either one stops rendering. One attribution covers a cluster of figures (a card, a
+panel, a list); it is deliberately not repeated per number.
+
+The swap panel is not covered because it shows neither source: a devnet quote is priced from pool reserves
+read over Solana RPC at request time, and attributing that to either provider would misname its source.
 
 ---
 
@@ -181,7 +206,7 @@ The agent reasons over four evidence layers, each of which it may cite by id (`n
 |---|---|---|
 | snapshot | `market_snapshots` (CoinGecko `/coins/markets`) | measured market data |
 | reported news | `token_events` with `matched_by` set (RSS ingest) | a publisher headline — reported, not verified truth, and never a direction by itself |
-| liquidity | `pool_snapshots` (CoinGecko Onchain) | deepest pool reserve and 24h volume |
+| liquidity | `pool_snapshots` (GeckoTerminal) | deepest pool reserve and 24h volume |
 | competing Takes | `takes` on the same token | other authors' arguments, with their compiled predicates |
 
 Derived facts (distance from the 24h high and low, position in the 24h range, volume to market cap)
