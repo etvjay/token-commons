@@ -31,6 +31,57 @@ export type CitableField = (typeof CITABLE_FIELDS)[number];
 const NumericFieldEnum = z.enum(CITABLE_FIELDS);
 
 /**
+ * Forecast metrics the agent may declare.
+ *
+ * Every id is a registry metric (`lib/metrics.ts`) whose provider field is
+ * positive and dollar-denominated, so "an expected move of N percent" has one
+ * meaning and the target can be derived from the snapshot rather than invented.
+ * `lib/agent/context.test.ts` asserts each id still resolves in the registry, so
+ * this list cannot drift away from the compiler that has to accept it.
+ */
+export const AGENT_FORECAST_METRICS = [
+  "price_usd",
+  "market_cap_usd",
+  "volume_24h_usd",
+  "fdv_usd",
+  "high_24h_usd",
+  "low_24h_usd",
+] as const;
+
+export type AgentForecastMetric = (typeof AGENT_FORECAST_METRICS)[number];
+
+/**
+ * One evidence reference.
+ *
+ * Two shapes, both checkable: a snapshot `field` (rendered by the server from
+ * the stored read), or a `source` id from the context layers (`news_1`,
+ * `pool_2`, `take_1`, `derived_3`), resolved by the server against what it
+ * actually supplied. The model never types the claim text for either.
+ */
+const EvidenceRefSchema = z
+  .object({
+    field: NumericFieldEnum.optional(),
+    source: z.string().trim().min(1).max(40).optional(),
+    note: z.string().trim().min(3).max(240),
+  })
+  .superRefine((v, ctx) => {
+    if (!v.field && !v.source) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["field"],
+        message: "an evidence entry must name a snapshot field or a context source id",
+      });
+    }
+    if (v.field && v.source) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["source"],
+        message: "an evidence entry names either a snapshot field or a context source, not both",
+      });
+    }
+  });
+
+/**
  * What the model is allowed to say.
  *
  * Note the deliberate shapes:
@@ -57,7 +108,7 @@ export const ModelOutputSchema = z
         invalidation_conditions: z.array(z.string().trim().min(5).max(240)).min(1).max(6),
         forecast: z
           .object({
-            metric: z.literal("price_usd"),
+            metric: z.enum(AGENT_FORECAST_METRICS),
             operator: z.enum([">=", "<="]),
             // A real model may forecast a small move; the only structural rule is
             // that a directional forecast is non-zero and not absurd.
@@ -65,15 +116,7 @@ export const ModelOutputSchema = z
             quote_unit: z.literal("USD"),
           })
           .nullable(),
-        evidence: z
-          .array(
-            z.object({
-              field: NumericFieldEnum,
-              note: z.string().trim().min(3).max(240),
-            }),
-          )
-          .min(2)
-          .max(6),
+        evidence: z.array(EvidenceRefSchema).min(2).max(6),
       })
       .optional(),
   })
@@ -92,12 +135,33 @@ export const ModelOutputSchema = z
 
 export type ModelOutput = z.infer<typeof ModelOutputSchema>;
 
-/** A verified evidence row, ready to store. */
+/** The evidence kinds the storage layer already understands (`lib/types.ts`). */
+export type TakeEvidenceKind =
+  | "market_metric"
+  | "onchain_metric"
+  | "external_source"
+  | "author_claim";
+
+/**
+ * A verified evidence row, ready to store.
+ *
+ * `claim` is always rendered by the server from the stored source — the
+ * snapshot, the event row, the pool row, the rival Take — never copied from
+ * model text, so an evidence line cannot disagree with the data it cites.
+ */
 export interface VerifiedEvidence {
-  field: CitableField;
-  value: number;
-  note: string;
+  /** Snapshot field when the citation is a market metric. */
+  field: CitableField | null;
+  value: number | null;
+  /** Context source id (`news_1`, `pool_1`, `take_1`, `derived_1`) when it is not a metric. */
+  sourceId: string | null;
+  kind: TakeEvidenceKind;
   claim: string;
+  note: string;
+  provider: string;
+  sourceRef: string;
+  sourceUrl: string | null;
+  observedAt: string | null;
 }
 
 export interface VerificationProblem {
@@ -109,7 +173,10 @@ export interface VerificationProblem {
     | "unsupported_event"
     | "missing_field"
     | "stance_forecast_mismatch"
-    | "duplicate_evidence";
+    | "duplicate_evidence"
+    | "unknown_source"
+    | "unsupported_citation"
+    | "uncompilable_forecast";
   detail: string;
 }
 

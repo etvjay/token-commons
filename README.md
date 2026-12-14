@@ -158,6 +158,31 @@ npm run dev            # http://localhost:3000
 
 The schema is applied automatically on first connection. `npm run seed` fetches live market data and builds a demo Take graph — seeded content is flagged `is_demo`.
 
+### Exercising the agent against the real model
+
+```bash
+npm run agent:live            # news ingest, one run per token, then evaluate
+npm run agent:live -- JUP     # one token
+```
+
+The runner ingests publisher news, runs the agent once per registered token through the real
+pipeline, evaluates any Take it published, and prints every abstention reason in full. It never
+publishes on the model's behalf: an abstention is recorded as the honest outcome it is.
+
+The agent reasons over four evidence layers, each of which it may cite by id (`news_1`, `pool_1`,
+`take_1`, `derived_1`) and none of which may be invented:
+
+| Layer | Source | What it is |
+|---|---|---|
+| snapshot | `market_snapshots` (CoinGecko `/coins/markets`) | measured market data |
+| reported news | `token_events` with `matched_by` set (RSS ingest) | a publisher headline — reported, not verified truth, and never a direction by itself |
+| liquidity | `pool_snapshots` (CoinGecko Onchain) | deepest pool reserve and 24h volume |
+| competing Takes | `takes` on the same token | other authors' arguments, with their compiled predicates |
+
+Derived facts (distance from the 24h high and low, position in the 24h range, volume to market cap)
+are the server's arithmetic over snapshot fields. A published Take's forecast is compiled through
+`compileForecast` before it is stored, so an agent Take that cannot settle is never written.
+
 ### Environment
 
 | Variable | Required | Purpose |
@@ -247,7 +272,7 @@ Built and reachable in this repository:
 - Wallet & activity screen (`/wallet`): verified wallets, payout wallet choice, and your own trade receipts and support payments
 - In-app notifications (`/notifications`) when someone challenges or forks your Take, written best effort after the challenge or fork lands. No email, no push
 - Rate limiting on Take creation and agent runs (in-process, per account and per token)
-- A bounded research agent the operator can run: it publishes a Take or records why it abstained, traceable to the snapshot that produced it
+- A bounded research agent the operator can run: it reasons over the snapshot plus reported news, pool liquidity, competing Takes and derived facts, cites every claim by id, publishes a Take with a compiled forecast, or records why it abstained
 
 Deployable: container image and Railway configuration (`Dockerfile`,
 `railway.json`), with the runbook in [docs/DEPLOY.md](docs/DEPLOY.md).

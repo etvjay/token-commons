@@ -220,11 +220,87 @@ async function behaviour() {
 }
 
 // --------------------------------------------------- spec conformance
+
+/**
+ * S1 measures the existence of an agent-authored Take, and nothing else. But the
+ * same count is not the same evidence under every database: an agent run against
+ * a seed whose market data came back thin, stale or partially populated publishes
+ * for reasons that do not exist on live data (and vice versa). A green S1 read
+ * must therefore carry the health of the data the run actually saw, so nobody can
+ * read "1 agent Take" as "§9 item 6 is satisfied" without knowing which one it
+ * was. This changes the read, never the threshold.
+ */
+const LIVE_MARKET_FIELDS = [
+  "current_price",
+  "market_cap",
+  "total_volume",
+  "high_24h",
+  "low_24h",
+  "price_change_percentage_24h",
+  "price_change_percentage_7d_in_currency",
+  "ath",
+  "ath_change_percentage",
+];
+
+async function marketDataBehindRuns() {
+  const raw = await psql(
+    `SELECT json_agg(x ORDER BY x.symbol) FROM (
+       SELECT t.symbol AS symbol, s.retrieved_at AS retrieved_at, s.payload_json AS p
+       FROM tokens t
+       LEFT JOIN LATERAL (
+         SELECT m.retrieved_at, m.payload_json FROM market_snapshots m
+         WHERE m.token_id = t.id ORDER BY m.retrieved_at DESC LIMIT 1
+       ) s ON true
+     ) x`,
+  );
+  if (!raw || raw === "") return { verdict: "unknown", read: "no token market snapshots readable" };
+
+  let rows;
+  try {
+    rows = JSON.parse(raw);
+  } catch {
+    return { verdict: "unknown", read: "market snapshot read was not JSON" };
+  }
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return { verdict: "unknown", read: "no tokens with a stored market snapshot" };
+  }
+
+  const problems = [];
+  let complete = 0;
+  const volumes = [];
+  for (const row of rows) {
+    const payload = row.p && typeof row.p === "object" ? row.p : null;
+    if (!payload) {
+      problems.push(`${row.symbol}: no market snapshot`);
+      continue;
+    }
+    const missing = LIVE_MARKET_FIELDS.filter((f) => {
+      const v = payload[f];
+      return v === null || v === undefined;
+    });
+    const volume = typeof payload.total_volume === "number" ? payload.total_volume : null;
+    if (volume !== null) volumes.push(volume);
+    if (missing.length === 0) complete++;
+    else problems.push(`${row.symbol}: missing ${missing.join("+")}`);
+    if (volume !== null && volume < 100000) problems.push(`${row.symbol}: 24h volume below the evidence floor`);
+  }
+
+  const minVolume = volumes.length ? Math.min(...volumes) : null;
+  const verdict = complete === rows.length && problems.length === 0 ? "live" : "degraded";
+  const read =
+    verdict === "live"
+      ? `live (${complete}/${rows.length} tokens carry all ${LIVE_MARKET_FIELDS.length} evidence fields; smallest 24h volume ${minVolume === null ? "n/a" : "$" + Math.round(minVolume).toLocaleString("en-US")})`
+      : `degraded (${complete}/${rows.length} tokens carry all ${LIVE_MARKET_FIELDS.length} evidence fields: ${problems.slice(0, 6).join("; ")})`;
+  return { verdict, read };
+}
+
 async function specConformance() {
   const agentTakes = await psql("select count(*) from takes where author_type='agent'");
   const runs = await psql("select string_agg(status||':'||count::text, ' ') from (select status, count(*) from agent_runs group by 1) s");
+  const market = await marketDataBehindRuns();
   record("S1", Number(agentTakes) >= 1 ? PASS : FAIL,
-    `agent-authored Takes: ${agentTakes}; agent runs by outcome: ${runs}`);
+    `agent-authored Takes: ${agentTakes}; agent runs by outcome: ${runs || "none"}; market data behind the run: ${market.read}` +
+      (market.verdict !== "live" ? " — this S1 result is not evidence of §9 compliance on a degraded seed" : ""));
 
   const respondRoute = existsSync(join(ROOT, "app/api/takes/[takeId]/challenges/[challengeId]/respond/route.ts"));
   const singleRule = sh("grep -rn 'already.*respond\\|one response\\|response_locked\\\\|already_responded' lib/challenge-response.ts app/api/takes/\\[takeId\\]/challenges/\\[challengeId\\]/respond/route.ts | head -3");

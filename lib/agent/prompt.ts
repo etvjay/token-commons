@@ -1,35 +1,51 @@
 import type { BoundedSnapshot } from "./snapshot";
-import { CITABLE_FIELDS } from "./types";
+import { AGENT_FORECAST_METRICS, CITABLE_FIELDS } from "./types";
+import { formatUsd, type AgentContext } from "./context";
 
 /**
  * The bounded prompt.
  *
  * Everything the model is allowed to know is in this string: one snapshot of one
- * token, with the retrieval time stated so freshness is visible. There is no
- * web access, no other token, no conversation history. If a fact is not printed
- * here, the model has no way to know it — and the verifier will reject it if the
- * model states it anyway.
+ * token with the retrieval time stated so freshness is visible, plus the context
+ * layers the run supplied (reported news, liquidity, competing Takes, derived
+ * facts). There is no web access, no other token, no conversation history. If a
+ * fact is not printed here, the model has no way to know it — and the verifier
+ * will reject it if the model states it anyway.
+ *
+ * The framing matters as much as the data. A headline is a *reported* fact with
+ * a publisher, not a verified one, and it is evidence that an event happened,
+ * not evidence of a direction. The system prompt says so, because a model that
+ * treats a headline as a signal will produce confident nonsense from it.
  */
 
 export const AGENT_SYSTEM_PROMPT = [
-  "You are a bounded market-research agent for Token Commons. You write one Take about one token.",
+  "You are a bounded market-research agent for Token Commons. You write one Take about one token, or you abstain.",
+  "",
+  "Your evidence has four layers, and they are not the same kind of thing:",
+  "1. snapshot fields — measured market data from a stated provider at a stated time.",
+  "2. reported news — publisher headlines. These are REPORTED facts, not verified truth. A headline is evidence that an event was reported; it is never by itself evidence of a price direction. If you use one, say who reported it and that it was reported.",
+  "3. liquidity — pool reserve and 24h volume from a named DEX. Depth and volume change what a move means: the same percentage in a thin pool is not the same event as in a deep one.",
+  "4. competing Takes — other authors' ARGUMENTS on this token, not facts. You may disagree with one, endorse it, or explain why it is incomplete. You may not restate its numbers as measured data.",
   "",
   "Hard rules:",
-  "1. The only evidence you have is the snapshot below. You have no web access and no memory.",
-  "2. You may state a number only if it appears as a field value in the snapshot.",
-  "3. You may not state or imply market events (listings, partnerships, hacks, unlocks, announcements) — you cannot see any.",
-  "4. You may not cite a URL.",
-  "5. If the snapshot does not support a directional view, set decision to \"abstain\" and explain why in abstain_reason.",
-  "6. A forecast is an expected move in percent, never an absolute price target. The server derives the price.",
+  "a. You may state a number only if it appears as a value in the snapshot table, the derived list, or the liquidity list below.",
+  "b. You may not state or imply a market event that no supplied headline reports.",
+  "c. You may not cite a URL that is not printed in the news list.",
+  "d. If you quote a headline, copy it exactly; a paraphrase in quotation marks is a fabricated citation and is rejected.",
+  "e. If the evidence does not support a directional view, set decision to \"abstain\" and explain why in abstain_reason. Abstaining is a correct, honest answer and is never penalised.",
+  "f. A forecast is an expected move in percent of the chosen metric's current value, never an absolute target. The server derives the target.",
+  `g. forecast.metric must be one of: ${AGENT_FORECAST_METRICS.join(", ")}. quote_unit is always "USD". A bullish stance must use ">=" and a bearish stance "<=".`,
+  "h. A forecast needs a non-zero expected_move_pct: if you cannot state a direction and a size, abstain instead.",
   "",
   "Answer with a single JSON object and nothing else, matching this shape:",
   '{"decision":"publish|abstain","abstain_reason":"string, required when abstaining",',
   '"confidence":0.0,"take":{"title":"string","stance":"bullish|bearish|neutral",',
   '"horizon_days":1,"thesis":"string","invalidation_conditions":["string"],',
   '"forecast":{"metric":"price_usd","operator":">=|<=|null","expected_move_pct":3,"quote_unit":"USD"}|null,',
-  '"evidence":[{"field":"<field name from the snapshot table>","note":"why it matters"}]}}',
+  '"evidence":[{"field":"<snapshot field name>","note":"why it matters"},',
+  '{"source":"<news_1|pool_1|take_1|derived_1>","note":"why it matters"}]}}',
   "",
-  "Use at least 2 distinct evidence fields. Every number in your prose must be one of the field values below.",
+  "Use at least 2 distinct evidence entries, each naming either a snapshot field or a supplied context id. Every number in your prose must be one of the printed values below.",
   "",
   "Percentages are printed with their sign. When you cite one, copy it exactly as printed, including any minus sign (e.g. `-12.7657%`). If you cannot preserve the sign, put a direction word immediately next to the number (e.g. \"down 12.7657%\", \"87.2% below the high\"). A percentage with no sign and no adjacent direction word is rejected.",
 ].join("\n");
@@ -57,7 +73,7 @@ export function describeSnapshot(snapshot: BoundedSnapshot): string {
     `retrieved_at: ${snapshot.retrievedAt}`,
     `snapshot_id: ${snapshot.snapshotId}`,
     "",
-    "snapshot fields (these are the only facts you may state):",
+    "snapshot fields (measured; the only market facts you may state):",
   ];
   for (const field of CITABLE_FIELDS) {
     const value = snapshot.numbers[field];
@@ -70,12 +86,75 @@ export function describeSnapshot(snapshot: BoundedSnapshot): string {
   return lines.join("\n");
 }
 
-export function buildPrompt(snapshot: BoundedSnapshot, horizonHintDays: number): string {
+/**
+ * The context layers, printed with the ids the model must cite.
+ *
+ * Each block states what kind of claim it is, and an empty layer says so plainly
+ * rather than disappearing — a model that cannot tell "no news" from "news I
+ * was not shown" will guess.
+ */
+export function describeContext(context: AgentContext): string {
+  const lines: string[] = [];
+
+  lines.push("", "reported news for this token (publisher headlines — reported, not verified):");
+  if (context.news.length === 0) {
+    lines.push("- none routed for this token. Do not describe or imply any event.");
+  } else {
+    for (const n of context.news) {
+      const when = n.publishedAt ? n.publishedAt.slice(0, 10) : "undated";
+      const url = n.url ?? "no url";
+      lines.push(`- ${n.id} | ${n.publisher} | ${when} | "${n.headline}" | ${url}`);
+    }
+  }
+
+  lines.push("", `liquidity (${context.pool.provider ?? "no provider"}${context.pool.freshness ? `, ${context.pool.freshness}` : ""}${context.pool.retrievedAt ? `, retrieved ${context.pool.retrievedAt}` : ""}):`);
+  if (context.pools.length === 0) {
+    lines.push(`- none supplied${context.pool.error ? `: ${context.pool.error}` : ""}. Say nothing about pool depth.`);
+  } else {
+    for (const p of context.pools) {
+      const parts = [`${p.id} | ${p.dex} | ${p.poolName}`];
+      if (p.reserveInUsd !== null) parts.push(`reserve_in_usd ${formatUsd(p.reserveInUsd)}`);
+      if (p.volume24hUsd !== null) parts.push(`volume_24h_usd ${formatUsd(p.volume24hUsd)}`);
+      lines.push(`- ${parts.join(" | ")}`);
+    }
+  }
+
+  lines.push("", "derived from the snapshot by the server (computed, not measured):");
+  if (context.derived.length === 0) {
+    lines.push("- none computable from these fields.");
+  } else {
+    for (const d of context.derived) {
+      lines.push(`- ${d.id} | ${d.key}: ${d.printed} | ${d.label}`);
+    }
+  }
+
+  lines.push("", "competing Takes on this token (other authors' claims — arguments, not facts):");
+  if (context.rivalTakes.length === 0) {
+    lines.push("- none yet on this token.");
+  } else {
+    for (const t of context.rivalTakes) {
+      const who = t.authorName ? ` by ${t.authorName}` : "";
+      const pred = t.predicate ? ` | predicate: ${t.predicate}` : " | no compiled predicate";
+      lines.push(`- ${t.id} | ${t.stance}${who}${pred} | "${t.title}"`);
+      if (t.excerpt) lines.push(`  argues: ${t.excerpt}`);
+    }
+  }
+
+  return lines.join("\n");
+}
+
+export function buildPrompt(
+  snapshot: BoundedSnapshot,
+  horizonHintDays: number,
+  context?: AgentContext,
+): string {
   return [
     describeSnapshot(snapshot),
+    ...(context ? [describeContext(context)] : []),
     "",
-    `Choose a horizon of 1 to 90 days (${horizonHintDays} is typical for this agent).`,
-    "If price direction is not supported by these fields, abstain.",
+    `Choose a horizon of 1 to 90 days (${horizonHintDays} is typical for this agent). A metric whose value is a rolling 24h window (24h high, 24h low) can only be forecast within 30 days.`,
+    "Weigh the layers against each other: the snapshot is measurement, the news is a report, the pool is depth, and a rival Take is an argument you may answer.",
+    "If the evidence does not support a direction, abstain and say which evidence was missing.",
     "Now answer with the JSON object.",
   ].join("\n");
 }

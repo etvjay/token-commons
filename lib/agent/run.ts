@@ -1,18 +1,21 @@
 import { fetchSnapshot, MarketDataError, type MarketSnapshotPayload } from "../coingecko";
 import { execute, newId, nowIso, query, queryOne } from "../db";
-import { createTake, getSnapshot, getTokenById, insertSnapshot, parseJsonColumn } from "../repo";
-import { AGENT_SYSTEM_PROMPT, buildPrompt } from "./prompt";
+import { createTake, getSnapshot, getTokenById, insertSnapshot, listEventsForToken, listRootTakesForToken, parseJsonColumn } from "../repo";
+import { poolsForToken } from "../pools";
+import { decideOnEvidence } from "./decide";
+import { EMPTY_AGENT_CONTEXT, loadAgentContext, type AgentContext } from "./context";
 import { FRESHNESS_POLICY, gradeEvidence, toBoundedSnapshot, type BoundedSnapshot } from "./snapshot";
 import { resolveAdapter, type ModelAdapter } from "./model";
-import { ModelOutputSchema, type ModelOutput, type VerificationProblem } from "./types";
-import { verifyTake } from "./verify";
-import type { ForecastSpec } from "../types";
+import type { VerificationProblem } from "./types";
+
+export { normalizeModelOutput, normalizeAbstainReason } from "./normalize";
 
 /**
  * One agent run, end to end (ARCHITECTURE §4).
  *
- *   fetch snapshot -> grade evidence -> bounded prompt -> model -> schema
- *   -> numeric verification -> publish | abstain | fail -> audit row
+ *   fetch snapshot -> grade evidence -> load context layers -> bounded prompt
+ *   -> model -> schema -> verification -> compiled forecast -> publish | abstain
+ *   -> audit row
  *
  * Every exit path writes an `agent_runs` row. A run that leaves no trace is
  * indistinguishable from a run that never happened, which is exactly what an
@@ -44,12 +47,14 @@ export interface RunResult {
   adapter: string;
   isLanguageModel: boolean;
   evidenceGrade: string | null;
-  verifiedFacts: { field: string; claim: string; value: number }[];
+  verifiedFacts: { field: string; claim: string; value: number | null }[];
   problems: VerificationProblem[];
   attempts: number;
+  /** How much context the run was given, so a thin prompt is visible in the audit. */
+  contextLayers?: { news: number; pools: number; rivalTakes: number; derived: number };
 }
 
-export const RUN_POLICY_VERSION = "tc-agent-run-1";
+export const RUN_POLICY_VERSION = "tc-agent-run-2";
 
 export async function getAgent(id: string): Promise<AgentRow | undefined> {
   return queryOne<AgentRow>("SELECT * FROM agents WHERE id = $1", [id]);
@@ -189,128 +194,6 @@ async function obtainSnapshot(args: {
   }
 }
 
-function extractJson(text: string): unknown {
-  const trimmed = text.trim();
-  const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(trimmed);
-  const candidate = fenced ? fenced[1] : trimmed;
-  const start = candidate.indexOf("{");
-  const end = candidate.lastIndexOf("}");
-  if (start === -1 || end === -1 || end < start) throw new Error("no JSON object in model output");
-  return JSON.parse(candidate.slice(start, end + 1));
-}
-
-/** The top-level keys the schema marks `.optional()`, computed once. */
-const OPTIONAL_TOP_LEVEL = new Set(
-  Object.entries(ModelOutputSchema.shape)
-    .filter(([, field]) => field.isOptional())
-    .map(([key]) => key),
-);
-
-/**
- * Reconcile a real model's output with the schema before validating it.
- *
- * A model can be *right* and still be rejected on a formatting technicality: it
- * may send `abstain_reason: ""` alongside a publish, or forecast a zero move
- * because it has no directional view. Failing the whole run for that turns
- * "the product working" into "a failed run". This normaliser fixes the class,
- * not one key:
- *
- *  - any **optional** top-level field whose value is an empty/whitespace string
- *    is treated as absent (so a present-but-empty optional never trips `min(1)`);
- *  - a publish whose `forecast.expected_move_pct` is zero or negative is a model
- *    declining to state a direction, so it becomes an honest abstention.
- *
- * Everything else — a publish with a bad evidence field, a missing take, a
- * non-numeric claim — is left untouched and still fails the schema/verifier.
- */
-export function normalizeModelOutput(parsed: unknown): unknown {
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return parsed;
-  let out: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
-
-  // 1. An optional field that is empty/whitespace string or explicit null is
-  //    "not stated", not a present-but-invalid value.
-  for (const key of OPTIONAL_TOP_LEVEL) {
-    const v = out[key];
-    if (v === null || (typeof v === "string" && v.trim() === "")) delete out[key];
-  }
-
-  // 1b. confidence is optional metadata, not a claim: an out-of-range value is
-  //     dropped rather than failing an otherwise-honest Take.
-  if (out.confidence !== undefined && out.confidence !== null) {
-    const c = typeof out.confidence === "number" ? out.confidence : Number(out.confidence);
-    if (!Number.isFinite(c) || c < 0 || c > 1) delete out.confidence;
-    else out.confidence = c;
-  }
-
-  // 2. A reason-less abstention is still an abstention.
-  if (out.decision === "abstain" && out.abstain_reason === undefined) {
-    out = { ...out, abstain_reason: "model abstained without stating a reason" };
-  }
-
-  // 3. Structural fields inside a publish: a horizon that is missing, zero,
-  //    negative, or non-integer is a formatting slip, not a market claim, so
-  //    clean it to the agent's default rather than failing the run.
-  const take = out.take as Record<string, unknown> | undefined;
-  if (take && typeof take === "object" && !Array.isArray(take)) {
-    const t: Record<string, unknown> = { ...take };
-
-    const h = t.horizon_days;
-    const hNum = typeof h === "number" ? h : Number(h);
-    if (!Number.isFinite(hNum) || hNum <= 0) {
-      t.horizon_days = 14; // the agent's stated typical horizon
-    } else if (!Number.isInteger(hNum)) {
-      t.horizon_days = Math.max(1, Math.min(90, Math.round(hNum)));
-    }
-
-    // Empty invalidation entries are not conditions; drop them, and if none
-    // remain the model declined to say what would prove it wrong, so abstain.
-    if (Array.isArray(t.invalidation_conditions)) {
-      t.invalidation_conditions = (t.invalidation_conditions as unknown[]).filter(
-        (c) => typeof c === "string" && c.trim().length > 0,
-      );
-    }
-
-    // An empty evidence note is prose-less, not a fabrication; name the field.
-    if (Array.isArray(t.evidence)) {
-      t.evidence = (t.evidence as unknown[]).map((e) => {
-        if (e && typeof e === "object" && !Array.isArray(e)) {
-          const ev = e as Record<string, unknown>;
-          if (typeof ev.note === "string" && ev.note.trim() === "" && typeof ev.field === "string") {
-            return { ...ev, note: `the ${ev.field} field` };
-          }
-        }
-        return e;
-      });
-    }
-
-    out = { ...out, take: t };
-  }
-
-  // 4. A publish that cannot state a direction is a decision to abstain. This
-  //    covers a zero/negative forecast and a publish with no invalidation
-  //    conditions left after cleaning — fabricating either would be dishonest.
-  if (out.decision === "publish") {
-    const t = out.take as
-      | { forecast?: { expected_move_pct?: unknown } | null; invalidation_conditions?: unknown[] }
-      | undefined;
-    const pct = t?.forecast?.expected_move_pct;
-    if (typeof pct === "number" && (!Number.isFinite(pct) || pct <= 0)) {
-      return { decision: "abstain", abstain_reason: "model forecast a zero expected move" };
-    }
-    if (Array.isArray(t?.invalidation_conditions) && t.invalidation_conditions.length === 0) {
-      return {
-        decision: "abstain",
-        abstain_reason: "model published without invalidation conditions",
-      };
-    }
-  }
-
-  return out;
-}
-
-/** Backwards-compatible alias. */
-export const normalizeAbstainReason = normalizeModelOutput;
-
 export interface RunRequest {
   agentId: string;
   tokenId: string;
@@ -333,8 +216,7 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
   const adapter = req.adapter ?? resolveAdapter();
   const runId = newId("run");
   const startedAt = Date.now();
-  const attemptsLog: { attempt: number; outcome: string; problems: VerificationProblem[] }[] = [];
-  let promptUsed = "";
+  let promptChars = 0;
 
   const base: Omit<RunResult, "status" | "reason"> = {
     runId,
@@ -377,11 +259,12 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
           mandate: agent.mandate_json ?? null,
           evidence_grade: result.evidenceGrade,
           verified_facts: result.verifiedFacts,
-          attempts: attemptsLog,
-          prompt_chars: promptUsed.length,
+          context_layers: result.contextLayers ?? null,
+          attempts: result.attempts,
+          prompt_chars: promptChars,
           latency_ms: Date.now() - startedAt,
           hash_algorithm: "none",
-          note: "The prompt is rebuilt from the stored snapshot at audit time; only its size is kept here.",
+          note: "The prompt is rebuilt from the stored snapshot and stored context at audit time; only its size is kept here.",
         }),
         nowIso(),
       ],
@@ -412,134 +295,72 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
       });
     }
 
-    // --- 3. bounded prompt -> model -> schema -> verification -------------
-    const allowedNumbers = Object.values(snapshot.numbers).filter(
-      (v): v is number => typeof v === "number",
-    );
-    promptUsed = buildPrompt(snapshot, 14);
-
-    let verifiedEvidence: ReturnType<typeof verifyTake>["evidence"] | null = null;
-    let published: ModelOutput["take"] | null = null;
-
-    const MAX_ATTEMPTS = 2;
-    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-      base.attempts = attempt;
-      const prompt = promptUsed;
-
-      let raw: string;
-      try {
-        const res = await adapter.generate({ system: AGENT_SYSTEM_PROMPT, prompt, allowedNumbers });
-        raw = res.text;
-      } catch (err) {
-        attemptsLog.push({ attempt, outcome: "model_error", problems: [] });
-        return await finish({
-          status: "failed",
-          reason: `model call failed: ${err instanceof Error ? err.message : String(err)}`,
-        });
-      }
-
-      let parsed: unknown;
-      try {
-        parsed = extractJson(raw);
-      } catch (err) {
-        attemptsLog.push({ attempt, outcome: "invalid_json", problems: [] });
-        if (attempt === MAX_ATTEMPTS) {
-          return await finish({
-            status: "failed",
-            reason: `model output was not valid JSON: ${err instanceof Error ? err.message : String(err)}`,
-          });
-        }
-        promptUsed += "\n\nYour previous reply was not valid JSON. Reply with the JSON object only.";
-        continue;
-      }
-
-      const schema = ModelOutputSchema.safeParse(normalizeModelOutput(parsed));
-      if (!schema.success) {
-        const problems: VerificationProblem[] = schema.error.issues.map((i) => ({
-          code: "missing_field",
-          detail: `${i.path.join(".")}: ${i.message}`,
-        }));
-        attemptsLog.push({ attempt, outcome: "schema_invalid", problems });
-        base.problems = problems;
-        if (attempt === MAX_ATTEMPTS) {
-          return await finish({ status: "failed", reason: `output failed the Take schema: ${problems[0]?.detail}` });
-        }
-        promptUsed += `\n\nYour previous reply failed schema validation:\n- ${problems
-          .map((p) => p.detail)
-          .join("\n- ")}\nAnswer again with valid JSON.`;
-        continue;
-      }
-
-      const out = schema.data;
-      if (out.decision === "abstain") {
-        attemptsLog.push({ attempt, outcome: "abstained_by_model", problems: [] });
-        return await finish({ status: "abstained", reason: out.abstain_reason ?? "model abstained" });
-      }
-
-      const extraAllowed = [out.take?.horizon_days ?? 0];
-      const result = verifyTake(out, { snapshot, extraAllowed });
-      if (result.ok) {
-        verifiedEvidence = result.evidence;
-        published = out.take ?? null;
-        attemptsLog.push({ attempt, outcome: "verified", problems: [] });
-        break;
-      }
-
-      attemptsLog.push({ attempt, outcome: "verification_failed", problems: result.problems });
-      base.problems = result.problems;
-      if (attempt === MAX_ATTEMPTS) {
-        return await finish({
-          status: "failed",
-          reason: `output contained claims that do not trace to snapshot ${snapshot.snapshotId}: ${result.problems[0]?.detail}`,
-        });
-      }
-      promptUsed += `\n\nYour previous reply was rejected by the evidence verifier:\n- ${result.problems
-        .map((p) => p.detail)
-        .join("\n- ")}\nRewrite using only the listed field values. Do not compute new numbers.`;
+    // --- 3. context layers ----------------------------------------------
+    // News, liquidity, rival Takes and derived facts are added evidence, never
+    // a replacement for the snapshot: a failure in any layer is recorded and the
+    // run continues with what it has.
+    let context: AgentContext;
+    try {
+      context = await loadAgentContext({
+        tokenId: token.id,
+        snapshot,
+        deps: { listEventsForToken, listRootTakesForToken, poolsForToken },
+      });
+    } catch (err) {
+      console.warn(
+        `agent context unavailable for ${token.symbol}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      context = EMPTY_AGENT_CONTEXT;
     }
 
-    if (!published || !verifiedEvidence) {
-      return await finish({ status: "failed", reason: "no verifiable output after retries" });
+    base.contextLayers = {
+      news: context.news.length,
+      pools: context.pools.length,
+      rivalTakes: context.rivalTakes.length,
+      derived: context.derived.length,
+    };
+
+    // --- 4. bounded prompt -> model -> schema -> verification -------------
+    const outcome = await decideOnEvidence({ snapshot, context, adapter });
+    promptChars = outcome.promptChars;
+    base.attempts = outcome.attempts;
+    base.problems = outcome.problems;
+
+    if (outcome.status === "abstained") {
+      return await finish({ status: "abstained", reason: outcome.reason });
+    }
+    if (outcome.status === "failed" || !outcome.take) {
+      return await finish({ status: "failed", reason: outcome.reason ?? "no verifiable output" });
     }
 
-    // --- 4. publish ------------------------------------------------------
-    const price = snapshot.numbers.current_price!;
-    const forecast: ForecastSpec | null = published.forecast
-      ? {
-          metric: published.forecast.metric,
-          operator: published.forecast.operator,
-          target:
-            published.forecast.operator === ">="
-              ? roundPrice(price * (1 + published.forecast.expected_move_pct / 100))
-              : roundPrice(price * (1 - published.forecast.expected_move_pct / 100)),
-          quote_unit: published.forecast.quote_unit,
-        }
-      : null;
-
+    // --- 5. publish ------------------------------------------------------
     const takeId = await createTake({
       tokenId: token.id,
       authorType: "agent",
       authorId: agent.id,
-      title: published.title,
-      body: published.thesis,
-      stance: published.stance,
-      horizonAt: new Date(Date.now() + published.horizon_days * 86_400_000).toISOString(),
-      invalidationConditions: published.invalidation_conditions,
-      forecast,
+      title: outcome.take.title,
+      body: outcome.take.thesis,
+      stance: outcome.take.stance,
+      horizonAt: new Date(Date.now() + outcome.take.horizonDays * 86_400_000).toISOString(),
+      invalidationConditions: outcome.take.invalidationConditions,
+      forecast: outcome.take.forecast,
+      forecastCompiled: outcome.take.compiled ?? undefined,
       baselineSnapshotId: snapshot.snapshotId,
-      evidence: verifiedEvidence.map((e) => ({
-        kind: "market_metric" as const,
+      evidence: outcome.evidence.map((e) => ({
+        kind: e.kind,
         claim: e.claim,
-        provider: snapshot.provider,
-        source_ref: `snapshot:${snapshot.snapshotId}#${e.field}`,
-        source_url: null,
-        observed_at: snapshot.observedAt,
-        retrieved_at: snapshot.retrievedAt,
+        provider: e.provider,
+        source_ref: e.sourceRef,
+        source_url: e.sourceUrl,
+        observed_at: e.observedAt,
+        // The run is what read this evidence; the source's own timestamp is
+        // `observed_at`, never overwritten by it.
+        retrieved_at: nowIso(),
         payload_json: JSON.stringify({
           snapshot_id: snapshot.snapshotId,
           field: e.field,
+          source_id: e.sourceId,
           value: e.value,
-          endpoint: snapshot.endpoint,
           note: e.note,
         }),
       })),
@@ -550,7 +371,11 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
       status: "published",
       reason: null,
       takeId,
-      verifiedFacts: verifiedEvidence.map((e) => ({ field: e.field, claim: e.claim, value: e.value })),
+      verifiedFacts: outcome.evidence.map((e) => ({
+        field: e.field ?? e.sourceId ?? "context",
+        claim: e.claim,
+        value: e.value,
+      })),
     });
   } catch (err) {
     return await finish({
@@ -558,13 +383,6 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
       reason: `run crashed: ${err instanceof Error ? err.message : String(err)}`,
     });
   }
-}
-
-/** Round a derived forecast target to a precision the quote unit implies. */
-function roundPrice(v: number): number {
-  if (v >= 1000) return Math.round(v / 10) * 10;
-  if (v >= 1) return Math.round(v * 100) / 100;
-  return Number(v.toPrecision(5));
 }
 
 function logRun(r: RunResult) {
@@ -580,6 +398,7 @@ function logRun(r: RunResult) {
       take_id: r.takeId,
       adapter: r.adapter,
       attempts: r.attempts,
+      context: r.contextLayers ?? null,
       reason: r.reason,
     }),
   );

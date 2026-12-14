@@ -1,0 +1,135 @@
+/**
+ * Exercise the agent against the real model, on a live seeded database.
+ *
+ *   npm run agent:live            # all registered tokens, one run each
+ *   npm run agent:live -- JUP     # one token by symbol or id
+ *   npm run agent:live -- --no-news   # skip the news ingest
+ *
+ * What it does, in order, and nothing else:
+ *   1. ingests publisher news so the agent's news layer is populated (best
+ *      effort: a feed outage is printed, never invented around);
+ *   2. runs the agent once per token through the real pipeline;
+ *   3. evaluates any Take it published, so "the forecast settles" is observed
+ *      rather than assumed;
+ *   4. prints every abstention reason in full, because the reasons are the
+ *      finding when a run does not publish.
+ *
+ * It never nudges the model toward publishing and never writes a Take itself.
+ * Requires DATABASE_URL and (for a real model) AGENT_MODEL_API_KEY,
+ * AGENT_MODEL_BASE_URL, AGENT_MODEL_ID.
+ */
+import { config as loadEnv } from "dotenv";
+loadEnv();
+
+import { closePool } from "../lib/db";
+import { listTokens } from "../lib/repo";
+import { ingestNewsForTokens } from "../lib/news";
+import { evaluateTake } from "../lib/evaluate";
+import { listAgents, listAgentRuns, runAgent } from "../lib/agent/run";
+import { resolveAdapter } from "../lib/agent/model";
+
+function arg(flag: string): string | null {
+  const i = process.argv.indexOf(flag);
+  return i >= 0 ? (process.argv[i + 1] ?? null) : null;
+}
+
+async function main() {
+  const agentArg = arg("--agent");
+  const only = process.argv.slice(2).find((a, i, all) => {
+    if (a.startsWith("--")) return false;
+    return all[i - 1] !== "--agent";
+  }) ?? null;
+  const skipNews = process.argv.includes("--no-news");
+
+  const agents = await listAgents();
+  if (agents.length === 0) {
+    console.error("no agents registered — run `npm run seed` first");
+    await closePool();
+    process.exit(1);
+  }
+  const agent = agentArg
+    ? agents.find((a) => a.id === agentArg || a.name === agentArg)
+    : agents[0];
+  if (!agent) {
+    console.error(`agent "${agentArg}" not found; known: ${agents.map((a) => a.name).join(", ")}`);
+    await closePool();
+    process.exit(1);
+  }
+
+  const adapter = resolveAdapter();
+  console.log(`agent:   ${agent.name} (${agent.id})`);
+  console.log(`model:   ${adapter.label}${adapter.isLanguageModel ? "" : "  <-- NOT a language model; publish runs will be stubs"}`);
+
+  const tokens = (await listTokens()).filter(
+    (t) => !only || t.symbol.toLowerCase() === only.toLowerCase() || t.id === only,
+  );
+  if (tokens.length === 0) {
+    console.error(`no tokens matched "${only}"`);
+    await closePool();
+    process.exit(1);
+  }
+
+  if (!skipNews) {
+    try {
+      const report = await ingestNewsForTokens(tokens);
+      const feeds = report.feeds
+        .map((f) => `${f.provider} ${f.status} fetched=${f.itemsFetched} matched=${f.itemsMatched}`)
+        .join("; ");
+      console.log(`news:    classifier=${report.matchedBy}, ${report.inserted} new event(s) | ${feeds}`);
+    } catch (err) {
+      console.warn(`news:    ingest failed (${err instanceof Error ? err.message : String(err)}); running without it`);
+    }
+  }
+
+  console.log("");
+  const published: { token: string; takeId: string }[] = [];
+  for (const token of tokens) {
+    const r = await runAgent({ agentId: agent.id, tokenId: token.id });
+    const layers = r.contextLayers
+      ? `news=${r.contextLayers.news} pools=${r.contextLayers.pools} takes=${r.contextLayers.rivalTakes} derived=${r.contextLayers.derived}`
+      : "no context";
+    const grade = r.evidenceGrade ?? "-";
+    console.log(`${token.symbol.padEnd(6)} ${r.status.padEnd(9)} grade=${grade} attempts=${r.attempts} ${layers}`);
+    if (r.status === "published" && r.takeId) {
+      published.push({ token: token.symbol, takeId: r.takeId });
+      console.log(`       take ${r.takeId}`);
+      for (const f of r.verifiedFacts) console.log(`       evidence: ${f.field} -> ${f.claim}`);
+    } else if (r.reason) {
+      console.log(`       reason: ${r.reason}`);
+    }
+    if (r.problems.length > 0) {
+      for (const p of r.problems) console.log(`       problem: ${p.code} ${p.detail}`);
+    }
+  }
+
+  // An agent Take that cannot settle is worse than no Take, so settle it now.
+  if (published.length > 0) {
+    console.log("");
+    console.log("evaluation:");
+    for (const p of published) {
+      const e = await evaluateTake(p.takeId);
+      console.log(`${p.token.padEnd(6)} ${e.result} — ${e.reason}`);
+    }
+  }
+
+  const runs = await listAgentRuns(agent.id, 50);
+  const counts = new Map<string, number>();
+  for (const r of runs.slice(0, tokens.length)) counts.set(r.status, (counts.get(r.status) ?? 0) + 1);
+  console.log("");
+  console.log(
+    `summary: ${published.length}/${tokens.length} published | ${[...counts.entries()]
+      .map(([k, v]) => `${k}=${v}`)
+      .join(" ")}`,
+  );
+  if (published.length === 0) {
+    console.log("No Take was published. That is a finding, not an error: the reasons above are the evidence the model was given.");
+  }
+
+  await closePool();
+}
+
+main().catch(async (err) => {
+  console.error("agent:live failed:", err instanceof Error ? err.message : err);
+  await closePool();
+  process.exit(1);
+});

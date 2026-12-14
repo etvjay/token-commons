@@ -1,0 +1,717 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { toBoundedSnapshot } from "./snapshot";
+import {
+  buildAgentContext,
+  contextNumbers,
+  deriveSnapshotFacts,
+  EMPTY_AGENT_CONTEXT,
+  type AgentContext,
+} from "./context";
+import { AGENT_SYSTEM_PROMPT, buildPrompt } from "./prompt";
+import { verifyTake } from "./verify";
+import { ModelOutputSchema, AGENT_FORECAST_METRICS, type ModelOutput } from "./types";
+import { compileAgentForecast, decideOnEvidence } from "./decide";
+import { compileForecast, consistency } from "../compile-forecast";
+import { metricDefinition } from "../metrics";
+import type { MarketSnapshotPayload } from "../coingecko";
+import type { TokenEvent } from "../types";
+import type { PoolContextView } from "../pools";
+import type { ModelAdapter } from "./model";
+
+/**
+ * The widened evidence layer (#28).
+ *
+ * The live model abstained on all five tokens because it was asked for a
+ * directional view from price alone, and price was flat. These tests pin the
+ * properties that make wider evidence honest rather than merely larger:
+ *
+ *   1. each layer is assembled from stored rows, and an empty layer stays empty;
+ *   2. the prompt tells the model what kind of claim each layer is;
+ *   3. a fabricated citation — headline, publisher, pool figure, date, URL —
+ *      fails exactly the way a fabricated number fails;
+ *   4. the loop still abstains when the evidence does not support a view, and a
+ *      published Take always carries a forecast that compiles.
+ */
+
+const NOW = Date.parse("2026-12-14T12:00:00Z");
+
+function payload(over: Partial<MarketSnapshotPayload> = {}): MarketSnapshotPayload {
+  return {
+    id: "jupiter-exchange-solana",
+    symbol: "JUP",
+    name: "Jupiter",
+    current_price: 0.2022179,
+    market_cap: 671_849_135,
+    market_cap_rank: 78,
+    fully_diluted_valuation: 1_400_000_000,
+    total_volume: 56_700_000,
+    high_24h: 0.2135,
+    low_24h: 0.2019,
+    price_change_percentage_24h: -0.3791,
+    price_change_percentage_7d_in_currency: -0.2822,
+    ath: 4.06,
+    ath_change_percentage: -95.02,
+    last_updated: "2026-12-14T11:59:00Z",
+    ...over,
+  } as MarketSnapshotPayload;
+}
+
+function snapshot(over: Partial<MarketSnapshotPayload> = {}) {
+  return toBoundedSnapshot({
+    snapshotId: "snap_jup",
+    tokenId: "tok_jup",
+    symbol: "JUP",
+    name: "Jupiter",
+    network: "solana-mainnet-beta",
+    address: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+    provider: "CoinGecko",
+    endpoint: "/coins/markets?ids=jupiter-exchange-solana",
+    observedAt: "2026-12-14T11:59:00Z",
+    retrievedAt: "2026-12-14T11:59:30Z",
+    payload: payload(over),
+  });
+}
+
+function event(over: Partial<TokenEvent> = {}): TokenEvent {
+  return {
+    id: "evt_1",
+    token_id: "tok_jup",
+    event_type: "protocol_update",
+    title: "Jupiter ships a fee switch vote",
+    summary: null,
+    source_provider: "The Defiant",
+    source_ref: "thedefiant:abc",
+    source_url: "https://thedefiant.io/news/jupiter-fee-switch",
+    occurred_at: null,
+    published_at: "2026-12-13T09:00:00Z",
+    retrieved_at: "2026-12-14T09:00:00Z",
+    payload_json: null,
+    matched_by: "rules",
+    is_demo: false,
+    ...over,
+  };
+}
+
+function pool(): PoolContextView {
+  return {
+    provider: "CoinGecko Onchain",
+    sourceEndpoint: "/onchain/networks/solana/tokens/x/pools",
+    freshness: "cached",
+    retrievedAt: "2026-12-14T11:55:00Z",
+    deepestPool: null,
+    pools: [
+      {
+        poolAddress: "pool_deep",
+        poolName: "JUP / USDC",
+        dex: "Meteora",
+        reserveInUsd: 1_370_321,
+        volume24hUsd: 812_004,
+        observedAt: "2026-12-14T11:50:00Z",
+      },
+      {
+        poolAddress: "pool_thin",
+        poolName: "JUP / SOL",
+        dex: "Orca",
+        reserveInUsd: 84_500,
+        volume24hUsd: 9_100,
+        observedAt: "2026-12-14T11:50:00Z",
+      },
+    ],
+    error: null,
+  };
+}
+
+function rivalTake(over: Record<string, unknown> = {}) {
+  return {
+    id: "take_rival",
+    author_name: "Ada",
+    agent_name: null,
+    stance: "bearish",
+    title: "JUP fades into the unlock",
+    body: "The marginal buyer is gone and the unlock adds supply into a thin book, so the path of least resistance is lower.",
+    created_at: "2026-12-12T10:00:00Z",
+    horizon_at: "2026-12-26T10:00:00Z",
+    compiledForecast: { summary: "Price <= $0.19" },
+    ...over,
+  };
+}
+
+function context(over: Partial<Parameters<typeof buildAgentContext>[0]> = {}): AgentContext {
+  return buildAgentContext({
+    snapshot: snapshot(),
+    events: [event()],
+    pool: pool(),
+    rivalTakes: [rivalTake()],
+    ...over,
+  });
+}
+
+function parsedTake(take: Record<string, unknown>): ModelOutput {
+  return ModelOutputSchema.parse({
+    decision: "publish",
+    take: {
+      title: "JUP is quiet, and the thin book is why",
+      stance: "bearish",
+      horizon_days: 14,
+      thesis:
+        "The 24h change is -0.3791% and the 7d change is -0.2822%, so the market is flat rather than rising, and the deepest pool holds a reserve that is small relative to the market cap.",
+      invalidation_conditions: ["the 7d change turns positive while volume expands"],
+      forecast: { metric: "price_usd", operator: "<=", expected_move_pct: 6, quote_unit: "USD" },
+      evidence: [
+        { field: "price_change_percentage_24h", note: "flat short window" },
+        { source: "pool_1", note: "depth relative to market cap" },
+      ],
+      ...take,
+    },
+  });
+}
+
+/* ------------------------------------------------------- assembly, pure */
+
+test("only routed events are presented as reported news", () => {
+  const ctx = buildAgentContext({
+    snapshot: snapshot(),
+    events: [
+      event({ id: "evt_routed", matched_by: "model:glm", title: "Routed headline" }),
+      event({ id: "evt_unrouted", matched_by: null, title: "Unrouted observation" }),
+    ],
+  });
+  assert.equal(ctx.news.length, 1);
+  assert.equal(ctx.news[0].headline, "Routed headline");
+  assert.equal(ctx.news[0].publisher, "The Defiant");
+});
+
+test("duplicate headlines collapse to one item", () => {
+  const ctx = buildAgentContext({
+    snapshot: snapshot(),
+    events: [event({ id: "a" }), event({ id: "b" })],
+  });
+  assert.equal(ctx.news.length, 1);
+});
+
+test("an empty store yields an empty layer, never filler", () => {
+  const ctx = buildAgentContext({ snapshot: snapshot(), events: [], pool: null, rivalTakes: [] });
+  assert.deepEqual(ctx.news, []);
+  assert.deepEqual(ctx.pools, []);
+  assert.deepEqual(ctx.rivalTakes, []);
+  assert.match(buildPrompt(snapshot(), 14, ctx), /none routed for this token/i);
+});
+
+test("derived facts are arithmetic over snapshot fields, and absent inputs produce nothing", () => {
+  const facts = deriveSnapshotFacts(snapshot());
+  const byKey = new Map(facts.map((f) => [f.key, f]));
+  const price = 0.2022179;
+  assert.ok(Math.abs((byKey.get("pct_from_24h_high")!.value) - (price / 0.2135 - 1) * 100) < 1e-9);
+  assert.ok(Math.abs((byKey.get("pct_from_24h_low")!.value) - (price / 0.2019 - 1) * 100) < 1e-9);
+  assert.ok(Math.abs(byKey.get("volume_to_market_cap")!.value - 56_700_000 / 671_849_135) < 1e-12);
+  assert.match(byKey.get("pct_from_24h_high")!.printed, /^-\d+\.\d{4}%$/);
+
+  // No range and no market cap: nothing is computable, so nothing is claimed.
+  const noRange = deriveSnapshotFacts(snapshot({ high_24h: null, low_24h: null, market_cap: null }));
+  assert.deepEqual(noRange.map((f) => f.key), []);
+
+  // The ATH fact is derived only when the provider did not send its own field.
+  const noAthField = deriveSnapshotFacts(snapshot({ ath_change_percentage: null }));
+  assert.ok(noAthField.some((f) => f.key === "pct_from_ath"));
+});
+
+test("derived facts are not duplicated when the provider already sends the ATH field", () => {
+  const keys = deriveSnapshotFacts(snapshot()).map((f) => f.key);
+  assert.ok(!keys.includes("pct_from_ath"), "ath_change_percentage is already a snapshot field");
+});
+
+test("pool and rival Takes carry their provenance and compiled predicate", () => {
+  const ctx = context();
+  assert.equal(ctx.pools.length, 2);
+  assert.equal(ctx.pools[0].dex, "Meteora");
+  assert.equal(ctx.pool.freshness, "cached");
+  assert.equal(ctx.rivalTakes[0].stance, "bearish");
+  assert.equal(ctx.rivalTakes[0].predicate, "Price <= $0.19");
+  assert.equal(ctx.rivalTakes[0].authorName, "Ada");
+});
+
+test("the prompt prints each layer with stable ids and names what kind of claim it is", () => {
+  const text = buildPrompt(snapshot(), 14, context());
+  assert.match(text, /news_1 \| The Defiant \| 2026-12-13 \| "Jupiter ships a fee switch vote"/);
+  assert.match(text, /pool_1 \| Meteora \| JUP \/ USDC \| reserve_in_usd \$1,370,321/);
+  assert.match(text, /derived_1 \| pct_from_24h_high/);
+  assert.match(text, /take_1 \| bearish by Ada \| predicate: Price <= \$0\.19/);
+});
+
+test("the system prompt frames reported facts honestly", () => {
+  assert.match(AGENT_SYSTEM_PROMPT, /REPORTED facts, not verified truth/i);
+  assert.match(AGENT_SYSTEM_PROMPT, /never by itself evidence of a price direction/i);
+  assert.match(AGENT_SYSTEM_PROMPT, /ARGUMENTS on this token, not facts/i);
+  assert.match(AGENT_SYSTEM_PROMPT, /paraphrase in quotation marks is a fabricated citation/i);
+  // The honesty gates stay stated, not softened.
+  assert.match(AGENT_SYSTEM_PROMPT, /Abstaining is a correct, honest answer/i);
+});
+
+/* ------------------------------------------------- new citation checks */
+
+test("a derived fact may be cited in prose", () => {
+  const ctx = context();
+  const derived = deriveSnapshotFacts(snapshot()).find((d) => d.key === "pct_from_24h_high")!;
+  const out = parsedTake({
+    thesis: `Price sits ${Math.abs(derived.value).toFixed(4)}% below the 24h high, with the 24h change at -0.3791%, and the deepest pool reserve is small against the market cap.`,
+  });
+  const r = verifyTake(out, { snapshot: snapshot(), context: ctx, extraAllowed: [14] });
+  assert.deepEqual(r.problems, []);
+});
+
+test("a fabricated derived figure fails like any other invented number", () => {
+  const out = parsedTake({
+    thesis: "Price sits 42.9000% below the 24h high, which is a figure the run never supplied to this agent at all.",
+  });
+  const r = verifyTake(out, { snapshot: snapshot(), context: context(), extraAllowed: [14] });
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.code === "unsupported_numeric" && p.detail.includes("42.9000")));
+});
+
+test("a pool reserve may be cited exactly or at three significant figures", () => {
+  for (const shown of ["$1,370,321", "$1.37M"]) {
+    const out = parsedTake({
+      thesis: `The deepest Meteora pool holds ${shown} against a ${"$671,849,135"} market cap, so the 24h change of -0.3791% is a thin move in a thin book.`,
+    });
+    const r = verifyTake(out, { snapshot: snapshot(), context: context(), extraAllowed: [14] });
+    assert.deepEqual(r.problems, [], shown);
+  }
+});
+
+test("an invented pool figure is rejected even though the pool layer is supplied", () => {
+  const out = parsedTake({
+    thesis: "The deepest Meteora pool holds $9,999,999 against the market cap, so the 24h change of -0.3791% happened in deep liquidity.",
+  });
+  const r = verifyTake(out, { snapshot: snapshot(), context: context(), extraAllowed: [14] });
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.detail.includes("9,999,999")));
+});
+
+test("citing a news id stores the publisher headline verbatim, rendered by the server", () => {
+  const out = parsedTake({
+    evidence: [
+      { field: "price_change_percentage_24h", note: "flat short window" },
+      { source: "news_1", note: "a vote was reported" },
+    ],
+  });
+  const r = verifyTake(out, { snapshot: snapshot(), context: context(), extraAllowed: [14] });
+  assert.deepEqual(r.problems, []);
+  const news = r.evidence.find((e) => e.sourceId === "news_1")!;
+  assert.equal(news.kind, "external_source");
+  assert.equal(news.provider, "The Defiant");
+  assert.match(news.claim, /^The Defiant reported on 2026-12-13: "Jupiter ships a fee switch vote"$/);
+  assert.equal(news.sourceUrl, "https://thedefiant.io/news/jupiter-fee-switch");
+});
+
+test("citing a rival Take stores it as an argument, not a measurement", () => {
+  const out = parsedTake({
+    evidence: [
+      { source: "take_1", note: "the rival case" },
+      { field: "total_volume", note: "turnover" },
+    ],
+  });
+  const r = verifyTake(out, { snapshot: snapshot(), context: context(), extraAllowed: [14] });
+  assert.deepEqual(r.problems, []);
+  const rival = r.evidence.find((e) => e.sourceId === "take_1")!;
+  assert.equal(rival.kind, "author_claim");
+  assert.match(rival.claim, /Ada argued bearish \(Price <= \$0\.19\)/);
+});
+
+test("an unknown source id is rejected, and the valid ids are named", () => {
+  const out = parsedTake({
+    evidence: [
+      { field: "price_change_percentage_24h", note: "flat" },
+      { source: "news_7", note: "invented" },
+    ],
+  });
+  const r = verifyTake(out, { snapshot: snapshot(), context: context(), extraAllowed: [14] });
+  assert.equal(r.ok, false);
+  const p = r.problems.find((x) => x.code === "unknown_source")!;
+  assert.match(p.detail, /news_1/);
+});
+
+test("a paraphrased headline in quotation marks is a fabricated citation", () => {
+  const out = parsedTake({
+    thesis:
+      'The Defiant reported that "Jupiter users vote to turn on the fee switch" and the 24h change is -0.3791%, which the run never supplied as a verbatim headline.',
+  });
+  const r = verifyTake(out, { snapshot: snapshot(), context: context(), extraAllowed: [14] });
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.code === "unsupported_citation"));
+});
+
+test("a verbatim headline may be quoted, and its internal numerals do not trip the guard", () => {
+  const out = parsedTake({
+    thesis:
+      'The Defiant reported "Jupiter ships a fee switch vote", while the 24h change is -0.3791% and the 7d change is -0.2822%, so the direction is still flat on the snapshot.',
+  });
+  const r = verifyTake(out, { snapshot: snapshot(), context: context(), extraAllowed: [14] });
+  assert.deepEqual(r.problems, [], JSON.stringify(r.problems));
+});
+
+test("a figure printed inside a supplied headline may be cited", () => {
+  const ctx = buildAgentContext({
+    snapshot: snapshot(),
+    events: [event({ title: "Jupiter fee vote draws 1,200,000 ballots" })],
+    pool: pool(),
+  });
+  const out = parsedTake({
+    thesis:
+      "The Defiant reported a vote drawing 1,200,000 ballots, while the 24h change is -0.3791% and the 7d change is -0.2822%, so price itself is flat.",
+  });
+  const r = verifyTake(out, { snapshot: snapshot(), context: ctx, extraAllowed: [14] });
+  assert.deepEqual(r.problems, [], JSON.stringify(r.problems));
+});
+
+test("a figure that appears in no supplied headline is still rejected", () => {
+  const ctx = buildAgentContext({
+    snapshot: snapshot(),
+    events: [event({ title: "Jupiter fee vote draws 1,200,000 ballots" })],
+  });
+  const out = parsedTake({
+    thesis:
+      "The vote drew 4,500,000 ballots, while the 24h change is -0.3791% and the 7d change is -0.2822%, so price itself is flat.",
+  });
+  const r = verifyTake(out, { snapshot: snapshot(), context: ctx, extraAllowed: [14] });
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.detail.includes("4,500,000")));
+});
+
+test("an invented publisher in an attribution fails", () => {
+  const out = parsedTake({
+    thesis:
+      "According to Bloomberg the fee switch is live, and the 24h change is -0.3791% with the 7d change at -0.2822%, which is a description of the snapshot.",
+  });
+  const r = verifyTake(out, { snapshot: snapshot(), context: context(), extraAllowed: [14] });
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.code === "unsupported_citation" && /Bloomberg/.test(p.detail)));
+});
+
+test("a supplied publisher in an attribution passes", () => {
+  const out = parsedTake({
+    thesis:
+      "According to The Defiant a vote was reported, and the 24h change is -0.3791% with the 7d change at -0.2822%, which describes the snapshot rather than asserting a cause.",
+  });
+  const r = verifyTake(out, { snapshot: snapshot(), context: context(), extraAllowed: [14] });
+  assert.deepEqual(r.problems, []);
+});
+
+test("an event word with no reporting behind it still fails", () => {
+  const out = parsedTake({
+    thesis:
+      "Following the announced partnership the 24h change is -0.3791%, a description padded out to satisfy the schema length floor for a thesis.",
+  });
+  const r = verifyTake(out, { snapshot: snapshot(), context: context(), extraAllowed: [14] });
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.some((p) => p.code === "unsupported_event"));
+});
+
+test("an event word is allowed when a supplied headline reports it", () => {
+  const ctx = buildAgentContext({
+    snapshot: snapshot(),
+    events: [event({ title: "Jupiter partners with a Solana wallet on a fee switch" })],
+    pool: pool(),
+  });
+  const out = parsedTake({
+    thesis:
+      "A partnership was reported for Jupiter, and the 24h change is -0.3791% with the 7d change at -0.2822%, so the snapshot itself is flat.",
+  });
+  const r = verifyTake(out, { snapshot: snapshot(), context: ctx, extraAllowed: [14] });
+  assert.deepEqual(r.problems, [], JSON.stringify(r.problems));
+});
+
+test("a supplied news URL may be repeated; any other URL is rejected", () => {
+  const good = parsedTake({
+    thesis:
+      "The Defiant carried the story at https://thedefiant.io/news/jupiter-fee-switch while the 24h change is -0.3791% and the 7d change is -0.2822%.",
+  });
+  assert.deepEqual(
+    verifyTake(good, { snapshot: snapshot(), context: context(), extraAllowed: [14] }).problems,
+    [],
+  );
+
+  const bad = parsedTake({
+    thesis:
+      "The story is at https://example.com/jup-fees while the 24h change is -0.3791% and the 7d change is -0.2822%, which describes the snapshot.",
+  });
+  const r = verifyTake(bad, { snapshot: snapshot(), context: context(), extraAllowed: [14] });
+  assert.ok(r.problems.some((p) => p.code === "unsupported_url"));
+});
+
+test("a supplied publication date may be cited; an invented date may not", () => {
+  const good = parsedTake({
+    thesis:
+      "The Defiant reported on 2026-12-13 that a vote was scheduled, while the 24h change is -0.3791% and the 7d change is -0.2822%, so price itself is flat.",
+  });
+  assert.deepEqual(
+    verifyTake(good, { snapshot: snapshot(), context: context(), extraAllowed: [14] }).problems,
+    [],
+  );
+
+  const bad = parsedTake({
+    thesis:
+      "The Defiant reported on 2019-05-01 that a vote was scheduled, while the 24h change is -0.3791% and the 7d change is -0.2822%.",
+  });
+  const r = verifyTake(bad, { snapshot: snapshot(), context: context(), extraAllowed: [14] });
+  assert.ok(r.problems.some((p) => p.code === "unsupported_citation" && /2019-05-01/.test(p.detail)));
+});
+
+test("without a context layer the old strict rules are unchanged", () => {
+  const out = parsedTake({
+    evidence: [
+      { field: "price_change_percentage_24h", note: "flat" },
+      { field: "price_change_percentage_7d_in_currency", note: "flat week" },
+    ],
+  });
+  const r = verifyTake(out, { snapshot: snapshot(), extraAllowed: [14] });
+  assert.deepEqual(r.problems, []);
+  // A pool figure is not supplied in a context-less run.
+  const leak = parsedTake({
+    thesis: "The deepest pool holds $1,370,321 while the 24h change is -0.3791% and the 7d change is -0.2822%.",
+  });
+  assert.ok(
+    verifyTake(leak, { snapshot: snapshot(), extraAllowed: [14] }).problems.some(
+      (p) => p.code === "unsupported_numeric",
+    ),
+  );
+});
+
+/* ------------------------------------------------------- the decide loop */
+
+function stubAdapter(text: string | ((req: { prompt: string }) => string), label = "stub"): ModelAdapter {
+  return {
+    label,
+    isLanguageModel: false,
+    async generate(req) {
+      return {
+        text: typeof text === "function" ? text(req) : text,
+        adapter: label,
+        latencyMs: 0,
+      };
+    },
+  };
+}
+
+function publishJson(over: Record<string, unknown> = {}) {
+  return JSON.stringify({
+    decision: "publish",
+    take: {
+      title: "JUP is quiet, and the thin book is why",
+      stance: "bearish",
+      horizon_days: 14,
+      thesis:
+        "The 7d change is -0.2822% and the 24h change is -0.3791%, so price is flat rather than rising, and the deepest pool holds a reserve worth citing against the market cap.",
+      invalidation_conditions: ["the 7d change turns positive while volume expands"],
+      forecast: { metric: "price_usd", operator: "<=", expected_move_pct: 6, quote_unit: "USD" },
+      evidence: [
+        { field: "price_change_percentage_24h", note: "flat short window" },
+        { source: "pool_1", note: "depth relative to market cap" },
+      ],
+      ...over,
+    },
+  });
+}
+
+test("the loop publishes a Take with a compiled forecast when the evidence supports it", async () => {
+  const outcome = await decideOnEvidence({
+    snapshot: snapshot(),
+    context: context(),
+    adapter: stubAdapter(publishJson()),
+  });
+  assert.equal(outcome.status, "published", JSON.stringify(outcome.problems));
+  assert.ok(outcome.take?.compiled, "the published Take must carry a compiled predicate");
+  const compiled = compileForecast(outcome.take!.forecast!, outcome.take!.horizonDays);
+  assert.equal(compiled.ok, true);
+  if (compiled.ok) {
+    assert.equal(compiled.predicate.metricId, "price_usd");
+    assert.equal(compiled.predicate.horizonDays, 14);
+    assert.equal(consistency(compiled.predicate, "bearish"), "consistent");
+    assert.ok((compiled.predicate.target ?? 0) < 0.2022179);
+  }
+  assert.equal(outcome.evidence.length, 2);
+});
+
+test("the loop accepts a registry metric other than price and compiles it", async () => {
+  const outcome = await decideOnEvidence({
+    snapshot: snapshot(),
+    context: context(),
+    adapter: stubAdapter(
+      publishJson({
+        forecast: { metric: "market_cap_usd", operator: "<=", expected_move_pct: 4, quote_unit: "USD" },
+      }),
+    ),
+  });
+  assert.equal(outcome.status, "published", JSON.stringify(outcome.problems));
+  assert.equal(outcome.take!.compiled!.metricId, "market_cap_usd");
+  assert.ok((outcome.take!.compiled!.target ?? 0) < 671_849_135);
+});
+
+test("a forecast that cannot compile blocks publication instead of storing an unsettlable Take", async () => {
+  const outcome = await decideOnEvidence({
+    snapshot: snapshot(),
+    context: context(),
+    adapter: stubAdapter(
+      publishJson({
+        // 24h high is a rolling window metric: compileForecast caps it at 30 days.
+        horizon_days: 60,
+        forecast: { metric: "high_24h_usd", operator: "<=", expected_move_pct: 5, quote_unit: "USD" },
+      }),
+    ),
+  });
+  assert.equal(outcome.status, "failed");
+  assert.match(outcome.reason ?? "", /cannot be settled/);
+  assert.equal(outcome.attempts, 2);
+  assert.ok(outcome.attemptsLog.some((a) => a.outcome === "forecast_uncompilable"));
+});
+
+test("every metric the agent may forecast still resolves in the registry", () => {
+  for (const id of AGENT_FORECAST_METRICS) {
+    assert.ok(metricDefinition(id), `${id} is not in the metric registry`);
+  }
+});
+
+test("an honest abstention passes through the loop untouched", async () => {
+  const reason =
+    "Even with the news, the pool and the rival Take, nothing in the supplied evidence points up or down: price is within 0.4% of where it was a week ago and the reported vote has no settled direction.";
+  const outcome = await decideOnEvidence({
+    snapshot: snapshot(),
+    context: context(),
+    adapter: stubAdapter(JSON.stringify({ decision: "abstain", abstain_reason: reason })),
+  });
+  assert.equal(outcome.status, "abstained");
+  assert.equal(outcome.reason, reason);
+  assert.equal(outcome.take, null);
+});
+
+test("the loop rejects a fabricated citation and records the verifier's reason", async () => {
+  const outcome = await decideOnEvidence({
+    snapshot: snapshot(),
+    context: context(),
+    adapter: stubAdapter(
+      publishJson({
+        thesis:
+          'According to Bloomberg, "JUP holders approve the fee switch immediately", and the 24h change is -0.3791% with the 7d change at -0.2822%.',
+      }),
+    ),
+  });
+  assert.equal(outcome.status, "failed");
+  assert.match(outcome.reason ?? "", /do not trace to snapshot/);
+  assert.ok(outcome.problems.some((p) => p.code === "unsupported_citation"));
+});
+
+test("a context-free run still bans every event word, as before", async () => {
+  const outcome = await decideOnEvidence({
+    snapshot: snapshot(),
+    context: EMPTY_AGENT_CONTEXT,
+    adapter: stubAdapter(
+      publishJson({
+        thesis:
+          "After the announced partnership the price changed -0.3791% on the day and -0.2822% on the week, which describes the snapshot without claiming a direction.",
+        evidence: [
+          { field: "price_change_percentage_24h", note: "flat" },
+          { field: "price_change_percentage_7d_in_currency", note: "flat week" },
+        ],
+      }),
+    ),
+  });
+  assert.equal(outcome.status, "failed");
+  assert.ok(outcome.problems.some((p) => p.code === "unsupported_event"));
+});
+
+test("context numbers are exactly the derived and pool figures", () => {
+  const ctx = context();
+  const nums = contextNumbers(ctx);
+  assert.equal(nums.length, deriveSnapshotFacts(snapshot()).length + 4);
+  assert.ok(nums.includes(1_370_321));
+  assert.ok(nums.includes(812_004));
+});
+
+test("compileAgentForecast derives the target from the snapshot, never from model text", () => {
+  const res = compileAgentForecast(
+    { metric: "price_usd", operator: "<=", expected_move_pct: 10, quote_unit: "USD" },
+    14,
+    snapshot(),
+  );
+  assert.equal(res.ok, true);
+  if (res.ok) assert.equal(res.spec.target, 0.182);
+});
+
+/* ------------------------------------------- storage: the Take that ships */
+
+test("an agent Take stores its compiled predicate and mixed evidence kinds", async () => {
+  const fs = await import("node:fs");
+  const path = await import("node:path");
+  const { newDb } = await import("pg-mem");
+  const { insertTakeTx } = await import("../repo");
+  const { parseCompiledPredicate } = await import("../compile-forecast");
+
+  const schema = fs.readFileSync(path.join(process.cwd(), "lib", "schema.sql"), "utf8");
+  const db = newDb();
+  db.public.none(schema);
+  const { Pool } = db.adapters.createPg();
+  const pool = new Pool();
+  const client = await pool.connect();
+  await client.query(
+    `INSERT INTO tokens (id, network, address, symbol, name, coingecko_id, decimals, metadata_source, is_demo)
+     VALUES ('tok_jup','solana-mainnet-beta','JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN','JUP','Jupiter','jupiter-exchange-solana',6,'coingecko',false)`,
+  );
+
+  const outcome = await decideOnEvidence({
+    snapshot: snapshot(),
+    context: context(),
+    adapter: stubAdapter(
+      publishJson({
+        evidence: [
+          { source: "news_1", note: "a vote was reported" },
+          { source: "pool_1", note: "depth" },
+          { source: "take_1", note: "the rival case" },
+        ],
+      }),
+    ),
+  });
+  assert.equal(outcome.status, "published", JSON.stringify(outcome.problems));
+
+  await insertTakeTx(
+    client as never,
+    {
+      tokenId: "tok_jup",
+      authorType: "agent",
+      authorId: "agent_1",
+      title: outcome.take!.title,
+      body: outcome.take!.thesis,
+      stance: outcome.take!.stance,
+      horizonAt: "2026-12-28T00:00:00.000Z",
+      invalidationConditions: outcome.take!.invalidationConditions,
+      forecast: outcome.take!.forecast,
+      forecastCompiled: outcome.take!.compiled,
+      baselineSnapshotId: null,
+      evidence: outcome.evidence.map((e) => ({
+        kind: e.kind,
+        claim: e.claim,
+        provider: e.provider,
+        source_ref: e.sourceRef,
+        source_url: e.sourceUrl,
+        observed_at: e.observedAt,
+        retrieved_at: "2026-12-14T12:00:00Z",
+        payload_json: JSON.stringify({ field: e.field, source_id: e.sourceId }),
+      })),
+      isDemo: false,
+    },
+    "take_agent_1",
+  );
+
+  const take = await client.query("SELECT * FROM takes WHERE id = 'take_agent_1'");
+  const row = take.rows[0] as Record<string, unknown>;
+  assert.equal(row.stance, "bearish");
+  assert.ok(row.forecast_spec_json, "forecast spec persisted");
+  const predicate = parseCompiledPredicate(row.forecast_compiled_json);
+  assert.equal(predicate?.metricId, "price_usd");
+  assert.equal(predicate?.operator, "<=");
+  assert.ok((predicate?.target ?? 0) > 0);
+
+  const ev = await client.query("SELECT kind, source_ref FROM take_evidence WHERE take_id = 'take_agent_1' ORDER BY kind");
+  const kinds = (ev.rows as { kind: string }[]).map((r) => r.kind);
+  assert.deepEqual(kinds, ["author_claim", "external_source", "onchain_metric"]);
+  await client.end();
+});
