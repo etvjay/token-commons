@@ -38,6 +38,8 @@ export interface AgentAttestationRow {
   network: string;
   pda_address: string;
   content_hash: string;
+  /** The wallet that signed, as recorded at submission. */
+  author_wallet: string | null;
   tx_signature: string | null;
   status: string;
   published_at: string | null;
@@ -120,11 +122,12 @@ export async function loadAgentAttestations(
     network: string;
     pda_address: string;
     content_hash: string;
+    author_wallet: string | null;
     tx_signature: string | null;
     status: string;
     published_at: unknown;
   }>(
-    `SELECT a.take_id, a.network, a.pda_address, a.content_hash,
+    `SELECT a.take_id, a.network, a.pda_address, a.content_hash, a.author_wallet,
             a.tx_signature, a.status, a.published_at
        FROM take_attestations a
        JOIN takes t ON t.id = a.take_id
@@ -137,6 +140,7 @@ export async function loadAgentAttestations(
     network: String(r.network),
     pda_address: String(r.pda_address),
     content_hash: String(r.content_hash),
+    author_wallet: r.author_wallet === null ? null : String(r.author_wallet),
     tx_signature: r.tx_signature === null ? null : String(r.tx_signature),
     status: String(r.status),
     published_at: toIso(r.published_at),
@@ -145,15 +149,36 @@ export async function loadAgentAttestations(
 
 /* ----------------------------------------------------------- computation */
 
+export type OnChainStatus = "confirmed" | "pending" | "failed";
+
 export interface ApiAgentAttestation {
   take_id: string;
   network: string;
   pda_address: string;
+  /** `sha256(utf8(canonicalJson(canonical Take payload)))`, reproducible from the stored Take. */
   content_hash: string;
+  /** `confirmed` only when stored evidence shows it on chain; `pending` until then. */
+  status: OnChainStatus;
+  /** The same reading as `status`, named for what it describes (#52). */
+  on_chain_status: OnChainStatus;
+  /** The transaction signature, or null when nothing was ever submitted. */
+  signature: string | null;
   tx_signature: string | null;
-  /** `confirmed` only when the chain confirmed it; `pending` until then. */
-  status: "confirmed" | "pending" | "failed";
+  /** Explorer link, present only when there is a real signature to look up. */
+  explorer_url: string | null;
   on_chain: boolean;
+  /** The wallet recorded as the signer, or null when no submission was recorded. */
+  signed_by: string | null;
+  /**
+   * Whether the recorded signer is the wallet bound to this agent identity.
+   * `null` when no wallet is bound, because then there is nothing to compare to.
+   */
+  signer_matches_required: boolean | null;
+  /**
+   * True only when this attestation can be checked against the agent's own bound
+   * wallet: confirmed on chain, signed, and signed by that wallet.
+   */
+  checkable: boolean;
   published_at: string | null;
   note: string | null;
 }
@@ -206,24 +231,65 @@ function round(value: number, digits = 6): number {
 const ABSTENTION_NOTE =
   "Takes published without a compiled forecast: a choice not to claim, excluded from met/not_met and from the error figure. An abstention is never counted as a miss.";
 
-function attestationStatus(status: string): ApiAgentAttestation["status"] {
-  if (status === "confirmed") return "confirmed";
-  if (status === "failed") return "failed";
-  // `submitted` and anything unknown is pending: an attestation we cannot show
-  // as confirmed must not be presented as if the chain had accepted it.
-  return "pending";
+/**
+ * Read the on-chain status from what is actually recorded.
+ *
+ * The rule this enforces: `confirmed` needs evidence, not intent. A row marked
+ * confirmed with no transaction signature is reported `pending`, because the only
+ * thing we could say is that we believe we sent something. Anything unrecognised is
+ * also `pending` — an unknown status is not a confirmation.
+ */
+export function readOnChainStatus(row: {
+  status: string;
+  tx_signature: string | null;
+}): { status: OnChainStatus; note: string | null } {
+  if (row.status === "failed") {
+    return {
+      status: "failed",
+      note: "the network rejected this attestation; it is not on chain",
+    };
+  }
+  if (row.status === "confirmed" && row.tx_signature) {
+    return { status: "confirmed", note: null };
+  }
+  if (row.status === "confirmed") {
+    return {
+      status: "pending",
+      note: "stored as confirmed but carries no transaction signature, so there is no on-chain evidence to check; reported as pending",
+    };
+  }
+  if (row.status === "submitted") {
+    return {
+      status: "pending",
+      note: "submitted to the network but not confirmed on chain yet; pending is not verified",
+    };
+  }
+  return {
+    status: "pending",
+    note: `unrecognised attestation status (${row.status}); an unknown status is never reported as confirmed`,
+  };
 }
 
-const ATTESTATION_NOTES: Record<ApiAgentAttestation["status"], string | null> = {
-  confirmed: null,
-  pending: "submitted to the network but not confirmed on chain yet; pending is not verified",
-  failed: "the network rejected this attestation; it is not on chain",
-};
+/** Explorer link for a signature, on the cluster the row says it was sent to. */
+export function solanaExplorerTxUrl(network: string, signature: string): string {
+  const cluster = network.includes("mainnet")
+    ? ""
+    : network.includes("testnet")
+      ? "?cluster=testnet"
+      : "?cluster=devnet";
+  return `https://explorer.solana.com/tx/${signature}${cluster}`;
+}
 
 export function computeVerifiedRecord(args: {
   takes: readonly AgentTakeRow[];
   attestations: readonly AgentAttestationRow[];
   nowIso: string;
+  /**
+   * The wallet bound to this agent identity (#52), when one is verified. Used only
+   * to say whether each attestation was signed by the agent's own key — never to
+   * change a count or a rate.
+   */
+  agentWalletAddress?: string | null;
 }): VerifiedRecord {
   const takes = args.takes;
   const verdicts = { met: 0, not_met: 0, inconclusive: 0, not_evaluable: 0 };
@@ -321,17 +387,36 @@ export function computeVerifiedRecord(args: {
     },
     abstentions: { count: abstentions, note: ABSTENTION_NOTE },
     attestations: args.attestations.map((a) => {
-      const status = attestationStatus(a.status);
+      const read = readOnChainStatus({ status: a.status, tx_signature: a.tx_signature });
+      const requiredSigner = args.agentWalletAddress ?? null;
+      const signerMatches =
+        requiredSigner === null
+          ? null
+          : a.author_wallet !== null && a.author_wallet === requiredSigner;
+      const checkable =
+        read.status === "confirmed" && a.tx_signature !== null && signerMatches === true;
+      // Without a bound wallet there is nothing to check the record against, and the
+      // note has to say that rather than let the hash look independently verified.
+      const unattributed =
+        requiredSigner === null
+          ? "operator-signed: no wallet is bound to this agent identity, so this is not independently verifiable as the agent's own record"
+          : null;
       return {
         take_id: a.take_id,
         network: a.network,
         pda_address: a.pda_address,
         content_hash: a.content_hash,
+        status: read.status,
+        on_chain_status: read.status,
+        signature: a.tx_signature,
         tx_signature: a.tx_signature,
-        status,
-        on_chain: status === "confirmed",
+        explorer_url: a.tx_signature === null ? null : solanaExplorerTxUrl(a.network, a.tx_signature),
+        on_chain: read.status === "confirmed",
+        signed_by: a.author_wallet,
+        signer_matches_required: signerMatches,
+        checkable,
         published_at: a.published_at,
-        note: ATTESTATION_NOTES[status],
+        note: [unattributed, read.note].filter(Boolean).join("; ") || null,
       };
     }),
     basis:

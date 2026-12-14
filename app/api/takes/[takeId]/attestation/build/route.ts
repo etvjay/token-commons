@@ -10,11 +10,8 @@ import {
   fetchOnChainAttestation,
   toHex,
 } from "@/lib/attestation";
-import {
-  canAccountAttestTake,
-  getTakeAttestation,
-  latestVerifiedWalletForAccount,
-} from "@/lib/attestation-store";
+import { canAccountAttestTake, getTakeAttestation } from "@/lib/attestation-store";
+import { resolveTakeAttestationSigner } from "@/lib/agent-wallet";
 
 export const dynamic = "force-dynamic";
 
@@ -61,12 +58,12 @@ export async function POST(_req: NextRequest, ctx: { params: Promise<{ takeId: s
     );
   }
 
-  const walletAddress = await latestVerifiedWalletForAccount(accountId);
+  // The required signer is the agent identity's own bound wallet when it has one
+  // (#52); otherwise it falls back to the operator's verified wallet exactly as before.
+  const signer = await resolveTakeAttestationSigner(take);
+  const walletAddress = signer.address;
   if (!walletAddress) {
-    return NextResponse.json(
-      { error: "this account has no verified Solana wallet; sign in with a wallet first" },
-      { status: 403 },
-    );
+    return NextResponse.json({ error: signer.note, code: "no_verified_signer" }, { status: 403 });
   }
 
   const existingRecord = await getTakeAttestation(take.id);
@@ -110,6 +107,11 @@ export async function POST(_req: NextRequest, ctx: { params: Promise<{ takeId: s
       pda: built.pda.toBase58(),
       bump: built.bump,
       authorWallet: walletAddress,
+      signer: {
+        source: signer.source,
+        agent_wallet_bound: signer.agent_wallet_bound,
+        note: signer.note,
+      },
       takeIdHash: toHex(built.args.takeId),
       contentHash: toHex(built.args.contentHash),
       canonicalJson: built.canonicalJsonText,
