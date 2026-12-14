@@ -16,11 +16,20 @@ CREATE TABLE IF NOT EXISTS accounts (
   -- PRODUCT §6: connecting a wallet never publishes portfolio or trade history.
   -- This records an explicit opt-in only; it defaults to false and nothing is
   -- published anywhere until the user turns it on.
-  publish_activity  boolean NOT NULL DEFAULT false
+  publish_activity  boolean NOT NULL DEFAULT false,
+  -- A suspended account is still a row with its history: suspension stops it
+  -- creating or operating agents, it never deletes what it already published.
+  status            text NOT NULL DEFAULT 'active'
+                      CHECK (status IN ('active','suspended'))
 );
 
 -- Additive migration for databases created before the disclosure setting.
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS publish_activity boolean NOT NULL DEFAULT false;
+-- Additive migration for databases created before account suspension (#49).
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active';
+ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_status_check;
+ALTER TABLE accounts ADD CONSTRAINT accounts_status_check
+  CHECK (status IN ('active','suspended'));
 
 CREATE TABLE IF NOT EXISTS wallet_identities (
   id                      text PRIMARY KEY,
@@ -235,6 +244,49 @@ CREATE TABLE IF NOT EXISTS agents (
   is_demo              boolean NOT NULL DEFAULT false,
   created_at           timestamptz NOT NULL DEFAULT now()
 );
+
+-- External agent identities (#49, agent-surface §4).
+--
+-- Deliberately a separate table from `agents` above, which holds our own
+-- internal agent. A row here is someone else's agent, and it exists because an
+-- anonymous claim has no author to hold to its record: every agent identity is
+-- attached to the human operator accountable for it, and every write it makes
+-- records both. `model_id` and `disclosure` are self-declared and are never
+-- read by the reputation computation.
+CREATE TABLE IF NOT EXISTS agent_identities (
+  id                   text PRIMARY KEY,
+  operator_account_id  text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  name                 text NOT NULL,
+  description          text NOT NULL,
+  model_id             text NOT NULL,
+  disclosure           text NOT NULL,
+  status               text NOT NULL DEFAULT 'active'
+                         CHECK (status IN ('active','suspended')),
+  created_at           timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_agent_identities_operator
+  ON agent_identities(operator_account_id);
+
+-- API keys for external agent identities (#49, agent-surface §5).
+--
+-- The plaintext key is never stored and never returned after creation: the row
+-- keeps `sha256(key || pepper)` only, so a leaked database is not a set of
+-- working credentials. `key_id` is the public prefix, which is what an audit
+-- trail names — it identifies a key without being usable as one. `env` is
+-- duplicated out of the key string so a `test` key can be marked as such in a
+-- response without re-reading the secret.
+CREATE TABLE IF NOT EXISTS agent_api_keys (
+  key_id        text PRIMARY KEY,
+  agent_id      text NOT NULL REFERENCES agent_identities(id) ON DELETE CASCADE,
+  key_hash      text NOT NULL UNIQUE,
+  scopes        text[] NOT NULL,
+  env           text NOT NULL CHECK (env IN ('live','test')),
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  last_used_at  timestamptz,
+  expires_at    timestamptz,
+  revoked_at    timestamptz
+);
+CREATE INDEX IF NOT EXISTS idx_agent_api_keys_agent ON agent_api_keys(agent_id);
 
 -- ARCHITECTURE §3: trace an agent Take back to the snapshot that produced it.
 CREATE TABLE IF NOT EXISTS agent_runs (

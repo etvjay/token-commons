@@ -13,6 +13,7 @@ import { unavailableEntry, type Provenance } from "./provenance";
 export const API_ERROR_CODES = {
   unknownToken: "unknown_token",
   unknownTake: "unknown_take",
+  unknownAgent: "unknown_agent",
   invalidQuery: "invalid_query",
   rateLimited: "rate_limited",
   internal: "internal_error",
