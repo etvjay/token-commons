@@ -5,8 +5,11 @@ on:
   push:
     branches: [master]
 
-# Two jobs, on purpose:
+# Three jobs, on purpose:
 #   build — must pass. Typecheck, the test suite and the production build.
+#   mcp   — must pass. The MCP package's own typecheck and tests, which are the
+#           only thing enforcing that its tool descriptions keep stating the
+#           Take limits.
 #   eval  — the rubric in eval/ graded against a live, seeded instance. It is
 #           advisory only for now (continue-on-error) because the score is still
 #           moving while #28 is open: the agent still abstains on every run, so
@@ -136,3 +139,34 @@ jobs:
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY || "/dev/stdout", out);
             console.log(out);
           '
+
+  # The MCP package is a separate npm project with its own dependencies, its own
+  # typecheck and its own test list, so it gets its own job rather than being
+  # spliced into the root one. It must run here: the description test is what
+  # stops the Take limits from being quietly deleted from the tool surface.
+  mcp:
+    name: MCP package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mcp/package-lock.json
+
+      - name: Install dependencies
+        working-directory: mcp
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: mcp
+        run: npm run typecheck
+
+      # These tests drive the server over stdio with the SDK's client against a
+      # stub origin. No Token Commons instance and no credentials are needed.
+      - name: Test
+        working-directory: mcp
+        run: npm test
