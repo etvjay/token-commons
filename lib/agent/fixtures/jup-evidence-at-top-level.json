@@ -1,0 +1,48 @@
+{
+  "decision": "publish",
+  "abstain_reason": "",
+  "confidence": 0.5,
+  "take": {
+    "title": "JUP: range-bottom tape and reported perps competition point to continued mild drift",
+    "stance": "bearish",
+    "horizon_days": 14,
+    "thesis": "The measured tape is mildly but persistently lower: -3.3255% over 24h and -3.4568% over 7d, with the snapshot price printing 0.0504% below the 24h low, so sellers set the marginal price at observation time. The Defiant reported on 2026-12-12 that 'Phoenix Overtakes Jupiter in Solana Perps Open Interest' \u2014 a reported competitive datapoint in JUP's core business, though a headline is not by itself a price signal. Structurally, circulating supply of 3,319,369,204.37 against total supply of 6,861,485,413.195, and an FDV of $1,333,323,491 over a $645,019,652 market cap, leave a large uncirculated overhang. I take the direction of take_1's structural argument (fee revenue not reaching holders) without endorsing it as fact; take_2's relative-strength bull case rests on SOL comparison data this snapshot does not contain. I expect continued mild drift lower over 14 days, sized at 5%.",
+    "invalidation_conditions": [
+      "Price reclaims and holds above the 24h high of $0.203655.",
+      "A verified report (not just a headline) shows Jupiter regaining perps open interest leadership or adopting direct holder value accrual.",
+      "volume_to_market_cap rises decisively above 0.0468 on up days, signalling accumulation rather than drift."
+    ],
+    "forecast": {
+      "metric": "price_usd",
+      "operator": "<=",
+      "expected_move_pct": 5,
+      "quote_unit": "USD"
+    }
+  },
+  "evidence": [
+    {
+      "field": "price_change_percentage_7d_in_currency",
+      "note": "Measured -3.4568% over 7d and -3.3255% over 24h: the downtrend is persistent across both windows, not a single-day spike."
+    },
+    {
+      "source": "derived_2",
+      "note": "Price sits -0.0504% from the 24h low, so the snapshot prints at the bottom of the day's range with no bounce holding."
+    },
+    {
+      "source": "news_1",
+      "note": "The Defiant reported on 2026-12-12 that 'Phoenix Overtakes Jupiter in Solana Perps Open Interest' \u2014 reported competitive pressure in JUP's core business, not verified."
+    },
+    {
+      "field": "fully_diluted_valuation",
+      "note": "FDV of $1,333,323,491 against a $645,019,652 market cap, with total supply 6,861,485,413.195 vs circulating 3,319,369,204.37, marks a large uncirculated overhang."
+    },
+    {
+      "source": "take_1",
+      "note": "Sana Iqbal's structural argument that fee revenue does not reach the token holder is an unverified claim, but it supplies the value-accrual mechanism my bearish case lacks."
+    },
+    {
+      "source": "pool_1",
+      "note": "Meteora JUP/SOL depth of $1,345,907 reserve with $497,407 24h volume is modest for a rank-80 asset, so a drift can extend further than depth would absorb."
+    }
+  ]
+}

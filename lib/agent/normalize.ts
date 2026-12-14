@@ -23,6 +23,9 @@ const OPTIONAL_TOP_LEVEL = new Set(
  *    to state a direction, so it becomes an honest abstention;
  *  - a **length** overrun in prose is truncated at a word or sentence boundary,
  *    never rejected: a Take must not die over the character count of a note;
+ *  - an `evidence` array placed beside `take` instead of inside it is moved
+ *    into `take.evidence`: the same reply, mis-placed, not a view without
+ *    support — relocation only, never fabrication;
  *  - a publish with no evidence array becomes an abstention ("no evidence"),
  *    because inventing citations is worse than abstaining.
  *
@@ -93,6 +96,28 @@ export function normalizeModelOutput(parsed: unknown): unknown {
       ...out,
       abstain_reason: truncateAtBoundary(out.abstain_reason.trim(), FIELD_LIMITS.abstainReason),
     };
+  }
+
+  // 1c. Placement slack. The schema wants `take.evidence`; a model sometimes
+  //     sends the same array as a *sibling* of `take` — one level up, otherwise
+  //     identical. That is the same reply, mis-placed, and it used to be dropped
+  //     as "published without evidence" while another call nested it correctly.
+  //     Relocate it, never invent it: only an array of objects is hoisted, only
+  //     when `take.evidence` is absent, and a Take with no evidence in *either*
+  //     location still abstains below.
+  const rawTake = out.take;
+  const placedEvidence = out.evidence;
+  if (
+    rawTake &&
+    typeof rawTake === "object" &&
+    !Array.isArray(rawTake) &&
+    (rawTake as Record<string, unknown>).evidence === undefined &&
+    Array.isArray(placedEvidence) &&
+    placedEvidence.length > 0 &&
+    placedEvidence.every((e) => e !== null && typeof e === "object" && !Array.isArray(e))
+  ) {
+    out = { ...out, take: { ...(rawTake as Record<string, unknown>), evidence: placedEvidence } };
+    delete out.evidence;
   }
 
   // 3. Structural fields inside a publish: a horizon that is missing, zero,

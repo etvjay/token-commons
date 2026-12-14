@@ -5,6 +5,9 @@ import { verifyTake } from "./verify";
 import { ModelOutputSchema } from "./types";
 import { openAiCompatibleAdapter, resolveChatCompletionsUrl } from "./model";
 import { normalizeModelOutput } from "./run";
+import { compileAgentForecast } from "./decide";
+import { consistency } from "../compile-forecast";
+import rawJupCapture from "./fixtures/jup-evidence-at-top-level.json";
 import type { MarketSnapshotPayload } from "../coingecko";
 
 /**
@@ -698,4 +701,114 @@ test("an out-of-range confidence is dropped, not failed", () => {
   const n = normalizeModelOutput({ decision: "publish", confidence: 75, take: completeTake }) as Record<string, unknown>;
   assert.equal(n.confidence, undefined);
   assert.equal(parsed({ decision: "publish", confidence: 75, take: completeTake }).success, true);
+});
+
+/* ------------------------------- evidence placed beside the take (#53) */
+
+/**
+ * A real model reply, not a mock.
+ *
+ * Captured 14 Dec 2026 with `AGENT_DEBUG_RAW=1` from a live run against a real
+ * openai-compatible model over a live seeded database, on the JUP token. The
+ * model published a correct bearish Take but put its six-item `evidence` array
+ * as a sibling of `take` instead of inside it, so the run recorded "model
+ * published without evidence"; the same model nested the array correctly on SOL
+ * in the same session. The capture is byte-identical to the handoff at
+ * captain drive `handoffs/tc/agent-fixtures/jup-evidence-at-top-level.json`.
+ *
+ * In this capture `invalidation_conditions` and `forecast` are already inside
+ * `take`, so nothing else is mis-placed to reconcile here.
+ */
+function jupCapture(): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(rawJupCapture)) as Record<string, unknown>;
+}
+
+/** The snapshot the capture cites, rebuilt from its own quoted numbers. */
+function jupSnapshot() {
+  return toBoundedSnapshot({
+    snapshotId: "snap_jup_capture",
+    tokenId: "tok_jup",
+    symbol: "JUP",
+    name: "Jupiter",
+    network: "solana-mainnet-beta",
+    address: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+    provider: "CoinGecko",
+    endpoint: "/coins/markets",
+    observedAt: "2026-12-14T19:00:00Z",
+    retrievedAt: "2026-12-14T19:00:20Z",
+    // Market cap 645,019,652 over 3,319,369,204.37 circulating implies
+    // 0.1943199 (and FDV 1,333,323,491 over 6,861,485,413.195 agrees), which is
+    // the price the capture's thesis and 24h range describe.
+    payload: payload({
+      id: "jupiter-exchange-solana",
+      symbol: "JUP",
+      name: "Jupiter",
+      current_price: 0.19432,
+      market_cap: 645_019_652,
+      fully_diluted_valuation: 1_333_323_491,
+      total_volume: 155_000_000,
+      high_24h: 0.203655,
+      low_24h: 0.194418,
+      price_change_percentage_24h: -3.3255,
+      price_change_percentage_7d_in_currency: -3.4568,
+      circulating_supply: 3_319_369_204.37,
+      total_supply: 6_861_485_413.195,
+      max_supply: null,
+      ath: 4.65,
+      ath_change_percentage: -95.8,
+      last_updated: "2026-12-14T19:00:00Z",
+    }),
+  });
+}
+
+test("a take whose evidence sits beside it publishes with all six citations", () => {
+  const parsedOut = ModelOutputSchema.safeParse(normalizeModelOutput(jupCapture()));
+  assert.equal(parsedOut.success, true, JSON.stringify(parsedOut.success ? [] : parsedOut.error.issues));
+  if (!parsedOut.success) return;
+  assert.equal(parsedOut.data.decision, "publish");
+  assert.equal(parsedOut.data.take?.evidence.length, 6);
+});
+
+test("evidence placed beside the take compiles to a bearish target below the base", () => {
+  const out = ModelOutputSchema.parse(normalizeModelOutput(jupCapture()));
+  const base = jupSnapshot().numbers.current_price!;
+  const compilation = compileAgentForecast(out.take!.forecast!, out.take!.horizon_days, jupSnapshot());
+  assert.equal(compilation.ok, true, compilation.ok ? "" : compilation.detail);
+  if (!compilation.ok) return;
+  assert.equal(compilation.compiled.metricId, "price_usd");
+  assert.equal(compilation.compiled.operator, "<=");
+  assert.ok(
+    (compilation.compiled.target ?? 0) < base,
+    `target ${compilation.compiled.target} must sit below the base price ${base}`,
+  );
+  assert.equal(consistency(compilation.compiled, "bearish"), "consistent");
+});
+
+test("evidence inside the take and beside it normalise identically", () => {
+  const beside = jupCapture();
+  const inside = jupCapture();
+  const innerTake = inside.take as Record<string, unknown>;
+  inside.take = { ...innerTake, evidence: inside.evidence };
+  delete inside.evidence;
+
+  assert.deepEqual(
+    ModelOutputSchema.parse(normalizeModelOutput(beside)),
+    ModelOutputSchema.parse(normalizeModelOutput(inside)),
+  );
+});
+
+test("a take with evidence in neither location still abstains", () => {
+  const nowhere = jupCapture();
+  delete nowhere.evidence;
+  const n = normalizeModelOutput(nowhere) as { decision: string; abstain_reason: string };
+  assert.equal(n.decision, "abstain");
+  assert.match(n.abstain_reason, /published without evidence/);
+});
+
+test("a top-level evidence array of non-objects is not hoisted", () => {
+  const bogus = jupCapture();
+  bogus.evidence = ["6 items", "not citations"];
+  const n = normalizeModelOutput(bogus) as { decision: string; abstain_reason: string };
+  assert.equal(n.decision, "abstain");
+  assert.match(n.abstain_reason, /published without evidence/);
 });
