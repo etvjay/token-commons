@@ -22,6 +22,7 @@ import {
   type MetricDefinition,
   type SeriesKey,
 } from "./metrics";
+import { SNAPSHOT_CAPTURE, type SnapshotCapture } from "./snapshots";
 
 /**
  * Outcome evaluation.
@@ -202,6 +203,7 @@ export async function evaluateTake(takeId: string): Promise<EvalSummary> {
         drift_ms: observed.selection.driftMs,
         tolerance_ms: observed.selection.toleranceMs,
         source: observed.source,
+        capture_kind: observed.captureKind,
         endpoint: observed.endpoint,
         series_key: observed.seriesKey,
         window: observed.window,
@@ -262,6 +264,8 @@ type HorizonRead =
       value: number;
       selection: HorizonSelection;
       source: typeof HORIZON_SOURCE.series | typeof HORIZON_SOURCE.snapshot;
+      /** `scheduled` when a scheduled capture supplied the value, `page_view` when a reader's did. */
+      captureKind: SnapshotCapture | null;
       endpoint: string;
       seriesKey: SeriesKey | null;
       window: { from: string; to: string } | null;
@@ -318,6 +322,7 @@ async function readAtHorizon(
           value: selection.value,
           selection,
           source: HORIZON_SOURCE.series,
+          captureKind: null,
           endpoint,
           seriesKey: def.series,
           window: { from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString() },
@@ -355,6 +360,9 @@ async function readAtHorizon(
             toleranceMs: HORIZON_SOURCE.snapshotToleranceMs,
           },
           source: HORIZON_SOURCE.snapshot,
+          captureKind: snap.capture_kind === SNAPSHOT_CAPTURE.scheduled
+            ? SNAPSHOT_CAPTURE.scheduled
+            : SNAPSHOT_CAPTURE.pageView,
           endpoint: snap.source_endpoint,
           seriesKey: null,
           window: null,

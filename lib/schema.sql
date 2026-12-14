@@ -67,9 +67,21 @@ CREATE TABLE IF NOT EXISTS market_snapshots (
   payload_json   jsonb NOT NULL,
   observed_at    timestamptz,
   retrieved_at   timestamptz NOT NULL DEFAULT now(),
-  source_endpoint text NOT NULL
+  source_endpoint text NOT NULL,
+  -- How this row came to exist (#63): `page_view` when someone opened a page and
+  -- the read was cached, `scheduled` when `npm run snapshot:all` captured the
+  -- hourly series. A metric resolved from a scheduled snapshot is a different
+  -- provenance from one resolved because a reader happened to be looking, and
+  -- `take_evaluations.methodology_json` records which.
+  capture_kind   text NOT NULL DEFAULT 'page_view'
+                   CHECK (capture_kind IN ('page_view','scheduled'))
 );
 CREATE INDEX IF NOT EXISTS idx_snapshot_token ON market_snapshots(token_id, retrieved_at DESC);
+-- Additive migration for databases created before scheduled snapshots (#63).
+ALTER TABLE market_snapshots ADD COLUMN IF NOT EXISTS capture_kind text NOT NULL DEFAULT 'page_view';
+ALTER TABLE market_snapshots DROP CONSTRAINT IF EXISTS market_snapshots_capture_kind_check;
+ALTER TABLE market_snapshots ADD CONSTRAINT market_snapshots_capture_kind_check
+  CHECK (capture_kind IN ('page_view','scheduled'));
 
 -- Cached token profile metadata (PRODUCT §8 layer 1, §11; #15).
 -- Populated by `npm run refresh:token-profiles` (and seed), never fetched per page view.

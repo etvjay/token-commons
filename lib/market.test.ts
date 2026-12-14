@@ -68,6 +68,7 @@ function deps(over: {
             observed_at: "2026-12-09T00:00:00.000Z",
             retrieved_at: over.cachedAt,
             source_endpoint: "/coins/markets",
+            capture_kind: "page_view",
           }
         : undefined,
     insertSnapshot: async (args) => {

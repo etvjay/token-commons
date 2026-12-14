@@ -199,9 +199,21 @@ test("the write surface itself never references a trade, wallet or signing modul
  * stakes, payouts and a rake, so it is the one place most likely to grow a chain call by
  * accident. It is a ledger: a deposit is a row, a payout is a number in a `jsonb` column,
  * and there is no custody anywhere in it. These assertions hold that structurally.
+ *
+ * The two scheduled jobs (#63, #68) are grouped with it because they are the only code
+ * that runs unattended: a settlement sweep is exactly the kind of job somebody later
+ * wires to a real payout, and the hourly snapshot job is the one place that talks to a
+ * provider on a timer. Neither may reach a chain, a key or a signing helper either.
  */
-test("the notional pool ledger cannot reach a chain, a wallet or a signing helper", () => {
-  const ledgerModules = ["lib/pool-ledger.ts", "scripts/notional-pools-dry-run.ts"];
+test("the notional pool ledger and both scheduled jobs cannot reach a chain, a wallet or a signing helper", () => {
+  const ledgerModules = [
+    "lib/pool-ledger.ts",
+    "scripts/notional-pools-dry-run.ts",
+    "lib/ledger-sweep.ts",
+    "scripts/ledger-sweep.ts",
+    "lib/snapshots.ts",
+    "scripts/snapshot-all.ts",
+  ];
   const chainPackages = /@solana\/|web3\.js|tweetnacl|bs58|anchor/i;
 
   for (const rel of ledgerModules) {
