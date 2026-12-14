@@ -27,6 +27,7 @@ import type {
 } from "@/lib/feed";
 import type { Stance, TakeWithMeta, TokenEvent } from "@/lib/types";
 import { AgentAttribution, Badge, StancePill } from "@/components/ui";
+import { DataAttribution } from "@/components/data-attribution";
 import { SwapPanel } from "@/components/swap-panel";
 import { InlineTakeComposer } from "@/components/inline-take-composer";
 import {
@@ -321,6 +322,14 @@ export function TokenFeedSurface({
     [filter, timeline],
   );
 
+  // Market-snapshot rows in this stream are CoinGecko data, so one attribution
+  // covers them; it appears only while such a row is on screen rather than as a
+  // permanent footer on a takes-only view.
+  const showsMarketUpdates = useMemo(
+    () => visibleTimeline.some((i) => i.kind === "market_update"),
+    [visibleTimeline],
+  );
+
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
       {/* Left column: About panel + inline composer + unified living timeline */}
@@ -473,6 +482,8 @@ export function TokenFeedSurface({
               ))}
             </div>
           )}
+
+          {showsMarketUpdates ? <DataAttribution source="market" /> : null}
 
           {page.hasMore ? (
             <button

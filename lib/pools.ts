@@ -12,13 +12,36 @@ import type { Token } from "./types";
  *   - Stored in `pool_snapshots` separately from `market_snapshots` (/coins/markets)
  *     so liquidity and market-snapshot provenance are never merged.
  *   - Cached on the same 60s cadence as `marketForToken` (`CACHE_TTL_MS = 60_000`);
- *     warm page views make zero outbound CoinGecko Onchain calls.
+ *     warm page views make zero outbound GeckoTerminal calls.
  *   - When a token has no supported onchain pool data (e.g. devnet test mint or
  *     provider returns empty/error with no cache), returns `freshness: "unavailable"`
  *     with an explicit reason — never fabricates `$0` or `0`.
  */
 
-export const POOL_PROVIDER = "CoinGecko Onchain";
+/**
+ * On-chain pool data is GeckoTerminal data, even though it arrives over the
+ * CoinGecko API host. CoinGecko's attribution guide has a separate section for
+ * on-chain data that names GeckoTerminal and says not to attribute it to
+ * CoinGecko, so this label — which the liquidity panel and both read APIs print
+ * as `provider` — must be the GeckoTerminal name.
+ */
+export const POOL_PROVIDER = "GeckoTerminal";
+
+/**
+ * Provider labels written by earlier versions of this app. Renaming the brand
+ * does not rewrite stored rows, so a snapshot fetched before this change still
+ * carries "CoinGecko Onchain"; a surface reading that batch would print the
+ * wrong provider for GeckoTerminal data. Normalising on read repairs the label
+ * without touching the stored provenance or claiming a different retrieval.
+ */
+const LEGACY_POOL_PROVIDERS: Record<string, string> = {
+  "coingecko onchain": POOL_PROVIDER,
+  "coingecko-onchain": POOL_PROVIDER,
+};
+
+export function poolProviderLabel(raw: string): string {
+  return LEGACY_POOL_PROVIDERS[raw.trim().toLowerCase()] ?? raw;
+}
 export const POOL_CACHE_TTL_MS = 60_000;
 const MAX_STORED_POOLS_PER_REFRESH = 10;
 
@@ -143,7 +166,7 @@ export async function latestPoolBatchForToken(
   }));
 
   return {
-    provider: String(latest[0].provider),
+    provider: poolProviderLabel(String(latest[0].provider)),
     sourceEndpoint: String(latest[0].source_endpoint),
     retrievedAt,
     pools,
@@ -191,7 +214,8 @@ export async function insertPoolSnapshots(
  * Read Solana onchain pool liquidity context for a token (#25).
  *
  * - Warm cache (< 60s old): returns `freshness: "cached"` with zero outbound calls.
- * - Cold cache on Solana mainnet: fetches from CoinGecko Onchain, stores in
+ * - Cold cache on Solana mainnet: fetches from GeckoTerminal (via the CoinGecko
+ *   onchain pools endpoint), stores in
  *   `pool_snapshots`, and returns `freshness: "live"`.
  * - Non-mainnet / unsupported tokens or empty results: returns `freshness: "unavailable"`
  *   with an explicit reason, never fabricating `$0`.
@@ -263,7 +287,7 @@ export async function poolsForToken(
         retrievedAt: null,
         deepestPool: null,
         pools: [],
-        error: "no Solana onchain pools reported by CoinGecko for this mint",
+        error: "no Solana onchain pools reported by GeckoTerminal for this mint",
       };
     }
 

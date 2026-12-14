@@ -1,13 +1,17 @@
 import { abbreviateAddr, retrievedLabel, usd } from "@/lib/format";
 import type { PoolContextView } from "@/lib/pools";
 import { Badge } from "@/components/ui";
+import { DataAttribution } from "@/components/data-attribution";
 
 /**
  * Solana onchain pool & liquidity context panel (PRODUCT §9 #3, §11; ARCH §6; #25).
  *
  * Shows the deepest pool's reserve and 24h volume plus the top pools with
- * explicit provider (`CoinGecko Onchain`) and retrieval time. When no pool
- * data is available, renders an explicit unavailable state — never `$0`.
+ * explicit provider (`GeckoTerminal`, see `POOL_PROVIDER`) and retrieval time,
+ * and the hyperlinked on-chain attribution the provider's guide requires: this
+ * pool data is GeckoTerminal data and must never be attributed to CoinGecko.
+ * When no pool data is available, renders an explicit unavailable state — never
+ * `$0`.
  */
 export function TokenLiquidityPanel({
   pools,
@@ -125,6 +129,8 @@ export function TokenLiquidityPanel({
           ) : null}
         </>
       )}
+
+      <DataAttribution source="onchain" className="border-t border-ink-800/60 pt-2" />
     </section>
   );
 }

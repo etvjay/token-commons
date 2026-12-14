@@ -3,6 +3,7 @@ import { listTokens, recentTakes } from "@/lib/repo";
 import { marketForToken } from "@/lib/market";
 import { usd, pct, relativeTime, freshnessCaption } from "@/lib/format";
 import { StancePill, Badge } from "@/components/ui";
+import { DataAttribution } from "@/components/data-attribution";
 import { TakeRow } from "@/components/take-row";
 
 export const dynamic = "force-dynamic";
@@ -74,6 +75,10 @@ export default async function HomePage() {
             );
           })}
         </div>
+
+        {/* Every price and 24h change above is CoinGecko data; one line covers
+            the list rather than one per card. */}
+        {tokenCards.length > 0 ? <DataAttribution source="market" /> : null}
       </section>
 
       <section className="flex flex-col gap-4">

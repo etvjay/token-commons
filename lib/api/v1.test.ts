@@ -186,7 +186,7 @@ function health(overrides: Partial<NewsSourceHealthRow> = {}): NewsSourceHealthR
 
 function pools(overrides: Partial<PoolContextView> = {}): PoolContextView {
   return {
-    provider: "CoinGecko Onchain",
+    provider: "GeckoTerminal",
     sourceEndpoint: "/onchain/networks/solana/tokens/x/pools",
     freshness: "cached",
     retrievedAt: "2026-12-14T11:00:00.000Z",
