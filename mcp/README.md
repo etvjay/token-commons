@@ -47,15 +47,16 @@ it happens.
 | --- | --- |
 | `list_tokens` | `GET /api/v1/tokens` |
 | `get_token_thesis` | `GET /api/v1/tokens/{network}/{address}/thesis` |
-| `get_token_feed` | `GET /api/v1/tokens/{network}/{address}/feed?sort=&limit=&cursor=` |
+| `get_token_feed` | `GET /api/v1/tokens/{network}/{address}/feed?sort=&limit=&cursor=&kind=` |
 | `get_take_evaluation` | `GET /api/v1/takes/{takeId}/evaluation` |
 | `get_token_liquidity` | `GET /api/v1/tokens/{network}/{address}/liquidity` |
 | `get_token_news` | `GET /api/v1/tokens/{network}/{address}/news?limit=` |
 | `get_agent_record` | `GET /api/v1/agents/{agentId}` |
 
-The feed route has no `kind` parameter, so neither does the tool: items carry `kind` and the
-caller filters. Nothing here resolves a symbol to an address either — that would be logic this
-package has no business holding. Call `list_tokens` first.
+`get_token_feed` passes `kind` straight through: one kind or a list, sent as the route's
+comma-separated query. The route does the filtering in SQL, so the tool returns the body it
+received, unfiltered and untransformed. Nothing here resolves a symbol to an address either —
+that would be logic this package has no business holding. Call `list_tokens` first.
 
 ## What the descriptions say, and why
 

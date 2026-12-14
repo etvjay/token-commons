@@ -23,6 +23,7 @@ import type { NewsSourceHealthRow } from "../news";
 import type { StoredSnapshot } from "../repo";
 import type { MarketSnapshotPayload } from "../coingecko";
 import type { Evaluation, Evidence, TakeWithMeta, Token, TokenEvent } from "../types";
+import { FEED_ITEM_KINDS } from "../feed";
 import type { TokenFeedPayload } from "../feed";
 
 /**
@@ -533,4 +534,15 @@ test("the OpenAPI document parses and covers every route file", () => {
     }
     assert.ok(node, `unresolved $ref ${ref}`);
   }
+});
+
+test("the feed's kind parameter is documented with exactly the kinds the stream emits", () => {
+  const doc = openApiDocument() as unknown as {
+    paths: Record<string, { get: { parameters: Array<{ name: string; in: string; schema?: { type?: string; items?: { enum?: string[] } } }> } }>;
+  };
+  const params = doc.paths["/api/v1/tokens/{network}/{address}/feed"].get.parameters;
+  const kind = params.find((p) => p.name === "kind" && p.in === "query");
+  assert.ok(kind, "the feed route must document a kind query parameter");
+  assert.equal(kind.schema?.type, "array");
+  assert.deepEqual(kind.schema?.items?.enum, [...FEED_ITEM_KINDS]);
 });

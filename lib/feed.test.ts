@@ -8,6 +8,7 @@ import {
   decodeFeedCursor,
   DEFAULT_FEED_LIMIT,
   encodeFeedCursor,
+  FEED_ITEM_KINDS,
   FEED_STREAM_ACTIVE_SQL,
   FEED_STREAM_LATEST_SQL,
   MAX_FEED_LIMIT,
@@ -844,4 +845,172 @@ test("parseFeedQueryParams validates sort, limit, and cursor strictly", () => {
     parseFeedQueryParams(new URLSearchParams(`sort=latest&cursor=${latestCursor}`)).ok,
     true,
   );
+});
+
+/* ------------------------------------------------------------ kind filter */
+
+test("parseFeedQueryParams accepts kind repeated and comma-separated, and names the valid set on a typo", () => {
+  const kindsOf = (qs: string) => {
+    const res = parseFeedQueryParams(new URLSearchParams(qs));
+    assert.equal(res.ok, true, `expected '${qs}' to be accepted`);
+    return res.ok ? res.kinds : null;
+  };
+
+  assert.deepEqual(kindsOf("kind=take"), ["take"]);
+  assert.deepEqual(kindsOf("kind=take&kind=fork"), ["take", "fork"]);
+  assert.deepEqual(kindsOf("kind=take,fork"), ["take", "fork"]);
+  assert.deepEqual(kindsOf("kind=take,fork&kind=take"), ["take", "fork"], "duplicates collapse");
+  assert.deepEqual(kindsOf("kind=take%2Cfork&kind=challenge"), ["take", "fork", "challenge"]);
+  assert.deepEqual(kindsOf("kind=take,fork, "), ["take", "fork"], "trailing blank entries are ignored");
+
+  // Absent and blank both mean "no filter", so the field is not set at all and
+  // a caller that always sends the parameter behaves like one that never does.
+  assert.equal(kindsOf(""), undefined);
+  assert.equal(kindsOf("kind="), undefined);
+  assert.equal(kindsOf("kind=%20"), undefined);
+
+  const bad = parseFeedQueryParams(new URLSearchParams("kind=banana"));
+  assert.equal(bad.ok, false);
+  if (!bad.ok) {
+    assert.match(bad.error, /unknown kind "banana"/);
+    for (const kind of FEED_ITEM_KINDS) {
+      assert.ok(bad.error.includes(kind), `the error must name the valid kind '${kind}'`);
+    }
+  }
+
+  const badInCommaList = parseFeedQueryParams(new URLSearchParams("kind=take,banana"));
+  assert.equal(badInCommaList.ok, false, "one unknown entry rejects the whole parameter");
+});
+
+async function seedKindFilterFeed(db: FeedQueryable) {
+  // 30 events sit at the top of the timeline; the three Takes, two forks and two
+  // challenges are all older. A filter applied after the page was cut would
+  // therefore return nothing for `kind=take` at `limit=3`.
+  for (let i = 0; i < 30; i += 1) {
+    const at = new Date(Date.parse("2026-12-12T15:30:00.000Z") + i * 60_000).toISOString();
+    await insertEventRow(db, { id: `evt_k${String(i).padStart(2, "0")}`, occurredAt: at, retrievedAt: at });
+  }
+  for (let i = 0; i < 3; i += 1) {
+    const at = new Date(Date.parse("2026-12-12T14:00:00.000Z") + i * 60_000).toISOString();
+    await insertTakeRow(db, { id: `take_k${i}`, title: `Root take ${i}`, createdAt: at });
+  }
+  for (let i = 0; i < 2; i += 1) {
+    const at = new Date(Date.parse("2026-12-12T13:00:00.000Z") + i * 60_000).toISOString();
+    await insertTakeRow(db, { id: `fork_k${i}`, parentTakeId: "take_k0", createdAt: at });
+  }
+  for (let i = 0; i < 2; i += 1) {
+    const at = new Date(Date.parse("2026-12-12T12:00:00.000Z") + i * 60_000).toISOString();
+    await insertChallengeRow(db, { id: `chal_k${i}`, takeId: "take_k0", createdAt: at });
+  }
+}
+
+test("kind narrows the timeline inside the query, before the page is cut", async () => {
+  const { db, deps } = await createFeedDb();
+  await seedKindFilterFeed(db);
+
+  const takes = await buildTokenFeed(TOKEN_1.network, TOKEN_1.address, "latest", { limit: 3, kinds: ["take"] }, deps);
+  assert.ok(takes);
+  assert.deepEqual(takes.timeline.map((item) => item.kind), ["take", "take", "take"]);
+  assert.deepEqual(takes.takes.map((t) => t.id), ["take_k2", "take_k1", "take_k0"]);
+
+  const both = await buildTokenFeed(
+    TOKEN_1.network,
+    TOKEN_1.address,
+    "latest",
+    { limit: 10, kinds: ["take", "challenge"] },
+    deps,
+  );
+  assert.ok(both);
+  assert.deepEqual(
+    both.timeline.map((item) => item.kind),
+    ["take", "take", "take", "challenge", "challenge"],
+  );
+  assert.equal(both.events.length, 0);
+  assert.equal(both.marketUpdates.length, 0);
+  assert.equal(both.forks.length, 0);
+
+  const forks = await buildTokenFeed(TOKEN_1.network, TOKEN_1.address, "active", { kinds: ["fork"] }, deps);
+  assert.ok(forks);
+  assert.deepEqual(forks.timeline.map((item) => item.kind), ["fork", "fork"]);
+
+  // The token-level counts are display metadata for the token, not for the
+  // page, so a filtered page reports the same counts as an unfiltered one.
+  const all = await buildTokenFeed(TOKEN_1.network, TOKEN_1.address, "latest", {}, deps);
+  assert.ok(all);
+  assert.deepEqual(takes.counts, all.counts);
+});
+
+test("repeatable and comma-separated kind produce the same page", async () => {
+  const { db, deps } = await createFeedDb();
+  await seedKindFilterFeed(db);
+
+  const build = async (qs: string) => {
+    const parsed = parseFeedQueryParams(new URLSearchParams(qs));
+    assert.equal(parsed.ok, true);
+    if (!parsed.ok) throw new Error("unreachable");
+    return buildTokenFeed(
+      TOKEN_1.network,
+      TOKEN_1.address,
+      parsed.sort,
+      { limit: parsed.limit, cursor: parsed.cursor, rawCursor: parsed.rawCursor, kinds: parsed.kinds },
+      deps,
+    );
+  };
+
+  const repeated = await build("kind=take&kind=fork");
+  const comma = await build("kind=take,fork");
+  assert.ok(repeated && comma);
+  assert.deepEqual(repeated.timeline.map((i) => i.id), comma.timeline.map((i) => i.id));
+  assert.equal(JSON.stringify(repeated), JSON.stringify(comma));
+  assert.deepEqual(
+    [...new Set(repeated.timeline.map((i) => i.kind))].sort(),
+    ["fork", "take"],
+  );
+});
+
+test("no kind is byte-identical to the pre-filter route, and paging a filtered stream stays filtered", async () => {
+  const { db, deps } = await createFeedDb();
+  await seedKindFilterFeed(db);
+
+  const unfiltered = await buildTokenFeed(TOKEN_1.network, TOKEN_1.address, "latest", { limit: 5 }, deps);
+  const emptyFilter = await buildTokenFeed(
+    TOKEN_1.network,
+    TOKEN_1.address,
+    "latest",
+    { limit: 5, kinds: [] },
+    deps,
+  );
+  assert.ok(unfiltered && emptyFilter);
+  assert.equal(JSON.stringify(emptyFilter), JSON.stringify(unfiltered));
+  assert.deepEqual(
+    unfiltered.timeline.map((i) => i.kind),
+    ["token_event", "token_event", "token_event", "token_event", "token_event"],
+  );
+
+  let cursorStr: string | null = null;
+  const seen: string[] = [];
+  do {
+    const decoded: DecodeCursorResult | null = cursorStr ? decodeFeedCursor(cursorStr, "latest") : null;
+    if (decoded) assert.equal(decoded.ok, true);
+    const page = await buildTokenFeed(
+      TOKEN_1.network,
+      TOKEN_1.address,
+      "latest",
+      {
+        limit: 2,
+        cursor: decoded && decoded.ok ? decoded.cursor : null,
+        rawCursor: cursorStr,
+        kinds: ["take"],
+      },
+      deps,
+    );
+    assert.ok(page);
+    for (const item of page.timeline) {
+      assert.equal(item.kind, "take");
+      seen.push(item.id);
+    }
+    cursorStr = page.page.nextCursor;
+  } while (cursorStr);
+
+  assert.deepEqual(seen, ["take_k2", "take_k1", "take_k0"], "every Take once, no event leaks in");
 });

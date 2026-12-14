@@ -911,6 +911,21 @@ export function openApiDocument() {
               schema: { type: "string" },
               description: "Opaque `nextCursor` from the previous page.",
             },
+            {
+              name: "kind",
+              in: "query",
+              style: "form",
+              explode: true,
+              schema: {
+                type: "array",
+                items: {
+                  type: "string",
+                  enum: ["token_event", "market_update", "take", "fork", "challenge"],
+                },
+              },
+              description:
+                "Restrict the page to one or more item kinds. Repeatable (`?kind=take&kind=fork`) or comma-separated (`?kind=take,fork`); both forms are equivalent. Filtered in the query before the page is cut, so a page holds `limit` matching items. Omitted, the full timeline is returned, and a kind outside the enum is a 400 naming the valid set.",
+            },
           ],
           responses: {
             "200": {

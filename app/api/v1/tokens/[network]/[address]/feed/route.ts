@@ -9,13 +9,16 @@ import { feedPayload } from "@/lib/api/v1";
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/v1/tokens/{network}/{address}/feed?sort=latest|active&limit=25&cursor=...
+ * GET /api/v1/tokens/{network}/{address}/feed?sort=latest|active&limit=25&cursor=...&kind=take,fork
  *
  * The timeline exactly as the token page builds it: market updates, sourced
  * events, root Takes, forks and challenges, each item already carrying its own
  * `provenance`. This route adds the page-level per-source summary (`market`,
  * `takes`, one entry per news publisher) and changes nothing else, so the API
  * cannot show a different feed from the UI.
+ *
+ * `kind` (repeatable or comma-separated) narrows the stream in SQL before the
+ * page is cut; omitting it returns the full timeline.
  */
 export async function GET(
   req: NextRequest,
@@ -53,6 +56,7 @@ export async function GET(
       limit: parsed.limit,
       cursor: parsed.cursor,
       rawCursor: parsed.rawCursor,
+      kinds: parsed.kinds,
     });
     if (!feed) {
       return jsonError(404, {

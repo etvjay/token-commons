@@ -47,6 +47,19 @@ export type FeedItemKind =
   | "fork"
   | "challenge";
 
+/** Every kind the stream can emit, in the order an error message lists them. */
+export const FEED_ITEM_KINDS = [
+  "token_event",
+  "market_update",
+  "take",
+  "fork",
+  "challenge",
+] as const satisfies readonly FeedItemKind[];
+
+export function isFeedItemKind(value: string): value is FeedItemKind {
+  return (FEED_ITEM_KINDS as readonly string[]).includes(value);
+}
+
 export const DEFAULT_FEED_LIMIT = 25;
 export const MAX_FEED_LIMIT = 100;
 
@@ -271,14 +284,43 @@ export type ParseFeedQueryResult =
       limit: number;
       cursor: FeedCursor | null;
       rawCursor: string | null;
+      /** Present only when the caller asked for specific kinds. */
+      kinds?: FeedItemKind[];
     }
   | { ok: false; error: string };
+
+/**
+ * Read `kind` in both accepted spellings: repeatable (`?kind=take&kind=fork`)
+ * and comma-separated (`?kind=take,fork`). Blank entries (`?kind=`) mean no
+ * filter, so a client that always sends the parameter is not punished for it.
+ */
+function parseFeedKinds(raw: string[]): { ok: true; kinds: FeedItemKind[] } | { ok: false; error: string } {
+  const kinds: FeedItemKind[] = [];
+  for (const value of raw) {
+    for (const part of value.split(",")) {
+      const kind = part.trim();
+      if (!kind) continue;
+      if (!isFeedItemKind(kind)) {
+        return {
+          ok: false,
+          error: `unknown kind "${kind}" — valid kinds: ${FEED_ITEM_KINDS.join(", ")}`,
+        };
+      }
+      if (!kinds.includes(kind)) kinds.push(kind);
+    }
+  }
+  return { ok: true, kinds };
+}
 
 export function parseFeedQueryParams(searchParams: URLSearchParams): ParseFeedQueryResult {
   const rawSort = searchParams.get("sort") ?? "latest";
   if (rawSort !== "latest" && rawSort !== "active") {
     return { ok: false, error: "sort must be 'latest' or 'active'" };
   }
+
+  const parsedKinds = parseFeedKinds(searchParams.getAll("kind"));
+  if (!parsedKinds.ok) return { ok: false, error: parsedKinds.error };
+  const kinds = parsedKinds.kinds.length > 0 ? { kinds: parsedKinds.kinds } : {};
 
   const rawLimit = searchParams.get("limit");
   let limit = DEFAULT_FEED_LIMIT;
@@ -301,7 +343,7 @@ export function parseFeedQueryParams(searchParams: URLSearchParams): ParseFeedQu
 
   const rawCursorParam = searchParams.get("cursor");
   if (rawCursorParam === null || rawCursorParam === "") {
-    return { ok: true, sort: rawSort, limit, cursor: null, rawCursor: null };
+    return { ok: true, sort: rawSort, limit, ...kinds, cursor: null, rawCursor: null };
   }
 
   const decoded = decodeFeedCursor(rawCursorParam, rawSort);
@@ -311,6 +353,7 @@ export function parseFeedQueryParams(searchParams: URLSearchParams): ParseFeedQu
     ok: true,
     sort: rawSort,
     limit,
+    ...kinds,
     cursor: decoded.cursor,
     rawCursor: rawCursorParam.trim(),
   };
@@ -508,6 +551,11 @@ function toMarketUpdate(snapshot: StoredSnapshot, now: number): MarketUpdate {
  * Fetch one keyset-paginated slice of `(kind, id, at)` entries from the unified
  * token stream. Fetches `limit + 1` rows so `hasMore` is exact without a
  * second count query.
+ *
+ * `kinds` narrows the stream inside the query, before `LIMIT`, so a filtered
+ * page holds `limit` rows of the requested kinds rather than whatever survived
+ * a slice taken first. Filtering here never changes an item's `at`, the
+ * ordering, or the token-level counts.
  */
 export async function queryFeedStreamPage(
   db: FeedQueryable,
@@ -516,25 +564,35 @@ export async function queryFeedStreamPage(
     sort: FeedSort;
     cursor: FeedCursor | null;
     limit: number;
+    kinds?: readonly FeedItemKind[] | null;
   },
 ): Promise<{ entries: FeedStreamEntry[]; hasMore: boolean }> {
   const inner = args.sort === "active" ? FEED_STREAM_ACTIVE_SQL : FEED_STREAM_LATEST_SQL;
   const fetchLimit = args.limit + 1;
 
+  const kinds = args.kinds && args.kinds.length > 0 ? args.kinds : null;
+  const kindParams = kinds
+    ? kinds.map((_, i) => `$${i + (args.cursor ? 5 : 3)}`).join(", ")
+    : null;
+
   const sql = args.cursor
     ? `SELECT kind, id, to_char(timezone('UTC', at), 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
          FROM (${inner}) AS stream
-        WHERE (at < $2::timestamptz OR (at = $2::timestamptz AND id < $3::text))
+        WHERE (at < $2::timestamptz OR (at = $2::timestamptz AND id < $3::text))${
+          kindParams ? ` AND kind IN (${kindParams})` : ""
+        }
         ORDER BY at DESC, id DESC
         LIMIT $4`
     : `SELECT kind, id, to_char(timezone('UTC', at), 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
-         FROM (${inner}) AS stream
+         FROM (${inner}) AS stream${
+           kindParams ? `\n        WHERE kind IN (${kindParams})` : ""
+         }
         ORDER BY at DESC, id DESC
         LIMIT $2`;
 
   const params = args.cursor
-    ? [args.tokenId, args.cursor.at, args.cursor.id, fetchLimit]
-    : [args.tokenId, fetchLimit];
+    ? [args.tokenId, args.cursor.at, args.cursor.id, fetchLimit, ...(kinds ?? [])]
+    : [args.tokenId, fetchLimit, ...(kinds ?? [])];
 
   const res = await db.query<FeedStreamEntry>(sql, params);
   const hasMore = res.rows.length > args.limit;
@@ -1053,6 +1111,8 @@ export interface BuildTokenFeedOptions {
   limit?: number;
   cursor?: FeedCursor | null;
   rawCursor?: string | null;
+  /** Restrict the timeline to these kinds; absent means every kind. */
+  kinds?: readonly FeedItemKind[] | null;
 }
 
 export async function buildTokenFeed(
@@ -1071,6 +1131,7 @@ export async function buildTokenFeed(
     Math.max(1, Math.floor(options.limit ?? DEFAULT_FEED_LIMIT)),
   );
   const cursor = options.cursor ?? null;
+  const kinds = options.kinds && options.kinds.length > 0 ? options.kinds : null;
 
   // On page 1, resolve market state first so a freshly stored snapshot lands in
   // the stream immediately; on cursor pages, run in parallel because any new
@@ -1082,13 +1143,13 @@ export async function buildTokenFeed(
   if (cursor) {
     [market, streamPage, counts] = await Promise.all([
       deps.marketForToken(token.id),
-      queryFeedStreamPage(deps.db, { tokenId: token.id, sort, cursor, limit }),
+      queryFeedStreamPage(deps.db, { tokenId: token.id, sort, cursor, limit, kinds }),
       queryFeedCounts(deps.db, token.id),
     ]);
   } else {
     market = await deps.marketForToken(token.id);
     [streamPage, counts] = await Promise.all([
-      queryFeedStreamPage(deps.db, { tokenId: token.id, sort, cursor: null, limit }),
+      queryFeedStreamPage(deps.db, { tokenId: token.id, sort, cursor: null, limit, kinds }),
       queryFeedCounts(deps.db, token.id),
     ]);
   }
