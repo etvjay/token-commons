@@ -11,13 +11,15 @@ import {
 import { AGENT_SYSTEM_PROMPT, buildPrompt } from "./prompt";
 import { verifyTake } from "./verify";
 import { ModelOutputSchema, AGENT_FORECAST_METRICS, type ModelOutput } from "./types";
-import { compileAgentForecast, decideOnEvidence } from "./decide";
+import { compileAgentForecast, decideOnEvidence, trimEvidence, MAX_EVIDENCE } from "./decide";
+import { isModelTimeout } from "./model";
 import { compileForecast, consistency } from "../compile-forecast";
 import { metricDefinition } from "../metrics";
 import type { MarketSnapshotPayload } from "../coingecko";
 import type { TokenEvent } from "../types";
 import type { PoolContextView } from "../pools";
 import type { ModelAdapter } from "./model";
+import { describeMove } from "../seed-timeline";
 
 /**
  * The widened evidence layer (#28).
@@ -714,4 +716,139 @@ test("an agent Take stores its compiled predicate and mixed evidence kinds", asy
   const kinds = (ev.rows as { kind: string }[]).map((r) => r.kind);
   assert.deepEqual(kinds, ["author_claim", "external_source", "onchain_metric"]);
   await client.end();
+});
+
+/* -------------------------------------------- over-long citations, timeouts */
+
+test("an over-long evidence array is trimmed to the most specific six, order preserved", () => {
+  const raw = {
+    decision: "publish",
+    take: {
+      evidence: [
+        { field: "current_price", note: "a" },
+        { field: "market_cap", note: "b" },
+        { field: "total_volume", note: "c" },
+        { source: "pool_1", note: "d" },
+        { field: "high_24h", note: "e" },
+        { field: "low_24h", note: "f" },
+        { field: "ath", note: "g" },
+      ],
+    },
+  };
+  const { value, dropped } = trimEvidence(raw);
+  const kept = (value as typeof raw).take.evidence;
+  assert.equal(dropped, 1);
+  assert.equal(kept.length, MAX_EVIDENCE);
+  // The pool citation outranks plain fields, and the model's order survives.
+  assert.deepEqual(
+    kept.map((e) => ("source" in e ? e.source : e.field)),
+    ["current_price", "market_cap", "total_volume", "pool_1", "high_24h", "low_24h"],
+  );
+});
+
+test("nothing is trimmed at or below the limit, and a malformed body is left alone", () => {
+  const six = { decision: "publish", take: { evidence: Array.from({ length: 6 }, (_, i) => ({ field: "ath", note: `n${i}` })) } };
+  assert.equal(trimEvidence(six).dropped, 0);
+  assert.deepEqual(trimEvidence({ decision: "abstain" }).value, { decision: "abstain" });
+  assert.deepEqual(trimEvidence("nope").value, "nope");
+});
+
+test("a model that cites seven things publishes six and records the trim", async () => {
+  const outcome = await decideOnEvidence({
+    snapshot: snapshot(),
+    context: context(),
+    adapter: stubAdapter(
+      publishJson({
+        evidence: [
+          { source: "news_1", note: "reported event" },
+          { source: "pool_1", note: "depth" },
+          { source: "take_1", note: "rival case" },
+          { source: "derived_1", note: "distance from high" },
+          { field: "price_change_percentage_24h", note: "daily" },
+          { field: "price_change_percentage_7d_in_currency", note: "weekly" },
+          { field: "total_volume", note: "turnover" },
+        ],
+      }),
+    ),
+  });
+  assert.equal(outcome.status, "published", JSON.stringify(outcome.problems));
+  assert.equal(outcome.evidence.length, MAX_EVIDENCE);
+  assert.ok(outcome.attemptsLog.some((a) => a.outcome === "evidence_trimmed"));
+});
+
+test("a timeout is retried rather than recorded as a failed run", async () => {
+  let calls = 0;
+  const flaky: ModelAdapter = {
+    label: "flaky",
+    isLanguageModel: false,
+    async generate() {
+      calls++;
+      if (calls === 1) {
+        const err = new Error("The operation was aborted due to timeout");
+        err.name = "TimeoutError";
+        throw err;
+      }
+      return { text: publishJson(), adapter: "flaky", latencyMs: 1 };
+    },
+  };
+  const outcome = await decideOnEvidence({ snapshot: snapshot(), context: context(), adapter: flaky });
+  assert.equal(outcome.status, "published", JSON.stringify(outcome.problems));
+  assert.equal(calls, 2);
+  assert.equal(outcome.attemptsLog[0].outcome, "model_timeout");
+  assert.match(outcome.attemptsLog[0].detail ?? "", /retrying once/);
+});
+
+test("a second timeout still fails the run, honestly", async () => {
+  const dead: ModelAdapter = {
+    label: "dead",
+    isLanguageModel: false,
+    async generate() {
+      const err = new Error("The operation was aborted due to timeout");
+      err.name = "TimeoutError";
+      throw err;
+    },
+  };
+  const outcome = await decideOnEvidence({ snapshot: snapshot(), context: context(), adapter: dead });
+  assert.equal(outcome.status, "failed");
+  assert.match(outcome.reason ?? "", /timed? ?out|abort/i);
+  assert.equal(outcome.attemptsLog.length, 2);
+});
+
+test("timeout detection reads both the error name and a matching message", () => {
+  const byName = new Error("x");
+  byName.name = "TimeoutError";
+  assert.equal(isModelTimeout(byName), true);
+  assert.equal(isModelTimeout(new Error("The operation was aborted due to timeout")), true);
+  assert.equal(isModelTimeout(new Error("model endpoint 401: bad key")), false);
+  assert.equal(isModelTimeout(null), false);
+});
+
+test("a publish downgraded for a zero move records what the model actually said", async () => {
+  const outcome = await decideOnEvidence({
+    snapshot: snapshot(),
+    context: context(),
+    adapter: stubAdapter(
+      publishJson({
+        forecast: { metric: "price_usd", operator: "<=", expected_move_pct: 0, quote_unit: "USD" },
+      }),
+    ),
+  });
+  assert.equal(outcome.status, "abstained");
+  assert.equal(outcome.reason, "model forecast a zero expected move");
+  const downgrade = outcome.attemptsLog.find((a) => a.outcome === "publish_downgraded_to_abstain");
+  assert.ok(downgrade, JSON.stringify(outcome.attemptsLog));
+  assert.match(downgrade!.detail ?? "", /expected_move_pct=0/);
+  assert.match(downgrade!.detail ?? "", /bearish/);
+  // The model's own reasoning is kept, because "zero move" alone explains nothing.
+  assert.match(downgrade!.detail ?? "", /model's thesis: "The 7d change is/);
+});
+
+/* ---------------------------------------- the seeded demo agrees with itself */
+
+test("describeMove states the direction the number actually has", () => {
+  assert.equal(describeMove(-8.11, "7d"), "down 8.11%");
+  assert.equal(describeMove(4.2, "24h"), "up 4.20%");
+  assert.equal(describeMove(-0.1194, "7d"), "essentially flat (-0.12%)");
+  assert.equal(describeMove(0.08, "24h"), "essentially flat (+0.08%)");
+  assert.equal(describeMove(null, "7d"), "an unavailable 7d change");
 });

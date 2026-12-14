@@ -232,6 +232,26 @@ export function isoDaysAgo(nowMs: number, daysAgo: number, offsetHours = 0): str
   return new Date(nowMs - daysAgo * DAY_MS + offsetHours * HOUR_MS).toISOString();
 }
 
+/**
+ * Describe a measured price change in words that match its sign.
+ *
+ * Seeded Take prose is built from this, not from remembered direction words: a
+ * demo Take once said "down sharply over the week" while the snapshot it cited
+ * showed -0.12%, and a live agent run correctly refused to take it seriously.
+ * Demo content has to agree with its own data.
+ */
+export function describeMove(
+  pct: number | null | undefined,
+  window: "24h" | "7d",
+): string {
+  if (pct === null || pct === undefined || !Number.isFinite(pct)) {
+    return `an unavailable ${window} change`;
+  }
+  const signed = `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`;
+  if (Math.abs(pct) < 0.25) return `essentially flat (${signed})`;
+  return `${pct > 0 ? "up" : "down"} ${Math.abs(pct).toFixed(2)}%`;
+}
+
 export interface DemoEngagementPlan {
   /** Key identifying a seeded Take (e.g. "sol_bull", "jup_fork"). */
   takeKey: string;
@@ -362,7 +382,7 @@ export const DEMO_ENGAGEMENT_PLAN: readonly DemoEngagementPlan[] = [
         personIndex: 0,
         daysAgo: 16,
         offsetHours: 3,
-        body: "Demo challenge: steep weekly drawdowns often reflect thin liquidity rather than a durable fundamental break.",
+        body: "Demo challenge: a weekly print this small often reflects thin liquidity rather than a durable fundamental break.",
       },
       {
         personIndex: 1,
@@ -390,3 +410,206 @@ export const DEMO_ENGAGEMENT_PLAN: readonly DemoEngagementPlan[] = [
     ],
   },
 ];
+
+/* ------------------------------------- seeded prose must agree with its data */
+
+/**
+ * A seeded Take's body is human-authored demo content that cites the snapshot it
+ * was written against. Two kinds of drift make that content wrong, and both have
+ * happened: a hardcoded price that no longer matches the stored snapshot, and a
+ * past-tense movement assertion the stored data contradicts ("down sharply over
+ * the week" against -0.12%). A reader — or the agent, which reads rival Takes as
+ * evidence — is entitled to reject a Take like that, so the seed refuses to write
+ * one.
+ *
+ * Forward-looking language is explicitly allowed: "SOL holds the range low into
+ * year end" is falsifiable and asserts nothing about the present.
+ */
+export interface ProseSnapshot {
+  price: number | null;
+  change24h: number | null;
+  change7d: number | null;
+  high24h?: number | null;
+  low24h?: number | null;
+}
+
+/** Every number the seeded corpus may cite, across tokens it refers to. */
+export interface ProseBasket {
+  prices: number[];
+  change24h: number[];
+  change7d: number[];
+}
+
+const UP_WORDS = /\b(up|rose|rise|rises|gain|gains|gained|green|higher|climbed|surged|rallied|advanced|positive)\b/i;
+const DOWN_WORDS = /\b(down|fell|fall|falls|dropped|drop|declines?|declined|lower|red|negative|sank|slid|slumped|sold off)\b/i;
+const DAY_WORDS = /\b(on the day|today|24h|24-hour|daily)\b/i;
+/** Language that claims a big move. A "sharp" week of -0.12% is a contradiction. */
+const STRONG_WORDS = /\b(sharply|sharp|steep|steeply|deep|deeply|severe|severely|heavily|plunged|plunge|slumped|slump|sold off|surged|surge|soared|collapsed|collapse|rout)\b/i;
+/** Below this, a move is too small for "sharply" to be an honest description. */
+const STRONG_MOVE_FLOOR_PCT = 2;
+const WEEK_WORDS = /\b(the week|weekly|7d|7-day|this week)\b/i;
+
+const PRICE_TOKEN = /\$\s?([\d,]+(?:\.\d+)?)/g;
+const PERCENT_TOKEN = /(-?\d+\.\d+)%/g;
+
+/** The nearest match of `re` to `index`, with its distance. */
+function nearestMatch(text: string, re: RegExp, index: number): { start: number; end: number; text: string; dist: number } | null {
+  let best: { start: number; end: number; text: string; dist: number } | null = null;
+  for (const m of text.matchAll(new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`))) {
+    const start = m.index ?? 0;
+    const end = start + m[0].length;
+    const dist = index < start ? start - index : index > end ? index - end : 0;
+    if (!best || dist < best.dist) best = { start, end, text: m[0], dist };
+  }
+  return best;
+}
+
+/** Direction asserted by the nearest direction word to `index`, within `radius`. */
+function directionNear(text: string, index: number, radius = 24): 1 | -1 | 0 {
+  const up = nearestMatch(text, UP_WORDS, index);
+  const down = nearestMatch(text, DOWN_WORDS, index);
+  if (!up && !down) return 0;
+  if (up && (!down || up.dist < down.dist)) return up.dist <= radius ? 1 : 0;
+  if (down && (!up || down.dist < up.dist)) return down.dist <= radius ? -1 : 0;
+  return 0;
+}
+
+function closeEnough(stated: number, actual: number): boolean {
+  // The stated figure has to be a faithful rendering at its own precision, plus a
+  // cent of slack for a price printed to two decimals.
+  const decimals = (String(stated).split(".")[1] ?? "").length;
+  const tolerance = Math.max(0.5 * Math.pow(10, -decimals), Math.abs(actual) * 0.0005) + 1e-9;
+  return Math.abs(stated - actual) <= tolerance;
+}
+
+/**
+ * Check one seeded Take's prose against the snapshot it cites.
+ *
+ * Returns human-readable problems; an empty array means the prose is consistent
+ * with the stored data.
+ */
+export function checkSeededProse(args: {
+  label: string;
+  text: string;
+  own: ProseSnapshot;
+  basket: ProseBasket;
+}): string[] {
+  const { label, text, own, basket } = args;
+  const problems: string[] = [];
+
+  for (const m of text.matchAll(PRICE_TOKEN)) {
+    const stated = Number(m[1].replace(/,/g, ""));
+    if (!Number.isFinite(stated)) continue;
+    const allowed = [
+      own.price,
+      own.high24h ?? null,
+      own.low24h ?? null,
+      ...basket.prices,
+    ].filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+    if (!allowed.some((v) => closeEnough(stated, v))) {
+      problems.push(
+        `${label}: states the price $${m[1]}, which is not the stored price (${own.price ?? "none"})`,
+      );
+    }
+  }
+
+  const percentages = [...text.matchAll(PERCENT_TOKEN)].map((m) => ({
+    value: Number(m[1]),
+    index: m.index ?? 0,
+  }));
+  const permitted = [
+    own.change24h,
+    own.change7d,
+    ...basket.change24h,
+    ...basket.change7d,
+  ].filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  for (const p of percentages) {
+    // "down 9.12%" writes a magnitude with the sign in words, exactly like the
+    // product verifier accepts, so a magnitude matches only when a direction
+    // word beside it agrees with the stored sign.
+    const direct = permitted.some((v) => closeEnough(p.value, v));
+    const dir = directionNear(text, p.index);
+    const byMagnitude =
+      p.value >= 0 && dir !== 0
+        ? permitted.some((v) => closeEnough(p.value, Math.abs(v)) && Math.sign(v) === dir)
+        : false;
+    if (!direct && !byMagnitude) {
+      problems.push(`${label}: states ${p.value.toFixed(2)}%, which no stored snapshot contains`);
+    }
+  }
+
+  const directionAssertions = (window: "24h" | "7d") => {
+    const windowRe = window === "24h" ? DAY_WORDS : WEEK_WORDS;
+    const otherRe = window === "24h" ? WEEK_WORDS : DAY_WORDS;
+    const actual = window === "24h" ? own.change24h : own.change7d;
+    for (const word of text.matchAll(new RegExp(`${UP_WORDS.source}|${DOWN_WORDS.source}`, "gi"))) {
+      const index = word.index ?? 0;
+      // The window nearest to the direction word decides which move is being
+      // asserted: "up 1.42% on the day and down 3.85% on the week" is one claim
+      // per window, and the second "down" belongs to the week, not the day.
+      const nearest = nearestMatch(text, windowRe, index);
+      const nearestOther = nearestMatch(text, otherRe, index);
+      if (!nearest) continue;
+      if (nearest.dist > 60) continue;
+      if (nearestOther && nearestOther.dist < nearest.dist) continue;
+
+      const isUp = UP_WORDS.test(word[0]);
+      const sign = isUp ? 1 : -1;
+      if (actual === null || !Number.isFinite(actual)) {
+        problems.push(`${label}: asserts a ${window} direction but the snapshot has no ${window} change`);
+        continue;
+      }
+      const strong = nearestMatch(text, STRONG_WORDS, index);
+      if (strong && strong.dist <= 40 && Math.abs(actual) < STRONG_MOVE_FLOOR_PCT) {
+        problems.push(
+          `${label}: calls the ${window} move "${strong.text}" while the stored ${window} change is ${actual.toFixed(2)}%`,
+        );
+      }
+      if (Math.sign(actual) !== sign) {
+        problems.push(
+          `${label}: says "${word[0]} ... ${nearest.text}" while the stored ${window} change is ${actual.toFixed(2)}%`,
+        );
+      }
+    }
+  };
+  directionAssertions("24h");
+  directionAssertions("7d");
+
+  return problems;
+}
+
+/** Build the basket a seeded Take may reference, from the payloads in hand. */
+export function proseBasketOf(markets: MarketSnapshotPayload[]): ProseBasket {
+  const prices: number[] = [];
+  const change24h: number[] = [];
+  const change7d: number[] = [];
+  for (const m of markets) {
+    if (typeof m.current_price === "number") prices.push(m.current_price);
+    if (typeof m.price_change_percentage_24h === "number") change24h.push(m.price_change_percentage_24h);
+    if (typeof m.price_change_percentage_7d_in_currency === "number") {
+      change7d.push(m.price_change_percentage_7d_in_currency);
+    }
+  }
+  return { prices, change24h, change7d };
+}
+
+/**
+ * A cross-token figure, written as a signed number with no direction word.
+ *
+ * A Take about JTO that says "SOL is down 3.85% this week" puts a direction word
+ * next to the wrong token, which is exactly the ambiguity the consistency check
+ * cannot adjudicate. Numbers about another token are printed with their sign and
+ * no adverb, so the claim is unambiguous and machine-checkable.
+ */
+export function signedPercent(pct: number | null | undefined): string {
+  if (typeof pct !== "number" || !Number.isFinite(pct)) return "an unavailable change";
+  return `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`;
+}
+
+/** A price printed the way a person would write it, from the stored value. */
+export function formatSeedPrice(v: number | null | undefined): string {
+  if (typeof v !== "number" || !Number.isFinite(v)) return "an unavailable price";
+  if (v >= 100) return `$${v.toFixed(2)}`;
+  if (v >= 1) return `$${v.toFixed(3)}`;
+  return `$${Number(v.toPrecision(4))}`;
+}

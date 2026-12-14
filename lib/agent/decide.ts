@@ -2,7 +2,7 @@ import { compileForecast, type CompiledPredicate } from "../compile-forecast";
 import { metricDefinition } from "../metrics";
 import type { ForecastSpec } from "../types";
 import { EMPTY_AGENT_CONTEXT, type AgentContext } from "./context";
-import type { ModelAdapter } from "./model";
+import { isModelTimeout, type ModelAdapter } from "./model";
 import { normalizeModelOutput } from "./normalize";
 import { AGENT_SYSTEM_PROMPT, buildPrompt } from "./prompt";
 import type { BoundedSnapshot } from "./snapshot";
@@ -50,7 +50,10 @@ export interface DecidedTake {
 
 export interface AttemptLogEntry {
   attempt: number;
+  /** What happened on this attempt: verified, abstained_by_model, model_timeout, ... */
   outcome: string;
+  /** One line of context when the outcome needs explaining in the audit. */
+  detail?: string;
   problems: VerificationProblem[];
 }
 
@@ -67,6 +70,67 @@ export interface DecideOutcome {
 
 const MAX_ATTEMPTS = 2;
 const DEFAULT_HORIZON_HINT = 14;
+
+/**
+ * How many evidence entries a Take may carry. The schema enforces the same
+ * number; the prompt states it, and an overflow is trimmed here rather than
+ * thrown away, because a Take with the six strongest of seven sound citations is
+ * a publish, not a lie.
+ */
+export const MAX_EVIDENCE = 6;
+
+interface RawEvidence {
+  field?: unknown;
+  source?: unknown;
+  [k: string]: unknown;
+}
+
+/**
+ * Rank a citation by how specific it is: a supplied source id names a publisher,
+ * a pool or a rival Take, while a snapshot field names a column. Stable on ties,
+ * so the model's own ordering ("strongest first") is preserved within a rank.
+ */
+function evidenceRank(e: unknown): number {
+  if (!e || typeof e !== "object") return -1;
+  const ev = e as RawEvidence;
+  if (typeof ev.source === "string" && ev.source.trim() !== "") return 2;
+  if (typeof ev.field === "string" && ev.field.trim() !== "") return 1;
+  return 0;
+}
+
+/**
+ * Trim an over-long evidence array to the six strongest citations.
+ *
+ * Pure, and applied before schema validation, so a model that cites seven things
+ * is not a failed run. The caller records that a trim happened.
+ */
+export function trimEvidence(parsed: unknown): { value: unknown; dropped: number } {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return { value: parsed, dropped: 0 };
+  }
+  const out = parsed as Record<string, unknown>;
+  const take = out.take;
+  if (!take || typeof take !== "object" || Array.isArray(take)) {
+    return { value: parsed, dropped: 0 };
+  }
+  const t = take as Record<string, unknown>;
+  const evidence = t.evidence;
+  if (!Array.isArray(evidence) || evidence.length <= MAX_EVIDENCE) {
+    return { value: parsed, dropped: 0 };
+  }
+
+  const ranked = evidence
+    .map((entry, index) => ({ entry, index, rank: evidenceRank(entry) }))
+    .sort((a, b) => b.rank - a.rank || a.index - b.index)
+    .slice(0, MAX_EVIDENCE)
+    .sort((a, b) => a.index - b.index)
+    .map((r) => r.entry);
+
+  return {
+    value: { ...out, take: { ...t, evidence: ranked } },
+    dropped: evidence.length - MAX_EVIDENCE,
+  };
+}
 
 function extractJson(text: string): unknown {
   const trimmed = text.trim();
@@ -145,7 +209,9 @@ export async function decideOnEvidence(input: DecideInput): Promise<DecideOutcom
   ): DecideOutcome => ({
     status,
     reason,
-    attempts: attemptsLog.length,
+    // The number of attempts made, not the number of log lines: one attempt can
+    // record two facts (a trim and then a verify, or a downgrade).
+    attempts: attemptsLog.reduce((max, a) => Math.max(max, a.attempt), 0),
     problems,
     attemptsLog,
     evidence: [],
@@ -166,11 +232,23 @@ export async function decideOnEvidence(input: DecideInput): Promise<DecideOutcom
       });
       raw = res.text;
     } catch (err) {
-      attemptsLog.push({ attempt, outcome: "model_error", problems: [] });
-      return done(
-        "failed",
-        `model call failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
+      const message = err instanceof Error ? err.message : String(err);
+      if (isModelTimeout(err) && attempt < MAX_ATTEMPTS) {
+        attemptsLog.push({
+          attempt,
+          outcome: "model_timeout",
+          detail: `no reply within the request timeout (${message}); retrying once`,
+          problems: [],
+        });
+        continue;
+      }
+      attemptsLog.push({
+        attempt,
+        outcome: isModelTimeout(err) ? "model_timeout" : "model_error",
+        detail: message,
+        problems: [],
+      });
+      return done("failed", `model call failed: ${message}`);
     }
 
     let parsed: unknown;
@@ -188,7 +266,46 @@ export async function decideOnEvidence(input: DecideInput): Promise<DecideOutcom
       continue;
     }
 
-    const schema = ModelOutputSchema.safeParse(normalizeModelOutput(parsed));
+    const trimmed = trimEvidence(parsed);
+    if (trimmed.dropped > 0) {
+      attemptsLog.push({
+        attempt,
+        outcome: "evidence_trimmed",
+        detail: `kept the ${MAX_EVIDENCE} most specific of ${MAX_EVIDENCE + trimmed.dropped} citations`,
+        problems: [],
+      });
+    }
+
+    const normalised = normalizeModelOutput(trimmed.value);
+    const rawTake = (trimmed.value as {
+      take?: {
+        stance?: unknown;
+        thesis?: unknown;
+        forecast?: { metric?: unknown; expected_move_pct?: unknown } | null;
+      };
+    })?.take;
+    const downgraded =
+      (trimmed.value as { decision?: unknown })?.decision === "publish" &&
+      (normalised as { decision?: unknown })?.decision === "abstain";
+    if (downgraded) {
+      const pct = rawTake?.forecast?.expected_move_pct;
+      const stance = typeof rawTake?.stance === "string" ? rawTake.stance : "unstated";
+      const metric = typeof rawTake?.forecast?.metric === "string" ? rawTake.forecast.metric : "no metric";
+      // The model's own words are the finding when a publish is downgraded, so
+      // the audit keeps its stated thesis beside the reason it was withheld.
+      const thesis =
+        typeof rawTake?.thesis === "string" ? ` | model's thesis: "${rawTake.thesis.slice(0, 600)}"` : "";
+      attemptsLog.push({
+        attempt,
+        outcome: "publish_downgraded_to_abstain",
+        detail: `model published a ${stance} ${metric} forecast with expected_move_pct=${String(pct)}; recorded as an abstention: ${String(
+          (normalised as { abstain_reason?: unknown }).abstain_reason ?? "",
+        )}${thesis}`,
+        problems: [],
+      });
+    }
+
+    const schema = ModelOutputSchema.safeParse(normalised);
     if (!schema.success) {
       problems = schema.error.issues.map((i) => ({
         code: "missing_field" as const,
@@ -206,7 +323,9 @@ export async function decideOnEvidence(input: DecideInput): Promise<DecideOutcom
 
     const out = schema.data;
     if (out.decision === "abstain") {
-      attemptsLog.push({ attempt, outcome: "abstained_by_model", problems: [] });
+      // A downgraded publish already explained itself above; do not log the same
+      // attempt twice.
+      if (!downgraded) attemptsLog.push({ attempt, outcome: "abstained_by_model", problems: [] });
       problems = [];
       return done("abstained", out.abstain_reason ?? "model abstained");
     }

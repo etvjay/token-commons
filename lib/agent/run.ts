@@ -2,7 +2,7 @@ import { fetchSnapshot, MarketDataError, type MarketSnapshotPayload } from "../c
 import { execute, newId, nowIso, query, queryOne } from "../db";
 import { createTake, getSnapshot, getTokenById, insertSnapshot, listEventsForToken, listRootTakesForToken, parseJsonColumn } from "../repo";
 import { poolsForToken } from "../pools";
-import { decideOnEvidence } from "./decide";
+import { decideOnEvidence, type AttemptLogEntry } from "./decide";
 import { EMPTY_AGENT_CONTEXT, loadAgentContext, type AgentContext } from "./context";
 import { FRESHNESS_POLICY, gradeEvidence, toBoundedSnapshot, type BoundedSnapshot } from "./snapshot";
 import { resolveAdapter, type ModelAdapter } from "./model";
@@ -50,6 +50,8 @@ export interface RunResult {
   verifiedFacts: { field: string; claim: string; value: number | null }[];
   problems: VerificationProblem[];
   attempts: number;
+  /** What each attempt did — a timeout, a trim, or a publish downgraded to abstention. */
+  attemptLog: { attempt: number; outcome: string; detail: string | null }[];
   /** How much context the run was given, so a thin prompt is visible in the audit. */
   contextLayers?: { news: number; pools: number; rivalTakes: number; derived: number };
 }
@@ -217,6 +219,8 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
   const runId = newId("run");
   const startedAt = Date.now();
   let promptChars = 0;
+  /** Full attempt trail for the audit row: the count alone explains nothing. */
+  let attemptTrail: AttemptLogEntry[] = [];
 
   const base: Omit<RunResult, "status" | "reason"> = {
     runId,
@@ -231,6 +235,7 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
     verifiedFacts: [],
     problems: [],
     attempts: 0,
+    attemptLog: [],
   };
 
   const finish = async (
@@ -260,7 +265,8 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
           evidence_grade: result.evidenceGrade,
           verified_facts: result.verifiedFacts,
           context_layers: result.contextLayers ?? null,
-          attempts: result.attempts,
+          attempts: attemptTrail,
+          attempt_count: result.attempts,
           prompt_chars: promptChars,
           latency_ms: Date.now() - startedAt,
           hash_algorithm: "none",
@@ -325,6 +331,12 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
     promptChars = outcome.promptChars;
     base.attempts = outcome.attempts;
     base.problems = outcome.problems;
+    attemptTrail = outcome.attemptsLog;
+    base.attemptLog = outcome.attemptsLog.map((a) => ({
+      attempt: a.attempt,
+      outcome: a.outcome,
+      detail: a.detail ?? null,
+    }));
 
     if (outcome.status === "abstained") {
       return await finish({ status: "abstained", reason: outcome.reason });

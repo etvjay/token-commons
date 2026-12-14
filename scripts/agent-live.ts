@@ -1,9 +1,14 @@
 /**
  * Exercise the agent against the real model, on a live seeded database.
  *
- *   npm run agent:live            # all registered tokens, one run each
- *   npm run agent:live -- JUP     # one token by symbol or id
- *   npm run agent:live -- --no-news   # skip the news ingest
+ *   npm run agent:live                      # all registered tokens, one run each
+ *   npm run agent:live -- JUP               # one token by symbol or id
+ *   npm run agent:live -- --no-news         # skip the news ingest
+ *   npm run agent:live -- --require-publish # exit non-zero unless a Take lands
+ *
+ * `--require-publish` is for an acceptance check. Without it a run that publishes
+ * nothing exits 0 and prints the reasons, which is right for a probe and wrong
+ * for a gate.
  *
  * What it does, in order, and nothing else:
  *   1. ingests publisher news so the agent's news layer is populated (best
@@ -40,6 +45,7 @@ async function main() {
     return all[i - 1] !== "--agent";
   }) ?? null;
   const skipNews = process.argv.includes("--no-news");
+  const requirePublish = process.argv.includes("--require-publish");
 
   const agents = await listAgents();
   if (agents.length === 0) {
@@ -97,6 +103,9 @@ async function main() {
     } else if (r.reason) {
       console.log(`       reason: ${r.reason}`);
     }
+    for (const a of r.attemptLog) {
+      console.log(`       attempt ${a.attempt}: ${a.outcome}${a.detail ? ` — ${a.detail}` : ""}`);
+    }
     if (r.problems.length > 0) {
       for (const p of r.problems) console.log(`       problem: ${p.code} ${p.detail}`);
     }
@@ -122,7 +131,12 @@ async function main() {
       .join(" ")}`,
   );
   if (published.length === 0) {
-    console.log("No Take was published. That is a finding, not an error: the reasons above are the evidence the model was given.");
+    console.log("No Take was published. The reasons above are what the model was given and what it said; they are the finding.");
+    if (requirePublish) {
+      console.error("--require-publish: nothing was published, so this run is a failure for acceptance purposes.");
+      await closePool();
+      process.exit(1);
+    }
   }
 
   await closePool();

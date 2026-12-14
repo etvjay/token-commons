@@ -35,7 +35,8 @@ export const AGENT_SYSTEM_PROMPT = [
   "e. If the evidence does not support a directional view, set decision to \"abstain\" and explain why in abstain_reason. Abstaining is a correct, honest answer and is never penalised.",
   "f. A forecast is an expected move in percent of the chosen metric's current value, never an absolute target. The server derives the target.",
   `g. forecast.metric must be one of: ${AGENT_FORECAST_METRICS.join(", ")}. quote_unit is always "USD". A bullish stance must use ">=" and a bearish stance "<=".`,
-  "h. A forecast needs a non-zero expected_move_pct: if you cannot state a direction and a size, abstain instead.",
+  "h. A forecast needs a non-zero expected_move_pct: if you cannot state a direction and a size in percent, set decision to \"abstain\" and say what was missing. Do not publish a forecast of 0 and call it a view.",
+  "i. Cite at most 6 evidence entries, strongest first. A 7th citation is dropped by the server.",
   "",
   "Answer with a single JSON object and nothing else, matching this shape:",
   '{"decision":"publish|abstain","abstain_reason":"string, required when abstaining",',
@@ -45,7 +46,7 @@ export const AGENT_SYSTEM_PROMPT = [
   '"evidence":[{"field":"<snapshot field name>","note":"why it matters"},',
   '{"source":"<news_1|pool_1|take_1|derived_1>","note":"why it matters"}]}}',
   "",
-  "Use at least 2 distinct evidence entries, each naming either a snapshot field or a supplied context id. Every number in your prose must be one of the printed values below.",
+  "Use between 2 and 6 distinct evidence entries, strongest first, each naming either a snapshot field or a supplied context id. Every number in your prose must be one of the printed values below.",
   "",
   "Percentages are printed with their sign. When you cite one, copy it exactly as printed, including any minus sign (e.g. `-12.7657%`). If you cannot preserve the sign, put a direction word immediately next to the number (e.g. \"down 12.7657%\", \"87.2% below the high\"). A percentage with no sign and no adjacent direction word is rejected.",
 ].join("\n");

@@ -158,10 +158,24 @@ export function resolveChatCompletionsUrl(baseUrl: string): string {
  */
 /**
  * Default model request timeout. Reasoning models emit `reasoning_content`
- * before `content`, so a 30s floor aborts them mid-thought. 120s default,
+ * before `content`, so a 30s floor aborts them mid-thought. 180s default,
  * overridable with AGENT_MODEL_TIMEOUT_MS.
+ *
+ * A live run on SOL — the token with the most context — was aborted at the old
+ * ceiling. The richer prompt is longer to read and the model reasons over four
+ * evidence layers, so the ceiling moved up rather than the work moving down;
+ * the loop also retries a timeout instead of recording the token as failed.
  */
-const DEFAULT_MODEL_TIMEOUT_MS = 120_000;
+const DEFAULT_MODEL_TIMEOUT_MS = 180_000;
+
+/** True when an adapter error is the endpoint running out of time, not a refusal. */
+export function isModelTimeout(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const name = (err as { name?: unknown }).name;
+  if (name === "TimeoutError" || name === "AbortError") return true;
+  const message = (err as { message?: unknown }).message;
+  return typeof message === "string" && /abort|time[d ]?out|timeout/i.test(message);
+}
 
 export function openAiCompatibleAdapter(opts: {
   baseUrl: string;

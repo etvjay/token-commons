@@ -20,7 +20,12 @@ import {
   DEMO_ENGAGEMENT_PLAN,
   EMBEDDED_DEMO_MARKETS,
   buildBackdatedDemoSnapshots,
+  checkSeededProse,
+  describeMove,
+  formatSeedPrice,
   isoDaysAgo,
+  proseBasketOf,
+  signedPercent,
 } from "../lib/seed-timeline";
 
 const TOKENS = [
@@ -126,6 +131,25 @@ async function main() {
 
   const bySym = new Map(tokenRows.map((t) => [t.sym, t]));
 
+  /**
+   * The measured move a demo Take is allowed to describe.
+   *
+   * Every prose assertion below is built from these values, read off the very
+   * snapshot the Take cites. Seeded Takes used to assert movements the stored
+   * data contradicted ("down sharply over the week" against a -0.12% week),
+   * which a careful reader — and the agent, in a live run — correctly rejected.
+   * Demo content has to be internally consistent or it teaches the wrong thing.
+   */
+  const marketOf = (sym: string) => {
+    const row = tokenRows.find((t) => t.sym === sym);
+    if (!row) return null;
+    return byId.get(row.cg) ?? EMBEDDED_DEMO_MARKETS[row.cg] ?? null;
+  };
+  const ch24 = (sym: string) => marketOf(sym)?.price_change_percentage_24h ?? null;
+  const ch7 = (sym: string) => marketOf(sym)?.price_change_percentage_7d_in_currency ?? null;
+  const movePhrase = (sym: string, window: "24h" | "7d") =>
+    describeMove(window === "24h" ? ch24(sym) : ch7(sym), window);
+
   // ---- agent ------------------------------------------------------------
   const agentId = uid("agt");
   await execute(
@@ -155,6 +179,12 @@ async function main() {
   const planByKey = new Map(DEMO_ENGAGEMENT_PLAN.map((p) => [p.takeKey, p]));
   const takeIdByKey = new Map<string, string>();
 
+  // Every seeded Take body is checked against the snapshot it cites before it is
+  // written: a hardcoded price or a movement the data contradicts fails the seed
+  // instead of shipping as demo content the agent is right to reject.
+  const basket = proseBasketOf([...byId.values()]);
+  const proseProblems: string[] = [];
+
   async function addTake(args: {
     takeKey: string;
     sym: string;
@@ -171,6 +201,21 @@ async function main() {
   }): Promise<string | null> {
     const tok = bySym.get(args.sym);
     if (!tok) return null;
+    const market = marketOf(args.sym);
+    proseProblems.push(
+      ...checkSeededProse({
+        label: `${args.sym}/${args.takeKey}`,
+        text: `${args.title}\n${args.body}\n${args.invalidations.join("\n")}`,
+        own: {
+          price: market?.current_price ?? null,
+          change24h: market?.price_change_percentage_24h ?? null,
+          change7d: market?.price_change_percentage_7d_in_currency ?? null,
+          high24h: market?.high_24h ?? null,
+          low24h: market?.low_24h ?? null,
+        },
+        basket,
+      }),
+    );
     const plan = planByKey.get(args.takeKey);
     const createdAt = plan ? isoDaysAgo(nowMs, plan.takeDaysAgo) : now;
     const horizonAt = new Date(nowMs + args.days * 86_400_000).toISOString();
@@ -221,7 +266,14 @@ async function main() {
       authorType: "human",
       authorId: people[0].id,
       title: "SOL holds the range low into year end",
-      body: `Solana is trading at $${sol.price} after a week of distribution. The 24h move is small relative to the 7d drawdown, which reads as seller exhaustion rather than fresh downside. I am not calling a reversal — I am calling that the marginal seller has already sold. My thesis breaks if we lose the prior week's low on rising volume.`,
+      body: `Solana trades at ${formatSeedPrice(sol.price)}, ${movePhrase("SOL", "24h")} on the day and ${movePhrase(
+        "SOL",
+        "7d",
+      )} on the week. ${
+        Math.abs(ch24("SOL") ?? 0) < Math.abs(ch7("SOL") ?? 0)
+          ? "The 24h move is smaller than the weekly one, which reads as decelerating selling rather than fresh downside."
+          : "The 24h move is not smaller than the weekly one, so this is a claim about the range rather than about decelerating momentum."
+      } I am not calling a reversal — I am calling that the marginal seller has already sold. My thesis breaks if we lose the prior week's low on rising volume.`,
       stance: "bullish",
       days: 21,
       forecast: { metric: "price_usd", operator: ">=", target: Math.round(sol.price * 1.12 * 100) / 100, quote_unit: "USD" },
@@ -230,8 +282,11 @@ async function main() {
         "Volume on down days exceeds volume on up days for five consecutive sessions",
       ],
       evidence: [
-        { claim: `Spot price $${sol.price}`, ref: "coingecko" },
-        { claim: "7d change materially worse than 24h change, implying decelerating selling", ref: "coingecko" },
+        { claim: `Spot price ${formatSeedPrice(sol.price)}`, ref: "coingecko" },
+        {
+          claim: `7d change ${movePhrase("SOL", "7d")} against 24h ${movePhrase("SOL", "24h")}`,
+          ref: "coingecko",
+        },
       ],
     });
 
@@ -263,7 +318,7 @@ async function main() {
       days: 21,
       forecast: { metric: "price_usd", operator: ">=", target: Math.round(sol.price * 0.9 * 100) / 100, quote_unit: "USD" },
       invalidations: ["Decisive break of either range boundary on volume"],
-      evidence: [{ claim: `Spot price $${sol.price}`, ref: "coingecko" }],
+      evidence: [{ claim: `Spot price ${formatSeedPrice(sol.price)}`, ref: "coingecko" }],
     });
   }
 
@@ -273,13 +328,21 @@ async function main() {
       sym: "JUP",
       authorType: "human",
       authorId: people[1].id,
-      title: "JUP outperforms on a relative basis",
-      body: `Jupiter is up on the day while the rest of the basket is flat to down. Relative strength in a weak tape is the only signal I trust at this size. The claim is relative, not absolute — I expect JUP to hold above its current level while SOL chops.`,
+      title: "JUP outperforms SOL from here",
+      body: `Jupiter trades at ${formatSeedPrice(jup.price)}, ${movePhrase("JUP", "24h")} on the day while SOL is ${movePhrase(
+        "SOL",
+        "24h",
+      )}. The claim is relative, not absolute: I expect JUP to outperform SOL over the next three weeks, whatever the tape does, because relative strength is the only signal I trust at this size.`,
       stance: "bullish",
       days: 21,
       forecast: { metric: "price_usd", operator: ">=", target: Math.round(jup.price * 1.15 * 100) / 100, quote_unit: "USD" },
-      invalidations: ["JUP gives back the full 24h gain within three sessions"],
-      evidence: [{ claim: `JUP $${jup.price}, positive 24h change against a negative basket`, ref: "coingecko" }],
+      invalidations: ["JUP underperforms SOL over any full week"],
+      evidence: [
+        {
+          claim: `JUP $${jup.price}, 24h ${movePhrase("JUP", "24h")} against SOL at ${movePhrase("SOL", "24h")}`,
+          ref: "coingecko",
+        },
+      ],
     });
 
     // A second independent root Take on the same token. Competing roots are the
@@ -292,14 +355,14 @@ async function main() {
       authorType: "human",
       authorId: people[2].id,
       title: "JUP's fee revenue does not reach the token holder",
-      body: `Taking the other side of the relative-strength Take. A single day of outperformance says nothing about where value accrues; what matters is whether fee revenue has a path to the token rather than to the treasury. The 7d print is ${jup7d === null ? "unavailable in this snapshot" : `${jup7d.toFixed(2)}%`}, and the 24h move is inside its normal range. My claim is structural, not a price call, and the falsifier is a disclosed, dated buyback or distribution mechanism.`,
+      body: `Taking the other side of the relative-strength Take. A single day's relative move says nothing about where value accrues; what matters is whether fee revenue has a path to the token rather than to the treasury. The 7d print is ${movePhrase("JUP", "7d")}, and the 24h print is ${movePhrase("JUP", "24h")}. My claim is structural, not a price call, and the falsifier is a disclosed, dated buyback or distribution mechanism.`,
       stance: "bearish",
       days: 45,
       invalidations: ["A disclosed cashflow-to-holder mechanism is announced and funded"],
       evidence: [
         { claim: `Spot price $${jup.price}`, ref: "coingecko" },
         {
-          claim: `7d change ${jup7d === null ? "unavailable" : `${jup7d.toFixed(2)}%`}, so no durable trend on the weekly window`,
+          claim: `7d change ${movePhrase("JUP", "7d")} against 24h ${movePhrase("JUP", "24h")}, so no durable trend on the weekly window`,
           ref: "coingecko",
         },
       ],
@@ -311,8 +374,8 @@ async function main() {
         sym: "JUP",
         authorType: "human",
         authorId: people[0].id,
-        title: "Challenge: one green day is not relative strength",
-        body: `Forking to argue the measurement, not the token. A single 24h print against a basket is noise at this market cap. If the claim is relative strength, the horizon should be measured in weeks of relative performance, not one green candle.`,
+        title: "Challenge: one day's print is not relative strength",
+        body: `Forking to argue the measurement, not the token. A single 24h print against a basket is noise at this market cap. If the claim is relative strength, the horizon should be measured in weeks of relative performance, not one session.`,
         stance: "neutral",
         days: 28,
         invalidations: ["JUP underperforms the basket over four weeks"],
@@ -328,13 +391,21 @@ async function main() {
       sym: "JTO",
       authorType: "human",
       authorId: people[2].id,
-      title: "JTO is the weakest name in the basket",
-      body: `Jito is down sharply over the week with almost no offsetting strength on the day. This is the clearest negative trend in the set. The falsifier is simple: a week where JTO outperforms SOL.`,
+      title: "JTO stays the weaker side of the basket",
+      body: `Jito trades at ${formatSeedPrice(jto.price)}, ${movePhrase("JTO", "24h")} on the day and ${movePhrase(
+        "JTO",
+        "7d",
+      )} on the week, against SOL's week at ${signedPercent(ch7("SOL"))}. My claim is about the next three weeks, not about this print: JTO keeps underperforming SOL while supply from the unlock keeps coming. The falsifier is simple: a week where JTO outperforms SOL.`,
       stance: "bearish",
       days: 21,
       forecast: { metric: "price_usd", operator: "<=", target: Math.round(jto.price * 0.95 * 100) / 100, quote_unit: "USD" },
       invalidations: ["JTO outperforms SOL over any trailing week"],
-      evidence: [{ claim: `JTO $${jto.price} after a steep weekly drawdown`, ref: "coingecko" }],
+      evidence: [
+        {
+          claim: `JTO $${jto.price}, 24h ${movePhrase("JTO", "24h")}, 7d ${movePhrase("JTO", "7d")}`,
+          ref: "coingecko",
+        },
+      ],
     });
   }
 
@@ -344,13 +415,29 @@ async function main() {
       sym: "PYTH",
       authorType: "human",
       authorId: people[0].id,
-      title: "PYTH is not behaving like its beta",
-      body: `Pyth is green on the day inside a red basket, which is not what its historical beta to SOL would predict. Either the beta has broken or something specific is bid. I do not know which, and I am saying so rather than inventing a reason.`,
+      title: "PYTH is not tracking SOL today",
+      body: `Pyth trades at ${formatSeedPrice(pyth.price)}, ${movePhrase("PYTH", "24h")} on the day while SOL is ${movePhrase(
+        "SOL",
+        "24h",
+      )}. I expected these two to move together. Today's prints are close but not equal, and this snapshot cannot tell me whether the gap is beta drift or something specific to Pyth. Rather than invent a reason, I am taking a neutral stance with a tight band.`,
       stance: "neutral",
       days: 14,
-      invalidations: ["PYTH reverts to its historical beta to SOL within two weeks"],
-      evidence: [{ claim: `PYTH $${pyth.price}, positive 24h change against a negative SOL print`, ref: "coingecko" }],
+      invalidations: ["PYTH and SOL return to moving together over any trailing week"],
+      evidence: [
+        {
+          claim: `PYTH $${pyth.price}, 24h ${movePhrase("PYTH", "24h")} against SOL at ${movePhrase("SOL", "24h")}`,
+          ref: "coingecko",
+        },
+      ],
     });
+  }
+
+  if (proseProblems.length > 0) {
+    console.error("\n✗ seeded Take prose contradicts its own snapshot:");
+    for (const p of proseProblems) console.error(`  - ${p}`);
+    console.error("\nFix the body (derive the number from the payload, or drop the claim) and re-run.");
+    await closePool();
+    process.exit(1);
   }
 
   // ---- endorsements & challenges (spread over 30 days, causally ordered) -

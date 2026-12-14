@@ -501,10 +501,11 @@ test("a wall-clock number far from a direction word is not granted magnitude len
 });
 
 test("the timeout is configurable and defaults above reasoning-model needs", async () => {
-  // Default should be at least 90s; verified by reading the source contract.
+  // 180s: a live SOL run was aborted at the previous 120s ceiling, and the
+  // prompt is now longer to read. Verified by reading the source contract.
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("./model.ts", import.meta.url), "utf8");
-  assert.match(src, /DEFAULT_MODEL_TIMEOUT_MS\s*=\s*120_000/);
+  assert.match(src, /DEFAULT_MODEL_TIMEOUT_MS\s*=\s*180_000/);
   assert.match(src, /AGENT_MODEL_TIMEOUT_MS/);
 });
 
