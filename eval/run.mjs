@@ -25,6 +25,11 @@ import { execSync } from "node:child_process";
 import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  visibleText,
+  tokenPageRegions,
+  takePageRegions,
+} from "./visible-text.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = dirname(HERE);
@@ -107,7 +112,7 @@ async function dataTruth() {
     d2ok = !!prof;
   } catch { d2 = "token API unparseable"; }
   const page = await get("/token/solana-mainnet-beta/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN");
-  const nullRendered = /not published by the provider/i.test(page.text);
+  const nullRendered = /not published by the provider/i.test(visibleText(page.text));
   record("D2", d2ok && nullRendered ? PASS : (d2ok ? FAIL : BLOCKED),
     `${d2}; page renders "not published by the provider": ${nullRendered}`);
 
@@ -167,33 +172,30 @@ async function behaviour() {
   const allOk = codes.every((c) => c.endsWith("=200"));
   record("H1", allOk ? PASS : FAIL, codes.join(" "));
 
-  const tok = (await get("/token/solana-mainnet-beta/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN")).text;
-  const regions = {
-    about: /About JUP|Categories/i.test(tok),
-    timeline: /Timeline/i.test(tok),
-    multiKind: ["market", "event", "take"].every((k) => new RegExp(k, "i").test(tok)),
-    discussion: /Discussion/i.test(tok),
-    trade: /Spot trade|Trade this Take/i.test(tok),
-  };
-  record("H2", Object.values(regions).every(Boolean) ? PASS : FAIL,
-    Object.entries(regions).map(([k, v]) => `${k}=${v}`).join(" "));
+  // H2 — read the page as the text a person sees, never the raw response: React
+  // ships `About {symbol}` as `About <!-- -->JUP`, and the flight payload repeats
+  // every string as JavaScript. See eval/visible-text.mjs.
+  const tok = await get("/token/solana-mainnet-beta/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN");
+  const tokText = visibleText(tok.text);
+  const regions = tokenPageRegions(tok.text, "JUP");
+  const { kinds, ...rendered } = regions;
+  record("H2", Object.values(rendered).every(Boolean) ? PASS : FAIL,
+    `${Object.entries(rendered).map(([k, v]) => `${k}=${v}`).join(" ")} timeline-kinds=${kinds.join(",") || "none"}`);
 
-  const tk = (await get(`/take/${await psql("select id from takes limit 1")}`)).text;
-  const tRegions = {
-    thesis: /Observed since publication|thesis/i.test(tk),
-    evidence: /Evidence/i.test(tk),
-    invalidation: /Invalidation/i.test(tk),
-    challenges: /Challenges/i.test(tk),
-    forks: /Forks/i.test(tk),
-    trade: /Trade this Take/i.test(tk),
-  };
+  const tk = await get(`/take/${await psql("select id from takes limit 1")}`);
+  const tRegions = takePageRegions(tk.text);
   record("H3", Object.values(tRegions).every(Boolean) ? PASS : FAIL,
     Object.entries(tRegions).map(([k, v]) => `${k}=${v}`).join(" "));
 
+  // H4 reads the shipped markup, not the visible text: Endorse and Challenge are
+  // rendered by the client component only once a viewer is signed in, so the
+  // signed-out page a harness sees carries the sign-in gate and the Fork link
+  // instead. Reading visible text here would fail on every run by construction —
+  // the same defect as H2, inverted. Tracked as a follow-up in the PR.
   const controls = {
-    endorse: /Endorse/i.test(tk),
-    challenge: /Challenge/i.test(tk),
-    fork: /Fork/i.test(tk),
+    endorse: /Endorse/i.test(tk.text),
+    challenge: /Challenge/i.test(tk.text),
+    fork: /Fork/i.test(tk.text),
   };
   record("H4", Object.values(controls).every(Boolean) ? PASS : FAIL,
     Object.entries(controls).map(([k, v]) => `${k}=${v}`).join(" "));
@@ -205,11 +207,11 @@ async function behaviour() {
   let h5 = "", h5ok = false, h5read = false;
   try {
     const liq = JSON.parse((await get("/api/tokens/solana-mainnet-beta/JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN")).text).liquidity;
-    const region = /Liquidity &(amp;)? ?pools/i.test(tok);
-    const provider = !!liq?.provider && tok.includes(liq.provider);
+    const region = /\bLiquidity & pools\b/i.test(tokText);
+    const provider = !!liq?.provider && tokText.includes(liq.provider);
     const pools = Array.isArray(liq?.pools) ? liq.pools : [];
     const quoted = (liq?.freshness === "live" || liq?.freshness === "cached") && pools.length > 0 && !!liq.retrievedAt;
-    const stated = liq?.freshness === "unavailable" && /is currently unavailable/i.test(tok);
+    const stated = liq?.freshness === "unavailable" && /is currently unavailable/i.test(tokText);
     h5read = true;
     h5ok = region && provider && (quoted || stated);
     h5 = `region=${region} provider=${liq?.provider ?? "none"} freshness=${liq?.freshness ?? "none"} pools=${pools.length} quoted=${quoted} explicit-unavailable=${stated}`;
@@ -322,8 +324,12 @@ async function specConformance() {
   record("S2", respondRoute ? PASS : FAIL,
     `respond route present: ${respondRoute}; single-response guard: ${singleRule.out.trim().split("\n")[0] || "not found"}`);
 
+  // B4 and S3 read the same built bundles: one criterion for "no secret reaches
+  // the client", one for "the interface never says short". Both are blocked, not
+  // passed, when there is no bundle to read.
   const bundleDir = join(ROOT, ".next/static");
-  let shortHits = 0, secretHits = 0, readShort = "no build in .next/static";
+  const keyEnv = ["COINGECKO_API_KEY", "SESSION_SECRET", "AGENT_MODEL_API_KEY"];
+  let shortHits = 0, secretHits = 0, bundles = 0, readShort = "no build in .next/static";
   if (existsSync(bundleDir)) {
     const walk = (dir) => {
       let files = [];
@@ -335,15 +341,17 @@ async function specConformance() {
       return files;
     };
     const files = walk(bundleDir);
-    const keyEnv = ["COINGECKO_API_KEY", "SESSION_SECRET", "AGENT_MODEL_API_KEY"];
     for (const f of files) {
       const src = readFileSync(f, "utf8");
       shortHits += (src.match(/\bshort(ing|ed|s)?\b(?!\w)/gi) || []).length;
       for (const k of keyEnv) if (src.includes(k)) secretHits++;
     }
-    readShort = `${files.length} client bundles scanned; 'short' occurrences=${shortHits}; secret-env hits=${secretHits}`;
+    bundles = files.length;
+    readShort = `${bundles} client bundles scanned; 'short' occurrences=${shortHits}; secret-env hits=${secretHits}`;
   }
-  record("S3", shortHits === 0 ? PASS : FAIL, readShort);
+  record("B4", bundles === 0 ? BLOCKED : (secretHits === 0 ? PASS : FAIL),
+    secretHits === 0 ? readShort : `${secretHits} hits: ${keyEnv.join("/")} named in the client bundle; ${readShort}`);
+  record("S3", bundles === 0 ? BLOCKED : (shortHits === 0 ? PASS : FAIL), readShort);
 
   const arts = {
     readme: existsSync(join(ROOT, "README.md")),
