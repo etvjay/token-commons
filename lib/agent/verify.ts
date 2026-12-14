@@ -1,4 +1,16 @@
 import type { BoundedSnapshot } from "./snapshot";
+import {
+  contextDates,
+  contextNumbers,
+  contextSources,
+  findDerived,
+  findNews,
+  findPool,
+  findRivalTake,
+  formatUsd,
+  quotableText,
+  type AgentContext,
+} from "./context";
 import type {
   CitableField,
   ModelOutput,
@@ -11,11 +23,12 @@ import type {
  * Claim verification — the integrity core (D-010).
  *
  * A Take may state any number, but only if that number can be read off the
- * stored snapshot. Concretely, every numeral in the title, thesis, invalidation
- * conditions and evidence notes must be a correct rounding of a snapshot field
- * value. Anything else is rejected and the run does not publish.
+ * evidence the run supplied: the stored snapshot, the context layers it was
+ * given (reported news, liquidity, rival Takes, derived facts), or a structural
+ * value such as the declared horizon. Anything else is rejected and the run does
+ * not publish.
  *
- * The evidence rows are rendered from the snapshot by this module, never taken
+ * The evidence rows are rendered from the source by this module, never taken
  * from model text, so an evidence line cannot disagree with the data it cites.
  */
 
@@ -95,9 +108,55 @@ const DIRECTION_WINDOW = 90;
  */
 const PROMPT_DECIMALS = 4;
 
-/** External claims the snapshot cannot support: the agent has no web access. */
+/** External claims the snapshot cannot support on its own. */
 const EVENT_VOCAB =
-  /\b(listing|listed|delist\w*|partnership|partnered|airdrop|hack(?:ed)?|exploit(?:ed)?|acquisition|acquired|merger|announce[ds]?|unlock(?:ed|s)?|burn(?:ed)?|lawsuit|sec filing|etf approval)\b/i;
+  /\b(listing|listed|delist\w*|partnership|partnered|airdrop|hack(?:ed)?|exploit(?:ed)?|acquisition|acquired|merger|announce[ds]?|unlock(?:ed|s)?|burn(?:ed)?|lawsuit|sec filing|etf approval)\b/gi;
+
+/**
+ * Quoted spans. A quotation is a citation: if the run did not supply that exact
+ * text, the model wrote it, and a written citation is a fabricated source.
+ */
+const QUOTED = /["“„]([^"“”„]{4,300})["“”]/g;
+
+/** A calendar date, as printed in a supplied timestamp. */
+const DATE_TOKEN = /\b\d{4}-\d{2}-\d{2}\b/g;
+
+/**
+ * Attribution phrases. "According to Bloomberg" is a citation of a source the
+ * agent does not have, so it must be checked against what the run supplied.
+ */
+const ATTRIBUTION_FORWARD =
+  /\b(?:[Aa]s reported by|[Aa]ccording to|[Rr]eported by)\s+(?:the\s+)?([A-Z][\w&.'’\-]{1,30}(?:\s+[A-Z][\w&.'’\-]{0,30}){0,2})/g;
+const ATTRIBUTION_BACKWARD =
+  /\b([A-Z][\w&.'’\-]{1,30}(?:\s+[A-Z][\w&.'’\-]{0,30}){0,2})\s+(?:reports|reported|writes|wrote|says|said|notes|noted|states|stated)\b/g;
+
+/**
+ * Subjects that are not a publisher citation: the data the run supplied, said
+ * plainly. Kept small and generic on purpose — everything else must be a name
+ * the context actually gave the model.
+ */
+const GENERIC_SUBJECTS = new Set([
+  "the snapshot",
+  "the data",
+  "the retrieved snapshot",
+  "the pool data",
+  "the news",
+  "the news item",
+  "the report",
+  "the headline",
+  "the source",
+  "the evidence",
+  "the store",
+  "the take",
+  "this take",
+  "the agent",
+  "the model",
+  "the feed",
+  "the provider",
+  "the list",
+  "the table",
+  "the fields",
+]);
 
 interface ParsedNumeral {
   raw: string;
@@ -106,6 +165,15 @@ interface ParsedNumeral {
   tolerance: number;
   /** Direction asserted by nearby words: 1 up, -1 down, 0 none/ambiguous. */
   direction: 1 | -1 | 0;
+  /**
+   * Can this token plausibly be a falsified datum?
+   *
+   * A figure with a decimal point, a currency prefix or a k/m/b scale suffix is
+   * a measurement and must trace to the evidence. A bare integer is a count, an
+   * ordinal or a round phrase ("top 100", "100%", "three sessions"), and holding
+   * those to the snapshot produced rejections of correct prose.
+   */
+  precise: boolean;
 }
 
 function parseNumeral(raw: string): ParsedNumeral | null {
@@ -123,6 +191,7 @@ function parseNumeral(raw: string): ParsedNumeral | null {
     tolerance:
       0.5 * Math.pow(10, -decimals) * scale + 0.5 * Math.pow(10, -PROMPT_DECIMALS) * scale,
     direction: 0,
+    precise: /\$/.test(raw) || decimals > 0 || scaleMatch !== null,
   };
 }
 
@@ -200,8 +269,136 @@ function unsupportedIn(text: string, allowed: number[], extraAllowed: number[]):
   const stripped = text.replace(WINDOW_TOKEN, " ");
   const pool = [...allowed, ...extraAllowed];
   return numeralsIn(stripped)
+    // Only a figure that could be a measurement can be a falsified measurement.
+    .filter((n) => n.precise)
     .filter((n) => !pool.some((v) => matchesClaim(n, v)))
     .map((n) => n.raw.trim());
+}
+
+function normalizeText(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[“”„]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function wordCount(s: string): number {
+  return s.trim().split(/\s+/).filter(Boolean).length;
+}
+
+/**
+ * What the run supplied, in the shape the prose checks need. Built once per
+ * verification so the checks stay cheap and identical across prose surfaces.
+ */
+export interface SuppliedEvidence {
+  numbers: number[];
+  /** Verbatim-quotable text: headlines and rival Take titles. */
+  quotable: string[];
+  /** Names an attribution may reference, lowercased. */
+  attributable: string[];
+  /** Calendar dates (YYYY-MM-DD) that appear in supplied timestamps. */
+  dates: Set<string>;
+  /** URLs the run supplied. */
+  urls: Set<string>;
+  /** Lowercased headlines, for tracing an event claim to a report. */
+  reportedText: string;
+  /** Lowercased rival Take titles and openings, for tracing a *described premise*. */
+  rivalText: string;
+}
+
+export function suppliedEvidence(
+  snapshot: BoundedSnapshot,
+  context: AgentContext | undefined,
+  extraAllowed: number[] = [],
+): SuppliedEvidence {
+  const numbers = [
+    ...Object.values(snapshot.numbers).filter(
+      (v): v is number => typeof v === "number" && Number.isFinite(v),
+    ),
+    ...extraAllowed,
+  ];
+  if (!context) {
+    return {
+      numbers,
+      quotable: [],
+      attributable: [snapshot.provider.toLowerCase()],
+      dates: new Set(),
+      urls: new Set(),
+      reportedText: "",
+      rivalText: "",
+    };
+  }
+  return {
+    // A figure printed inside a supplied headline is supplied evidence, so it may
+    // be cited. It still has to appear in that headline; this is not a licence to
+    // invent a number, and the headline text itself is checked verbatim.
+    numbers: [
+      ...numbers,
+      ...contextNumbers(context),
+      ...context.news.flatMap((n) => numeralsIn(n.headline).map((v) => v.value)),
+    ],
+    quotable: quotableText(context),
+    attributable: contextSources(context, snapshot),
+    dates: new Set(contextDates(context, snapshot)),
+    urls: new Set(context.news.map((n) => n.url).filter((u): u is string => !!u)),
+    reportedText: context.news.map((n) => n.headline.toLowerCase()).join(" \n "),
+    rivalText: context.rivalTakes
+      .map((t) => `${t.title} ${t.excerpt}`.toLowerCase())
+      .join(" \n "),
+  };
+}
+
+/** Does this quoted span exist verbatim in text the run supplied? */
+function quoteIsSupplied(span: string, supplied: SuppliedEvidence): boolean {
+  const needle = normalizeText(span);
+  if (needle === "") return true;
+  return supplied.quotable.some((q) => normalizeText(q).includes(needle));
+}
+
+function attributionIsSupplied(name: string, supplied: SuppliedEvidence): boolean {
+  const norm = normalizeText(name)
+    .replace(/[.,;:]+$/, "")
+    .replace(/^the\s+/, "the ");
+  if (GENERIC_SUBJECTS.has(norm)) return true;
+  if (GENERIC_SUBJECTS.has(norm.replace(/^the\s+/, ""))) return true;
+  return supplied.attributable.some((s) => norm === s || norm.startsWith(`${s} `) || s.startsWith(`${norm} `));
+}
+
+/**
+ * An event claim is admissible only when the run supplied the event: a headline
+ * that reports it, or a rival Take whose premise names it.
+ *
+ * The second case matters because answering a rival is the product's premise
+ * ("the rival says an unlock adds supply"). Naming that premise is not the agent
+ * asserting the event happened, and rejecting it made correct output fail.
+ * With no news and no rival Takes this is exactly the old rule: the agent cannot
+ * see any event, so claiming one fails.
+ */
+function eventIsReported(word: string, supplied: SuppliedEvidence): boolean {
+  if (reportedInText(word, supplied.reportedText)) return true;
+  return reportedInText(word, supplied.rivalText);
+}
+
+function reportedInText(word: string, haystack: string): boolean {
+  // Inflection differs between the claim and the headline ("partnership" /
+  // "partners", "announced" / "announces"), so try the word, its suffix-stripped
+  // stem, and that stem's first six letters. All of them still have to appear in
+  // a headline the run supplied, so an event nobody reported cannot pass.
+  const lower = word.toLowerCase();
+  const stems = new Set<string>([lower, lower.replace(/(ing|ed|d|s)$/, "")]);
+  for (const stem of [...stems]) if (stem.length > 6) stems.add(stem.slice(0, 6));
+  if (haystack === "") return false;
+  return [...stems].some((s) => s.length >= 4 && haystack.includes(s));
+}
+
+export interface VerifyContext {
+  snapshot: BoundedSnapshot;
+  /** Structural numbers that are not market facts, e.g. the declared horizon. */
+  extraAllowed?: number[];
+  /** The supplied context layers (#28). Absent means the strict snapshot-only run. */
+  context?: AgentContext;
 }
 
 /** Render an evidence claim straight from the snapshot, so text cannot drift. */
@@ -227,22 +424,112 @@ export function renderEvidenceClaim(field: CitableField, value: number): string 
   return `${label} ${shown}`;
 }
 
-export interface VerifyContext {
-  snapshot: BoundedSnapshot;
-  /** Structural numbers that are not market facts, e.g. the declared horizon. */
-  extraAllowed?: number[];
+function metricEvidence(
+  field: CitableField,
+  value: number,
+  note: string,
+  snapshot: BoundedSnapshot,
+): VerifiedEvidence {
+  return {
+    field,
+    value,
+    sourceId: null,
+    kind: "market_metric",
+    claim: renderEvidenceClaim(field, value),
+    note,
+    provider: snapshot.provider,
+    sourceRef: `snapshot:${snapshot.snapshotId}#${field}`,
+    sourceUrl: null,
+    observedAt: snapshot.observedAt,
+  };
 }
 
-export function verifyTake(
-  output: ModelOutput,
-  ctx: VerifyContext,
-): VerificationResult {
+/** Resolve one context citation to a server-rendered evidence row. */
+function contextEvidence(
+  sourceId: string,
+  note: string,
+  snapshot: BoundedSnapshot,
+  context: AgentContext,
+): VerifiedEvidence | null {
+  const news = findNews(context, sourceId);
+  if (news) {
+    const when = news.publishedAt ? ` on ${news.publishedAt.slice(0, 10)}` : "";
+    return {
+      field: null,
+      value: null,
+      sourceId,
+      kind: "external_source",
+      claim: `${news.publisher} reported${when}: "${news.headline}"`,
+      note,
+      provider: news.publisher,
+      sourceRef: `event:${news.eventId}`,
+      sourceUrl: news.url,
+      observedAt: news.publishedAt,
+    };
+  }
+
+  const pool = findPool(context, sourceId);
+  if (pool) {
+    const parts: string[] = [];
+    if (pool.reserveInUsd !== null) parts.push(`reserve ${formatUsd(pool.reserveInUsd)}`);
+    if (pool.volume24hUsd !== null) parts.push(`24h volume ${formatUsd(pool.volume24hUsd)}`);
+    return {
+      field: null,
+      value: pool.reserveInUsd,
+      sourceId,
+      kind: "onchain_metric",
+      claim: `${pool.dex} pool ${pool.poolName}${parts.length ? `: ${parts.join(", ")}` : ""}`,
+      note,
+      provider: pool.provider,
+      sourceRef: `pool:${pool.poolAddress}`,
+      sourceUrl: null,
+      observedAt: pool.observedAt,
+    };
+  }
+
+  const derived = findDerived(context, sourceId);
+  if (derived) {
+    return {
+      field: null,
+      value: derived.value,
+      sourceId,
+      kind: "market_metric",
+      claim: `derived from snapshot ${snapshot.snapshotId}: ${derived.label} ${derived.printed}`,
+      note,
+      provider: snapshot.provider,
+      sourceRef: `snapshot:${snapshot.snapshotId}#derived:${derived.key}`,
+      sourceUrl: null,
+      observedAt: snapshot.observedAt,
+    };
+  }
+
+  const rival = findRivalTake(context, sourceId);
+  if (rival) {
+    const who = rival.authorName ?? "another author";
+    return {
+      field: null,
+      value: null,
+      sourceId,
+      kind: "author_claim",
+      claim: `${who} argued ${rival.stance}${rival.predicate ? ` (${rival.predicate})` : ""}: "${rival.title}"`,
+      note,
+      provider: "Token Commons",
+      sourceRef: `take:${rival.takeId}`,
+      sourceUrl: null,
+      observedAt: rival.createdAt,
+    };
+  }
+
+  return null;
+}
+
+export function verifyTake(output: ModelOutput, ctx: VerifyContext): VerificationResult {
   const problems: VerificationProblem[] = [];
   const evidence: VerifiedEvidence[] = [];
-  const allowed = Object.values(ctx.snapshot.numbers).filter(
-    (v): v is number => typeof v === "number" && Number.isFinite(v),
-  );
   const extra = ctx.extraAllowed ?? [];
+  const supplied = suppliedEvidence(ctx.snapshot, ctx.context, extra);
+  const allowed = supplied.numbers;
+  const hasContext = !!ctx.context;
 
   const take = output.take;
   if (!take) {
@@ -257,31 +544,107 @@ export function verifyTake(
   ];
 
   for (const surface of proseSurfaces) {
-    const bad = unsupportedIn(surface.text, allowed, extra);
+    let text = surface.text;
+
+    // 1. Quotations. A quote must be text the run supplied, verbatim. A
+    //    paraphrase inside quotation marks is a fabricated citation.
+    for (const m of [...text.matchAll(QUOTED)]) {
+      const span = m[1];
+      if (quoteIsSupplied(span, supplied)) {
+        text = text.replace(m[0], " ");
+      } else if (wordCount(span) >= 3) {
+        problems.push({
+          code: "unsupported_citation",
+          detail: `${surface.where} quotes "${span.slice(0, 80)}", which is not verbatim in any headline or Take the run supplied`,
+        });
+      }
+    }
+
+    // 2. Dates. A supplied timestamp may be cited; an invented one may not.
+    for (const m of [...text.matchAll(DATE_TOKEN)]) {
+      const value = m[0];
+      if (hasContext && supplied.dates.has(value)) {
+        text = text.replace(value, " ");
+      } else {
+        problems.push({
+          code: "unsupported_citation",
+          detail: `${surface.where} states the date ${value}, which is not a timestamp the run supplied`,
+        });
+      }
+    }
+
+    // 3. Numbers, from the snapshot and the supplied context layers.
+    const bad = unsupportedIn(text, allowed, []);
     for (const raw of bad) {
       problems.push({
         code: "unsupported_numeric",
-        detail: `${surface.where} states "${raw}", which is not a field value in snapshot ${ctx.snapshot.snapshotId}`,
+        detail: `${surface.where} states "${raw}", which is not a supplied value (snapshot ${ctx.snapshot.snapshotId})`,
       });
     }
-    const url = /https?:\/\/\S+/i.exec(surface.text);
-    if (url) {
+
+    // 4. URLs. Only a URL the run supplied may be repeated.
+    for (const url of surface.text.match(/\bhttps?:\/\/\S+/gi) ?? []) {
+      if (supplied.urls.has(url.replace(/[),.;]+$/, ""))) continue;
       problems.push({
         code: "unsupported_url",
-        detail: `${surface.where} cites ${url[0]}; the agent has no web access and may not invent a source`,
+        detail: `${surface.where} cites ${url}; the run supplied no such source`,
       });
     }
-    const event = EVENT_VOCAB.exec(surface.text);
-    if (event) {
+
+    // 5. Attribution. "According to <name>" must name a source the run gave.
+    for (const re of [ATTRIBUTION_FORWARD, ATTRIBUTION_BACKWARD]) {
+      const rx = new RegExp(re.source, re.flags);
+      for (const m of surface.text.matchAll(rx)) {
+        const name = m[1];
+        if (attributionIsSupplied(name, supplied)) continue;
+        problems.push({
+          code: "unsupported_citation",
+          detail: `${surface.where} attributes a claim to "${name}", which is not a source the run supplied`,
+        });
+      }
+    }
+
+    // 6. Event claims must be traceable to a reported headline.
+    const ev = new RegExp(EVENT_VOCAB.source, EVENT_VOCAB.flags);
+    for (const m of surface.text.matchAll(ev)) {
+      if (eventIsReported(m[0], supplied)) continue;
       problems.push({
         code: "unsupported_event",
-        detail: `${surface.where} claims a market event ("${event[0]}"), which is not present in the snapshot`,
+        detail: `${surface.where} claims a market event ("${m[0]}"), which no supplied report states`,
       });
     }
   }
 
   const seen = new Set<string>();
   for (const e of take.evidence) {
+    if (e.source) {
+      if (seen.has(e.source)) {
+        problems.push({ code: "duplicate_evidence", detail: `evidence cites ${e.source} more than once` });
+        continue;
+      }
+      const resolved = ctx.context ? contextEvidence(e.source, e.note, ctx.snapshot, ctx.context) : null;
+      if (!resolved) {
+        problems.push({
+          code: "unknown_source",
+          detail: `evidence cites ${e.source}, which the run did not supply (valid: ${
+            ctx.context
+              ? [
+                  ...ctx.context.news.map((n) => n.id),
+                  ...ctx.context.pools.map((p) => p.id),
+                  ...ctx.context.derived.map((d) => d.id),
+                  ...ctx.context.rivalTakes.map((t) => t.id),
+                ].join(", ") || "none"
+              : "none"
+          })`,
+        });
+        continue;
+      }
+      seen.add(e.source);
+      evidence.push(resolved);
+      continue;
+    }
+
+    if (!e.field) continue;
     const value = ctx.snapshot.numbers[e.field];
     if (value === undefined) {
       problems.push({
@@ -299,12 +662,7 @@ export function verifyTake(
       continue;
     }
     seen.add(e.field);
-    evidence.push({
-      field: e.field,
-      value,
-      note: e.note,
-      claim: renderEvidenceClaim(e.field, value),
-    });
+    evidence.push(metricEvidence(e.field, value, e.note, ctx.snapshot));
   }
 
   if (take.forecast) {

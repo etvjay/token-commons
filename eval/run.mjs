@@ -220,11 +220,102 @@ async function behaviour() {
 }
 
 // --------------------------------------------------- spec conformance
+
+/**
+ * S1 measures the existence of an agent-authored Take, and nothing else. But the
+ * same count is not the same evidence under every database: an agent run against
+ * a seed whose market data came back thin, stale or partially populated publishes
+ * for reasons that do not exist on live data (and vice versa). A green S1 read
+ * must therefore carry the health of the data the run actually saw, so nobody can
+ * read "1 agent Take" as "§9 item 6 is satisfied" without knowing which one it
+ * was. This changes the read, never the threshold.
+ */
+const LIVE_MARKET_FIELDS = [
+  "current_price",
+  "market_cap",
+  "total_volume",
+  "high_24h",
+  "low_24h",
+  "price_change_percentage_24h",
+  "price_change_percentage_7d_in_currency",
+  "ath",
+  "ath_change_percentage",
+];
+
+async function marketDataBehindRuns() {
+  // One line on purpose: `psql()` passes the SQL through JSON.stringify into a
+  // shell string, where a newline is not re-interpreted.
+  const raw = await psql(
+    "SELECT json_agg(x ORDER BY x.symbol) FROM (SELECT t.symbol AS symbol, t.metadata_source AS metadata_source, s.provider AS provider, s.retrieved_at AS retrieved_at, s.payload_json AS p FROM tokens t LEFT JOIN LATERAL (SELECT m.provider, m.retrieved_at, m.payload_json FROM market_snapshots m WHERE m.token_id = t.id ORDER BY m.retrieved_at DESC LIMIT 1) s ON true) x",
+  );
+  if (!raw || raw === "") return { verdict: "unknown", read: "no token market snapshots readable" };
+
+  let rows;
+  try {
+    rows = JSON.parse(raw);
+  } catch {
+    return { verdict: "unknown", read: "market snapshot read was not JSON" };
+  }
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return { verdict: "unknown", read: "no tokens with a stored market snapshot" };
+  }
+
+  const problems = [];
+  let complete = 0;
+  const volumes = [];
+  for (const row of rows) {
+    const payload = row.p && typeof row.p === "object" ? row.p : null;
+    if (!payload) {
+      problems.push(`${row.symbol}: no market snapshot`);
+      continue;
+    }
+    // Where the payload came from, not just what is in it. `npm run seed` writes
+    // embedded demo fixtures with a complete field set when the provider is
+    // unreachable, and a complete fixture is still not live market data.
+    const provider = String(row.provider ?? "");
+    const metadata = String(row.metadata_source ?? "");
+    const providerRead = /^coingecko/i.test(provider);
+    if (!providerRead) {
+      problems.push(`${row.symbol}: snapshot provider is ${provider || "unlabelled"}, not a provider read`);
+    }
+    if (metadata === "demo-fixture") {
+      problems.push(`${row.symbol}: token metadata is a seeded demo fixture`);
+    }
+    const missing = LIVE_MARKET_FIELDS.filter((f) => {
+      const v = payload[f];
+      return v === null || v === undefined;
+    });
+    const volume = typeof payload.total_volume === "number" ? payload.total_volume : null;
+    if (volume !== null) volumes.push(volume);
+    if (missing.length === 0) complete++;
+    else problems.push(`${row.symbol}: missing ${missing.join("+")}`);
+    if (volume !== null && volume < 100000) problems.push(`${row.symbol}: 24h volume below the evidence floor`);
+  }
+
+  const minVolume = volumes.length ? Math.min(...volumes) : null;
+  const verdict = complete === rows.length && problems.length === 0 ? "live" : "degraded";
+  const read =
+    verdict === "live"
+      ? `live (${complete}/${rows.length} tokens are provider reads carrying all ${LIVE_MARKET_FIELDS.length} evidence fields; smallest 24h volume ${minVolume === null ? "n/a" : "$" + Math.round(minVolume).toLocaleString("en-US")})`
+      : `degraded (${complete}/${rows.length} tokens carry all ${LIVE_MARKET_FIELDS.length} evidence fields: ${problems.slice(0, 6).join("; ")})`;
+  return { verdict, read };
+}
+
 async function specConformance() {
   const agentTakes = await psql("select count(*) from takes where author_type='agent'");
   const runs = await psql("select string_agg(status||':'||count::text, ' ') from (select status, count(*) from agent_runs group by 1) s");
+  // Which adapter produced those runs: the deterministic stub publishes on some
+  // seeds, and a stub-authored Take is not an AI-agent Take. Recorded on every
+  // run (`agent_runs.prompt_meta_json`), so the read can say it.
+  const adapterRead = await psql(
+    "select coalesce(string_agg(distinct coalesce(prompt_meta_json->>'adapter','unknown'), ', '),'none') || '|' || coalesce(string_agg(distinct coalesce(prompt_meta_json->>'is_language_model','unknown'), ', '),'unknown') from agent_runs",
+  );
+  const [adapters, isLlm] = (adapterRead || "none|unknown").split("|");
+  const modelRead = `${adapters || "none"} (language model: ${isLlm ?? "unknown"})`;
+  const market = await marketDataBehindRuns();
   record("S1", Number(agentTakes) >= 1 ? PASS : FAIL,
-    `agent-authored Takes: ${agentTakes}; agent runs by outcome: ${runs}`);
+    `agent-authored Takes: ${agentTakes}; agent runs by outcome: ${runs || "none"}; run adapter: ${modelRead}; market data behind the run: ${market.read}` +
+      (market.verdict !== "live" ? " — this S1 result is not evidence of §9 compliance on a degraded seed" : ""));
 
   const respondRoute = existsSync(join(ROOT, "app/api/takes/[takeId]/challenges/[challengeId]/respond/route.ts"));
   const singleRule = sh("grep -rn 'already.*respond\\|one response\\|response_locked\\\\|already_responded' lib/challenge-response.ts app/api/takes/\\[takeId\\]/challenges/\\[challengeId\\]/respond/route.ts | head -3");
