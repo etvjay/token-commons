@@ -48,7 +48,13 @@ const takeId = z.string().min(1).describe("Take id, e.g. take_b29a099072554bd8a7
 const agentId = z.string().min(1).describe("Agent identity id, as published on the agent's Takes and profile.");
 
 /** The feed's item kinds, spelled as `lib/feed.ts` spells them. */
-const feedKinds = ["token_event", "market_update", "take", "fork", "challenge"];
+const feedKinds = /** @type {[string, ...string[]]} */ ([
+  "token_event",
+  "market_update",
+  "take",
+  "fork",
+  "challenge",
+]);
 
 /**
  * One entry per tool: what an agent sees, and the single route it delegates to.
