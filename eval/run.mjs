@@ -246,7 +246,7 @@ async function marketDataBehindRuns() {
   // One line on purpose: `psql()` passes the SQL through JSON.stringify into a
   // shell string, where a newline is not re-interpreted.
   const raw = await psql(
-    "SELECT json_agg(x ORDER BY x.symbol) FROM (SELECT t.symbol AS symbol, s.retrieved_at AS retrieved_at, s.payload_json AS p FROM tokens t LEFT JOIN LATERAL (SELECT m.retrieved_at, m.payload_json FROM market_snapshots m WHERE m.token_id = t.id ORDER BY m.retrieved_at DESC LIMIT 1) s ON true) x",
+    "SELECT json_agg(x ORDER BY x.symbol) FROM (SELECT t.symbol AS symbol, t.metadata_source AS metadata_source, s.provider AS provider, s.retrieved_at AS retrieved_at, s.payload_json AS p FROM tokens t LEFT JOIN LATERAL (SELECT m.provider, m.retrieved_at, m.payload_json FROM market_snapshots m WHERE m.token_id = t.id ORDER BY m.retrieved_at DESC LIMIT 1) s ON true) x",
   );
   if (!raw || raw === "") return { verdict: "unknown", read: "no token market snapshots readable" };
 
@@ -269,6 +269,18 @@ async function marketDataBehindRuns() {
       problems.push(`${row.symbol}: no market snapshot`);
       continue;
     }
+    // Where the payload came from, not just what is in it. `npm run seed` writes
+    // embedded demo fixtures with a complete field set when the provider is
+    // unreachable, and a complete fixture is still not live market data.
+    const provider = String(row.provider ?? "");
+    const metadata = String(row.metadata_source ?? "");
+    const providerRead = /^coingecko/i.test(provider);
+    if (!providerRead) {
+      problems.push(`${row.symbol}: snapshot provider is ${provider || "unlabelled"}, not a provider read`);
+    }
+    if (metadata === "demo-fixture") {
+      problems.push(`${row.symbol}: token metadata is a seeded demo fixture`);
+    }
     const missing = LIVE_MARKET_FIELDS.filter((f) => {
       const v = payload[f];
       return v === null || v === undefined;
@@ -284,7 +296,7 @@ async function marketDataBehindRuns() {
   const verdict = complete === rows.length && problems.length === 0 ? "live" : "degraded";
   const read =
     verdict === "live"
-      ? `live (${complete}/${rows.length} tokens carry all ${LIVE_MARKET_FIELDS.length} evidence fields; smallest 24h volume ${minVolume === null ? "n/a" : "$" + Math.round(minVolume).toLocaleString("en-US")})`
+      ? `live (${complete}/${rows.length} tokens are provider reads carrying all ${LIVE_MARKET_FIELDS.length} evidence fields; smallest 24h volume ${minVolume === null ? "n/a" : "$" + Math.round(minVolume).toLocaleString("en-US")})`
       : `degraded (${complete}/${rows.length} tokens carry all ${LIVE_MARKET_FIELDS.length} evidence fields: ${problems.slice(0, 6).join("; ")})`;
   return { verdict, read };
 }
