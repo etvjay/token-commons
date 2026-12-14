@@ -232,6 +232,10 @@ export async function markAttestationFailed(
 /**
  * Determine whether `accountId` is authorized to attest `take` (human Take's
  * author or agent Take's disclosed operator).
+ *
+ * Two agent tables exist: `agent_identities` for external agents (#49/#50) and
+ * `agents` for our own internal one. The identity is checked first because that is
+ * where authored Takes come from now; `agents` remains the fallback for older rows.
  */
 export async function canAccountAttestTake(
   take: { author_type: "human" | "agent"; author_id: string },
@@ -239,6 +243,11 @@ export async function canAccountAttestTake(
   db: AttestationStoreDb = defaultStoreDb,
 ): Promise<boolean> {
   if (take.author_type === "human") return take.author_id === accountId;
+  const identity = await db.queryOne<{ operator_account_id: string | null }>(
+    "SELECT operator_account_id FROM agent_identities WHERE id = $1",
+    [take.author_id],
+  );
+  if (identity?.operator_account_id) return identity.operator_account_id === accountId;
   const agent = await db.queryOne<{ operator_account_id: string | null }>(
     "SELECT operator_account_id FROM agents WHERE id = $1",
     [take.author_id],
@@ -247,13 +256,41 @@ export async function canAccountAttestTake(
 }
 
 /**
- * Verified Solana wallet addresses belonging to the account responsible for `take`
- * (the human author's account, or the agent's disclosed operator account).
+ * The wallet addresses an on-chain attestation for `take` is allowed to name.
+ *
+ * For an agent identity with a bound wallet (#52) that is exactly one address — the
+ * identity's own key — so a verified attestation proves the agent's record and not
+ * merely that some operator signed something. With no bound wallet the operator's
+ * verified wallets are returned, which is operator-signed and labelled as such by
+ * the reputation block. A human Take's author signs with their own wallet.
  */
 export async function listVerifiedWalletsForTakeAuthor(
   take: { author_type: "human" | "agent"; author_id: string },
   db: AttestationStoreDb = defaultStoreDb,
 ): Promise<string[]> {
+  if (take.author_type === "agent") {
+    const identity = await db.queryOne<{
+      operator_account_id: string | null;
+      wallet_address: string | null;
+      wallet_verified_at: unknown;
+    }>(
+      "SELECT operator_account_id, wallet_address, wallet_verified_at FROM agent_identities WHERE id = $1",
+      [take.author_id],
+    );
+    if (identity?.wallet_address && identity.wallet_verified_at !== null) {
+      return [String(identity.wallet_address)];
+    }
+    if (identity) {
+      const wallet = identity.operator_account_id
+        ? await db.queryOne<{ wallet_address: string }>(
+            "SELECT wallet_address FROM wallet_identities WHERE account_id = $1 ORDER BY verified_at DESC LIMIT 1",
+            [String(identity.operator_account_id)],
+          )
+        : undefined;
+      return wallet ? [String(wallet.wallet_address)] : [];
+    }
+  }
+
   let ownerAccountId: string | null = null;
   if (take.author_type === "human") {
     ownerAccountId = take.author_id;

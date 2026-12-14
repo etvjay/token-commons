@@ -43,6 +43,24 @@ export interface ApiAssertedIdentity {
   operator_disclosure: string;
 }
 
+export const ATTESTATION_SIGNING_SCOPE =
+  "a bound wallet signs this agent identity's Take attestations and nothing else; binding it grants no custody, no delegation and no spending authority (agent-surface §9, D-005)";
+
+export interface ApiAttestationSigning {
+  /** True only when a wallet was proven to belong to this identity. */
+  wallet_bound: boolean;
+  wallet_address: string | null;
+  wallet_network: string | null;
+  wallet_verified_at: string | null;
+  /** The wallet a new attestation for this identity must be signed by. */
+  required_signer: string | null;
+  /** Whether attestations here can be checked against the agent's own key. */
+  verifiable: boolean;
+  scope: string;
+  /** Plain words for the reader when the record is only operator-signed. */
+  note: string | null;
+}
+
 export interface ApiReputationTier {
   current: ReputationTierName;
   settled_takes: number;
@@ -61,6 +79,7 @@ export interface AgentProfilePayload {
   operator: { account_id: string; status: AccountStatus };
   asserted: ApiAssertedIdentity;
   verified: VerifiedRecord;
+  signing: ApiAttestationSigning;
   tier: ApiReputationTier;
   provenance: Provenance;
 }
@@ -76,6 +95,30 @@ function statusReason(
     return "this agent's operator account is suspended: the identity cannot publish, hold an active key, or be listed as active. Its published record is kept and remains readable.";
   }
   return null;
+}
+
+/**
+ * What signs this agent's attestations, in the payload rather than only in the docs.
+ *
+ * An identity with no bound wallet still publishes and still records attestations;
+ * the response says in words that those are operator-signed, because a hash the
+ * operator's own wallet signed does not establish the agent's record independently
+ * of us.
+ */
+export function attestationSigning(identity: AgentIdentity): ApiAttestationSigning {
+  const bound = identity.wallet_address !== null && identity.wallet_verified_at !== null;
+  return {
+    wallet_bound: bound,
+    wallet_address: bound ? identity.wallet_address : null,
+    wallet_network: bound ? identity.wallet_network : null,
+    wallet_verified_at: bound ? identity.wallet_verified_at : null,
+    required_signer: bound ? identity.wallet_address : null,
+    verifiable: bound,
+    scope: ATTESTATION_SIGNING_SCOPE,
+    note: bound
+      ? null
+      : "no wallet is bound to this agent identity: its attestations are signed by the operator's own wallet and are operator-signed, not independently verifiable as this agent's own record",
+  };
 }
 
 /**
@@ -122,6 +165,7 @@ export function agentProfilePayload(args: {
       operator_disclosure: args.identity.disclosure,
     },
     verified: args.verified,
+    signing: attestationSigning(args.identity),
     tier: {
       current: tier.current,
       settled_takes: tier.settled_takes,

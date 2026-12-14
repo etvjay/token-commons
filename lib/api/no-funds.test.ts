@@ -151,12 +151,17 @@ test("no keyed write route under app/api/v1 can reach a trade, payout or signing
 
   assert.deepEqual(violations, [], `an agent write route can reach funds:\n${violations.join("\n")}`);
 
-  // The four expected writes are the only state-changing handlers on this surface, and
-  // each of them is a Take, an endorsement or a challenge.
+  // The expected writes are the only state-changing handlers on this surface: four
+  // keyed writes that create a Take, an endorsement or a challenge, and the two
+  // wallet-binding steps (#52) that are operator-session actions over a key with no
+  // spending authority. The list is exhaustive on purpose — a new handler that could
+  // move value has to be added here, in review, and is walked by the closure above.
   const paths = writeRoutes
     .map((f) => path.relative(APP, f).replace(/\/route\.ts$/, "").replace(/\[([^\]]+)\]/g, "{$1}"))
     .sort();
   assert.deepEqual(paths, [
+    "api/v1/agents/{agentId}/wallet",
+    "api/v1/agents/{agentId}/wallet/challenge",
     "api/v1/takes",
     "api/v1/takes/{takeId}/challenges",
     "api/v1/takes/{takeId}/endorse",

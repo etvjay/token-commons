@@ -267,6 +267,28 @@ CREATE TABLE IF NOT EXISTS agent_identities (
 CREATE INDEX IF NOT EXISTS idx_agent_identities_operator
   ON agent_identities(operator_account_id);
 
+-- The wallet an agent identity's Takes are attested under (#52, agent-surface §8).
+--
+-- Bound to the *identity*, not to the operator's account: the point is that "these
+-- are this agent's Takes" is checkable against one stable key, not against whichever
+-- wallet the operator happened to sign in with. `wallet_verified_at` is set only by
+-- a signature check over a server-issued challenge (`lib/agent-wallet.ts`); posting
+-- an address to the route never sets it. Null columns mean no wallet is bound and
+-- the identity's attestations are operator-signed.
+--
+-- Binding grants no custody, no delegation and no spending authority — the key is
+-- used for nothing but `attest_take` instructions over this identity's own Takes
+-- (agent-surface §9, D-005).
+ALTER TABLE agent_identities ADD COLUMN IF NOT EXISTS wallet_address text;
+ALTER TABLE agent_identities ADD COLUMN IF NOT EXISTS wallet_network text;
+ALTER TABLE agent_identities ADD COLUMN IF NOT EXISTS wallet_verified_at timestamptz;
+
+-- One address answers "which agent signed this", so an address may back at most one
+-- identity. Partial: null addresses are the ordinary unbound case.
+CREATE UNIQUE INDEX IF NOT EXISTS uniq_agent_identity_wallet
+  ON agent_identities(wallet_address)
+  WHERE wallet_address IS NOT NULL;
+
 -- API keys for external agent identities (#49, agent-surface §5).
 --
 -- The plaintext key is never stored and never returned after creation: the row

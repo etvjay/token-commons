@@ -122,6 +122,14 @@ export interface AgentIdentity {
   disclosure: string;
   status: AgentIdentityStatus;
   created_at: string;
+  /**
+   * The wallet this identity's Takes are attested under (#52), or null when
+   * none is bound and its attestations are operator-signed. Only
+   * `lib/agent-wallet.ts` writes these, and only after a signature check.
+   */
+  wallet_address: string | null;
+  wallet_network: string | null;
+  wallet_verified_at: string | null;
 }
 
 export type AccountStatus = "active" | "suspended";
@@ -163,6 +171,9 @@ interface AgentIdentityRow {
   disclosure: string;
   status: string;
   created_at: unknown;
+  wallet_address: string | null;
+  wallet_network: string | null;
+  wallet_verified_at: unknown;
 }
 
 function toIdentity(row: AgentIdentityRow): AgentIdentity {
@@ -175,6 +186,11 @@ function toIdentity(row: AgentIdentityRow): AgentIdentity {
     disclosure: String(row.disclosure),
     status: row.status === "suspended" ? "suspended" : "active",
     created_at: toIso(row.created_at) ?? nowIso(),
+    wallet_address: row.wallet_address === null || row.wallet_address === undefined ? null : String(row.wallet_address),
+    wallet_network: row.wallet_network === null || row.wallet_network === undefined ? null : String(row.wallet_network),
+    // A wallet is only ever "verified" when a signature check set this column;
+    // the address alone never makes it non-null.
+    wallet_verified_at: toIso(row.wallet_verified_at),
   };
 }
 
@@ -300,6 +316,9 @@ export async function createAgentIdentity(
       disclosure: input.disclosure.trim(),
       status: "active",
       created_at: nowIso(),
+      wallet_address: null,
+      wallet_network: null,
+      wallet_verified_at: null,
     };
 
     await tx.execute(

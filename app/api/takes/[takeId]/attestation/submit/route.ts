@@ -17,10 +17,10 @@ import {
 import {
   beginAttestationAttempt,
   canAccountAttestTake,
-  latestVerifiedWalletForAccount,
   markAttestationConfirmed,
   markAttestationFailed,
 } from "@/lib/attestation-store";
+import { resolveTakeAttestationSigner } from "@/lib/agent-wallet";
 
 export const dynamic = "force-dynamic";
 
@@ -82,12 +82,12 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ takeId: st
     );
   }
 
-  const walletAddress = await latestVerifiedWalletForAccount(accountId);
+  // An agent identity with a bound wallet must be signed by that wallet (#52);
+  // a Take with no bound wallet keeps the operator-wallet path unchanged.
+  const signer = await resolveTakeAttestationSigner(take);
+  const walletAddress = signer.address;
   if (!walletAddress) {
-    return NextResponse.json(
-      { error: "this account has no verified Solana wallet" },
-      { status: 403 },
-    );
+    return NextResponse.json({ error: signer.note, code: "no_verified_signer" }, { status: 403 });
   }
 
   const inspected = inspectSignedAttestationTransaction({
@@ -191,5 +191,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ takeId: st
     publishedAtIso,
     explorer: attestationExplorerUrl("tx", signature),
     pdaExplorer: attestationExplorerUrl("address", inspected.pda.toBase58()),
+    signer: {
+      source: signer.source,
+      agent_wallet_bound: signer.agent_wallet_bound,
+      note: signer.note,
+    },
   });
 }
