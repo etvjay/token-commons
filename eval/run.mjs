@@ -116,11 +116,28 @@ async function dataTruth() {
   record("D2", d2ok && nullRendered ? PASS : (d2ok ? FAIL : BLOCKED),
     `${d2}; page renders "not published by the provider": ${nullRendered}`);
 
-  // D3 — competing root Takes
-  const roots = await psql("select count(*) from takes where token_id=(select id from tokens where symbol='JUP') and parent_take_id is null");
-  const stances = await psql("select count(distinct stance) from takes where token_id=(select id from tokens where symbol='JUP') and parent_take_id is null");
-  record("D3", Number(roots) >= 2 && Number(stances) >= 1 ? PASS : FAIL,
-    `${roots} root Takes on JUP across ${stances} distinct stances (D-011 requires no canonical Take)`);
+  // D3 — competing root Takes (D-011: no canonical Take).
+  //
+  // Read one row per stance: the stance and its count are the evidence, so the
+  // verdict can print the mapping it decided on. The token is addressed by its
+  // (network, address) key, which is what the rest of the eval and every route
+  // use. `token_id = (select id from tokens where symbol='JUP')` is a scalar
+  // subquery over a column with no uniqueness (`tokens` is UNIQUE only on
+  // (network, address)): the moment a second JUP exists on another chain or in a
+  // second listing, that subquery returns two rows and Postgres raises
+  // "more than one row returned by a subquery used as an expression" — an error
+  // in place of a read, invisible in the arithmetic.
+  const stanceRead = await psql(
+    "select t.stance || '=' || count(*) from takes t join tokens k on k.id = t.token_id where k.network = 'solana-mainnet-beta' and k.address = 'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN' and t.parent_take_id is null group by t.stance order by t.stance",
+  );
+  const lines = stanceRead.split("\n").map((l) => l.trim()).filter(Boolean);
+  const perStance = lines.filter((l) => /^(bullish|bearish|neutral)=\d+$/.test(l));
+  const unread = lines.filter((l) => !perStance.includes(l));
+  const roots = perStance.reduce((n, l) => n + Number(l.split("=")[1]), 0);
+  const stances = perStance.length;
+  record("D3", roots >= 2 && stances >= 2 ? PASS : FAIL,
+    `root Takes on JUP by stance: ${perStance.join(" ") || "none"} — ${roots} root Takes across ${stances} stance${stances === 1 ? "" : "s"}; D-011 requires no canonical Take` +
+      (unread.length ? `; unread psql output: ${unread.join(" ").slice(0, 160)}` : ""));
 
   // D4 — a Take with no forecast is not_evaluable, never guessed
   const nf = await psql("select count(*) from takes where forecast_spec_json is null");
