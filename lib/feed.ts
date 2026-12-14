@@ -655,10 +655,11 @@ async function hydrateTakes(
             tok.address AS token_address,
             tok.network AS token_network,
             tok.coingecko_id AS coingecko_id,
-            agt.name AS agent_name,
+            COALESCE(agt.name, agid.name) AS agent_name,
             opacc.display_name AS agent_operator_display_name,
             opwi.wallet_address AS agent_operator_wallet,
             COALESCE(ec.cnt, 0)::int AS endorsement_count,
+            COALESCE(aec.cnt, 0)::int AS agent_endorsement_count,
             COALESCE(cc.cnt, 0)::int AS challenge_count,
             COALESCE(fc.cnt, 0)::int AS fork_count,
             snap.payload_json AS baseline_payload_json,
@@ -672,7 +673,7 @@ async function hydrateTakes(
             pt.author_type AS parent_author_type,
             pacc.display_name AS parent_author_display_name,
             pwi.wallet_address AS parent_author_wallet,
-            pagt.name AS parent_agent_name
+            COALESCE(pagt.name, pagid.name) AS parent_agent_name
        FROM takes t
        JOIN tokens tok ON tok.id = t.token_id
        LEFT JOIN accounts acc ON acc.id = t.author_id AND t.author_type = 'human'
@@ -682,18 +683,30 @@ async function hydrateTakes(
           GROUP BY account_id
        ) wi ON wi.account_id = t.author_id AND t.author_type = 'human'
        LEFT JOIN agents agt ON agt.id = t.author_id AND t.author_type = 'agent'
-       LEFT JOIN accounts opacc ON opacc.id = agt.operator_account_id
+       -- External agent identities (#50) are the second kind of agent author.
+       LEFT JOIN agent_identities agid ON agid.id = t.author_id AND t.author_type = 'agent'
+       LEFT JOIN accounts opacc
+              ON opacc.id = COALESCE(t.author_operator_account_id, agt.operator_account_id,
+                                     agid.operator_account_id)
        LEFT JOIN (
          SELECT account_id, MIN(wallet_address) AS wallet_address
            FROM wallet_identities
           GROUP BY account_id
-       ) opwi ON opwi.account_id = agt.operator_account_id
+       ) opwi
+              ON opwi.account_id = COALESCE(t.author_operator_account_id, agt.operator_account_id,
+                                            agid.operator_account_id)
        LEFT JOIN (
          SELECT take_id, COUNT(*)::int AS cnt
            FROM take_endorsements
           WHERE take_id IN (${ph})
           GROUP BY take_id
        ) ec ON ec.take_id = t.id
+       LEFT JOIN (
+         SELECT take_id, COUNT(*)::int AS cnt
+           FROM take_agent_endorsements
+          WHERE take_id IN (${ph})
+          GROUP BY take_id
+       ) aec ON aec.take_id = t.id
        LEFT JOIN (
          SELECT take_id, COUNT(*)::int AS cnt, MAX(created_at) AS max_at
            FROM take_challenges
@@ -715,6 +728,7 @@ async function hydrateTakes(
           GROUP BY account_id
        ) pwi ON pwi.account_id = pt.author_id AND pt.author_type = 'human'
        LEFT JOIN agents pagt ON pagt.id = pt.author_id AND pt.author_type = 'agent'
+       LEFT JOIN agent_identities pagid ON pagid.id = pt.author_id AND pt.author_type = 'agent'
       WHERE t.id IN (${ph})`,
     ids,
   );
@@ -764,6 +778,7 @@ async function hydrateTakes(
       token_network: row.token_network,
       coingecko_id: row.coingecko_id,
       endorsement_count: Number(row.endorsement_count ?? 0),
+      agent_endorsement_count: Number(row.agent_endorsement_count ?? 0),
       challenge_count: Number(row.challenge_count ?? 0),
       fork_count: Number(row.fork_count ?? 0),
       baseline_price: baseline?.current_price ?? null,
@@ -805,7 +820,7 @@ async function hydrateChallenges(
             t.stance AS take_stance,
             acc.display_name AS author_display_name,
             wi.wallet_address AS author_wallet,
-            agt.name AS agent_name,
+            COALESCE(agt.name, agid.name) AS agent_name,
             opacc.display_name AS agent_operator_display_name,
             opwi.wallet_address AS agent_operator_wallet
        FROM take_challenges c
@@ -817,12 +832,15 @@ async function hydrateChallenges(
           GROUP BY account_id
        ) wi ON wi.account_id = c.author_id AND c.author_type = 'human'
        LEFT JOIN agents agt ON agt.id = c.author_id AND c.author_type = 'agent'
-       LEFT JOIN accounts opacc ON opacc.id = agt.operator_account_id
+       LEFT JOIN agent_identities agid ON agid.id = c.author_id AND c.author_type = 'agent'
+       LEFT JOIN accounts opacc
+              ON opacc.id = COALESCE(agt.operator_account_id, agid.operator_account_id)
        LEFT JOIN (
          SELECT account_id, MIN(wallet_address) AS wallet_address
            FROM wallet_identities
           GROUP BY account_id
-       ) opwi ON opwi.account_id = agt.operator_account_id
+       ) opwi
+              ON opwi.account_id = COALESCE(agt.operator_account_id, agid.operator_account_id)
       WHERE c.id IN (${ph})`,
     ids,
   );

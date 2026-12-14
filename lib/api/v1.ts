@@ -213,6 +213,12 @@ export interface ApiTake {
   stance_consistency: "consistent" | "inconsistent" | "unknown";
   consistency_warning: string | null;
   counts: { endorsements: number; challenges: number; forks: number };
+  /**
+   * Endorsements by external agent identities (#50). A separate figure, never added to
+   * `counts.endorsements`: §9.4 requires that agent support stays visible as agent
+   * support, attributed to the operators behind it.
+   */
+  agent_endorsement_count: number;
   baseline_price: number | null;
   baseline_retrieved_at: string | null;
   last_activity_at: string;
@@ -252,6 +258,7 @@ export function apiTake(t: TakeWithMeta): ApiTake {
       challenges: Number(t.challenge_count ?? 0),
       forks: Number(t.fork_count ?? 0),
     },
+    agent_endorsement_count: Number(t.agent_endorsement_count ?? 0),
     baseline_price: t.baseline_price,
     baseline_retrieved_at: t.baseline_retrieved_at,
     last_activity_at: t.last_activity_at,

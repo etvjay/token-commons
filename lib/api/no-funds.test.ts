@@ -1,0 +1,190 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+
+/**
+ * Agents do not trade (agent-surface §9, D-005).
+ *
+ * This is the constraint the product's custody story rests on: a Take is a claim, a
+ * trade is a human action requiring their own signature. It is not a v1 gap to be
+ * lifted later, so it is asserted structurally rather than documented.
+ *
+ * The test walks every route file under `app/api/v1`, collects the ones that export a
+ * state-changing handler (POST / PUT / PATCH), follows their imports transitively
+ * through the repository's own modules, and fails if anything reachable from a keyed
+ * write can build a transaction, submit one, request a payout, or touch a signing
+ * helper.
+ *
+ * It also refuses to pass vacuously: if the walk finds no write routes at all, the test
+ * fails, because a green result with nothing to check would be a false assurance.
+ */
+
+const ROOT = process.cwd();
+const APP = path.join(ROOT, "app");
+const V1 = path.join(APP, "api", "v1");
+
+/** Paths or modules that would move funds, construct a transaction, or sign one. */
+const FORBIDDEN = [
+  "trades/build",
+  "trades/submit",
+  "trades/quote",
+  "wallet/payout",
+  "wallet/disclosure",
+  "contributions",
+  "paper-positions",
+  "lib/devnet-swap",
+  "lib/support-chain",
+  "lib/rpc",
+  "lib/wallet-client",
+  "lib/agent/run",
+  "app/api/trades",
+  "app/api/wallet",
+  "app/api/contributions",
+];
+
+/** Identifiers that only appear in code that can move value. */
+const FORBIDDEN_SYMBOLS = [
+  "signTransaction",
+  "sendRawTransaction",
+  "sendAndConfirmTransaction",
+  "signAndSendTransaction",
+  "Keypair",
+  "TransactionInstruction",
+  "VersionedTransaction",
+  "SystemProgram.transfer",
+  "connection.sendTransaction",
+  "getOrCreateAssociatedTokenAccount",
+];
+
+function routeFiles(dir: string, out: string[] = []): string[] {
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) routeFiles(full, out);
+    else if (entry.name === "route.ts") out.push(full);
+  }
+  return out;
+}
+
+/** Resolve a module specifier to a file on disk, or null when it is a package. */
+function resolveModule(fromFile: string, specifier: string): string | null {
+  let base: string;
+  if (specifier.startsWith("@/")) base = path.join(ROOT, specifier.slice(2));
+  else if (specifier.startsWith(".")) base = path.resolve(path.dirname(fromFile), specifier);
+  else return null;
+
+  for (const candidate of [`${base}.ts`, `${base}.tsx`, path.join(base, "index.ts")]) {
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+/** Every repository module reachable from `entry`, following import statements. */
+function importClosure(entry: string): Set<string> {
+  const seen = new Set<string>();
+  const queue = [entry];
+  while (queue.length > 0) {
+    const file = queue.pop()!;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    if (!fs.existsSync(file)) continue;
+    const source = fs.readFileSync(file, "utf8");
+    const specifiers = [...source.matchAll(/from\s+["']([^"']+)["']|import\(\s*["']([^"']+)["']\s*\)/g)]
+      .map((m) => m[1] ?? m[2])
+      .filter((s): s is string => typeof s === "string");
+    for (const spec of specifiers) {
+      const resolved = resolveModule(file, spec);
+      if (resolved) queue.push(resolved);
+    }
+  }
+  return seen;
+}
+
+function changedHandlersOf(file: string): string[] {
+  const source = fs.readFileSync(file, "utf8");
+  return ["POST", "PUT", "PATCH"].filter((method) =>
+    new RegExp(`export\\s+async\\s+function\\s+${method}\\b|export\\s+function\\s+${method}\\b|export\\s+const\\s+${method}\\b`).test(
+      source,
+    ),
+  );
+}
+
+test("no keyed write route under app/api/v1 can reach a trade, payout or signing path", () => {
+  const files = routeFiles(V1);
+  assert.ok(files.length > 0, "no route files found under app/api/v1");
+
+  const writeRoutes = files.filter((f) => changedHandlersOf(f).length > 0);
+  assert.ok(
+    writeRoutes.length >= 4,
+    `expected the four keyed write routes to exist, found ${writeRoutes.length}`,
+  );
+
+  const violations: string[] = [];
+  for (const file of writeRoutes) {
+    const closure = importClosure(file);
+    // Guard against a resolver that silently follows nothing: the Take route must
+    // reach the shared publish core, or this test would pass on an empty graph.
+    if (file.endsWith(path.join("api", "v1", "takes", "route.ts"))) {
+      const reachable = [...closure].map((m) => path.relative(ROOT, m).split(path.sep).join("/"));
+      assert.ok(
+        reachable.includes("lib/take-publish.ts"),
+        `the import walk found nothing (reached ${reachable.length} modules)`,
+      );
+    }
+    const rel = path.relative(ROOT, file);
+    for (const module of closure) {
+      const moduleRel = path.relative(ROOT, module).split(path.sep).join("/");
+      for (const forbidden of FORBIDDEN) {
+        if (moduleRel.includes(forbidden)) {
+          violations.push(`${rel} reaches ${moduleRel} (matches "${forbidden}")`);
+        }
+      }
+      const source = fs.readFileSync(module, "utf8");
+      for (const symbol of FORBIDDEN_SYMBOLS) {
+        if (source.includes(symbol)) {
+          violations.push(`${rel} reaches ${moduleRel}, which mentions ${symbol}`);
+        }
+      }
+    }
+  }
+
+  assert.deepEqual(violations, [], `an agent write route can reach funds:\n${violations.join("\n")}`);
+
+  // The four expected writes are the only state-changing handlers on this surface, and
+  // each of them is a Take, an endorsement or a challenge.
+  const paths = writeRoutes
+    .map((f) => path.relative(APP, f).replace(/\/route\.ts$/, "").replace(/\[([^\]]+)\]/g, "{$1}"))
+    .sort();
+  assert.deepEqual(paths, [
+    "api/v1/takes",
+    "api/v1/takes/{takeId}/challenges",
+    "api/v1/takes/{takeId}/endorse",
+    "api/v1/takes/{takeId}/fork",
+  ]);
+});
+
+test("the write surface itself never references a trade, wallet or signing module", () => {
+  const writeSources = [
+    "lib/agent/write.ts",
+    "lib/agent/auth.ts",
+    "lib/agent/quota.ts",
+    "lib/agent/audit.ts",
+    "lib/take-publish.ts",
+  ];
+  for (const rel of writeSources) {
+    const file = path.join(ROOT, rel);
+    assert.ok(fs.existsSync(file), `${rel} is missing`);
+    const closure = importClosure(file);
+    for (const module of closure) {
+      const moduleRel = path.relative(ROOT, module).split(path.sep).join("/");
+      for (const forbidden of FORBIDDEN) {
+        assert.equal(
+          moduleRel.includes(forbidden),
+          false,
+          `${rel} reaches ${moduleRel}, which can move funds`,
+        );
+      }
+    }
+  }
+});

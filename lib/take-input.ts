@@ -63,3 +63,22 @@ export const CreateTakeSchema = z.object({
 });
 
 export type CreateTakePayload = z.infer<typeof CreateTakeSchema>;
+
+/**
+ * The body for forking an existing Take (`POST /api/v1/takes/{takeId}/fork`, #50).
+ *
+ * A fork is a new Take with `parent_take_id` set, so the only fields it may not carry
+ * are the ones the path already decides: the token comes from the parent, and the
+ * parent id comes from the URL. Everything that makes a Take a Take — stance, horizon,
+ * at least one invalidation condition, an optional forecast — is required exactly as
+ * it is on the main route, because a fork is a full claim and not a reply.
+ */
+export const ForkTakeSchema = CreateTakeSchema.omit({
+  tokenId: true,
+  parentTakeId: true,
+  // A fork is not a revision: it must be an independent argument, so the lineage
+  // link cannot be restated here (the same rule `checkRevisionTarget` enforces).
+  versionOfTakeId: true,
+});
+
+export type ForkTakePayload = z.infer<typeof ForkTakeSchema>;
