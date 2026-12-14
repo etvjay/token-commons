@@ -26,6 +26,7 @@ import { TakeActions } from "@/components/take-actions";
 import { ChallengeResponseForm } from "@/components/challenge-response-form";
 import { SwapPanel } from "@/components/swap-panel";
 import { PaperPositionForm, PaperPositionsList } from "@/components/paper-positions";
+import { DataAttribution } from "@/components/data-attribution";
 import { isDevnetDemoToken, TEST_MINT_ADDRESS } from "@/lib/swap-config";
 import { parseForecast, parseInvalidations } from "@/lib/types";
 import { parseJsonColumn } from "@/lib/repo";

@@ -842,7 +842,7 @@ function jupContext() {
     is_demo: false,
   };
   const pool: PoolContextView = {
-    provider: "CoinGecko Onchain",
+    provider: "GeckoTerminal",
     sourceEndpoint: "/onchain/networks/solana/tokens/x/pools",
     freshness: "cached",
     retrievedAt: "2026-12-14T18:55:00Z",

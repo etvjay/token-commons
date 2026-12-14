@@ -1,5 +1,5 @@
 import type { TakeWithMeta, TokenEvent } from "../types";
-import type { PoolContextView } from "../pools";
+import { POOL_PROVIDER, type PoolContextView } from "../pools";
 import { resolveTakePredicateRead } from "../compile-forecast";
 import type { BoundedSnapshot } from "./snapshot";
 
@@ -413,7 +413,7 @@ export async function loadAgentContext(args: {
     args.deps.poolsForToken(args.tokenId).catch(
       (err: unknown) =>
         ({
-          provider: "CoinGecko Onchain",
+          provider: POOL_PROVIDER,
           sourceEndpoint: null,
           freshness: "unavailable",
           retrievedAt: null,

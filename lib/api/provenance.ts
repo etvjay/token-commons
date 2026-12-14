@@ -64,7 +64,7 @@ export function marketEntry(view: MarketView): ProvenanceEntry {
   };
 }
 
-/** CoinGecko Onchain liquidity carries its own freshness through `PoolContextView`. */
+/** GeckoTerminal on-chain liquidity carries its own freshness through `PoolContextView`. */
 export function liquidityEntry(view: PoolContextView): ProvenanceEntry {
   return {
     provider: view.provider,
