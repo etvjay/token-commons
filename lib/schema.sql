@@ -500,3 +500,84 @@ CREATE INDEX IF NOT EXISTS idx_agent_write_audit_operator
   ON agent_write_audit(operator_account_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_agent_write_audit_key
   ON agent_write_audit(key_id, created_at DESC);
+
+-- Notional pool ledger (economics-v2 §3, §5, §7.6; #62).
+--
+-- This is a ledger, not a wallet. Every amount below is a number in a row: no mint,
+-- no mint authority, no transaction, no signature, no custody. There is deliberately no
+-- column anywhere in these three tables that could hold an address, a key or a hash of
+-- a transfer — a notional stake has no representation on any chain, so there is nothing
+-- here to reconcile against one.
+--
+-- Amounts are USDC notional with six decimal places, matching the asset's own precision,
+-- so a unit of the ledger is exactly one base unit of the thing it models and no rounding
+-- is ever introduced by storage. All arithmetic happens in whole base units in app code
+-- (`lib/pool-ledger.ts`), never in floating point.
+
+-- Aggregates per Take and side. These are a *summary*, not the source of truth: the
+-- deposits are, and `recomputePoolAggregates` can always rebuild these from them.
+CREATE TABLE IF NOT EXISTS take_pools (
+  take_id        text NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
+  side           text NOT NULL CHECK (side IN ('yes','no')),
+  deposit_count  integer NOT NULL DEFAULT 0,
+  total_amount   numeric(20,6) NOT NULL DEFAULT 0,
+  -- The instant this side stops accepting deposits: `horizon_at - min(25% of the
+  -- horizon, 24h)`. Stored so a reader can see the deadline that was in force, even
+  -- though it is derivable from the Take's own horizon.
+  locked_at      timestamptz,
+  PRIMARY KEY (take_id, side),
+  CONSTRAINT take_pools_amount_nonneg CHECK (total_amount >= 0)
+);
+
+-- One row per deposit. An account may deposit more than once, and may hold both sides
+-- of the same Take: a self-hedge is allowed and costs the rake, which is the honest
+-- discouragement (economics-v2 §5, #62 rule 7).
+CREATE TABLE IF NOT EXISTS pool_deposits (
+  id          text PRIMARY KEY,
+  take_id     text NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
+  account_id  text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  side        text NOT NULL CHECK (side IN ('yes','no')),
+  amount      numeric(20,6) NOT NULL CHECK (amount > 0),
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_pool_deposits_take_side ON pool_deposits(take_id, side);
+CREATE INDEX IF NOT EXISTS idx_pool_deposits_account ON pool_deposits(account_id, created_at DESC);
+
+-- One settlement row per Take (#62 rules 3-6).
+--
+-- `pending` is the dispute window: the verdict exists but no balance has moved. Only the
+-- pending -> settled / pending -> refunded transition writes money, and it re-reads the
+-- verdict at that moment, so a verdict corrected inside the window settles on the reading
+-- that stands at the end of it.
+CREATE TABLE IF NOT EXISTS pool_settlements (
+  take_id           text PRIMARY KEY REFERENCES takes(id) ON DELETE CASCADE,
+  status            text NOT NULL CHECK (status IN ('pending','settled','refunded')),
+  -- The verdict this settlement was opened on, and `outcome` on the row is rewritten to
+  -- the final reading when it settles: the two together are the audit trail of a
+  -- correction inside the window. Never a second opinion — always `take_evaluations.result`.
+  outcome           text NOT NULL
+                      CHECK (outcome IN ('met','not_met','inconclusive','not_evaluable')),
+  -- Spelled as an explicit NULL branch: a pending or refunded settlement has no winner,
+  -- and NULL must satisfy the constraint rather than fail it.
+  winning_side      text CHECK (winning_side IS NULL OR winning_side IN ('yes','no')),
+  opened_on_outcome text NOT NULL
+                      CHECK (opened_on_outcome IN ('met','not_met','inconclusive','not_evaluable')),
+  swept_amount      numeric(20,6),
+  rake_amount       numeric(20,6),
+  distribution_json jsonb,
+  -- Why a settlement refunded, or why it is still pending. Text, not a verdict.
+  reason            text,
+  settles_at        timestamptz NOT NULL,
+  settled_at        timestamptz,
+  created_at        timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT pool_settlements_resolved_consistent CHECK (
+    (status = 'pending' AND settled_at IS NULL AND distribution_json IS NULL)
+    OR (status = 'settled' AND settled_at IS NOT NULL AND distribution_json IS NOT NULL
+        AND winning_side IS NOT NULL AND swept_amount IS NOT NULL AND rake_amount IS NOT NULL)
+    OR (status = 'refunded' AND settled_at IS NOT NULL AND distribution_json IS NOT NULL)
+  ),
+  CONSTRAINT pool_settlements_swept_nonneg CHECK (swept_amount IS NULL OR swept_amount >= 0),
+  CONSTRAINT pool_settlements_rake_nonneg CHECK (rake_amount IS NULL OR rake_amount >= 0)
+);
+CREATE INDEX IF NOT EXISTS idx_pool_settlements_due
+  ON pool_settlements(status, settles_at);
