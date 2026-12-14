@@ -1,0 +1,34 @@
+{
+  "version": "tc-eval-1",
+  "description": "Token Commons eval — graded against PRODUCT.md, ARCHITECTURE.md, BUILD_PLAN.md, DECISIONS.md (rev 0.3). A criterion may only pass with the read that settled it.",
+  "groups": {
+    "build": { "weight": 20, "description": "Does it compile, pass its own tests, and build a shippable artifact." },
+    "data_truth": { "weight": 30, "description": "State reads: does the system hold what the product claims about facts and provenance." },
+    "behaviour": { "weight": 30, "description": "Behaviour reads: can a person actually complete the core loop on the real surface." },
+    "spec_conformance": { "weight": 20, "description": "Must-ship items and integrity rules from the specs." }
+  },
+  "criteria": [
+    { "id": "B1", "group": "build", "weight": 5, "spec": "BUILD_PLAN §6", "statement": "TypeScript compiles with zero errors", "threshold": "exit 0" },
+    { "id": "B2", "group": "build", "weight": 5, "spec": "BUILD_PLAN §6", "statement": "The whole test suite passes", "threshold": "fail = 0 and tests > 0" },
+    { "id": "B3", "group": "build", "weight": 5, "spec": "BUILD_PLAN Gate 6", "statement": "Production build succeeds", "threshold": "exit 0" },
+    { "id": "B4", "group": "build", "weight": 5, "spec": "ARCH §8", "statement": "No API key or secret appears in the client bundle", "threshold": "0 secret hits in .next/static" },
+
+    { "id": "D1", "group": "data_truth", "weight": 6, "spec": "PRODUCT §11", "statement": "Every market figure carries provider and retrieval timestamp", "threshold": "feed market items all have provider + retrievedAt" },
+    { "id": "D2", "group": "data_truth", "weight": 5, "spec": "ARCH §6", "statement": "A token with no provider profile renders an explicit unknown, never 0", "threshold": "null genesis_date renders as not-published, not 0/blank" },
+    { "id": "D3", "group": "data_truth", "weight": 6, "spec": "D-011", "statement": "Multiple competing root Takes coexist on one token", "threshold": "root takes >= 2 on a token with contradictory stances" },
+    { "id": "D4", "group": "data_truth", "weight": 5, "spec": "PRODUCT §9 #11", "statement": "A Take with no declared forecast is not_evaluable, not guessed", "threshold": "no forecast => not_evaluable" },
+    { "id": "D5", "group": "data_truth", "weight": 4, "spec": "D-017", "statement": "Support totals never feed ranking or evaluation", "threshold": "no support column read in any ordering or evaluation path" },
+    { "id": "D6", "group": "data_truth", "weight": 4, "spec": "ARCH §3", "statement": "The attestation content hash is canonical and reproducible", "threshold": "same Take yields identical contentHash across calls" },
+
+    { "id": "H1", "group": "behaviour", "weight": 6, "spec": "BUILD_PLAN §3", "statement": "Every product page responds successfully", "threshold": "7 pages + health = 200" },
+    { "id": "H2", "group": "behaviour", "weight": 8, "spec": "PRODUCT §8", "statement": "The token page renders one surface: about, timeline with multiple kinds, discussion, trade", "threshold": "all four regions present in rendered HTML" },
+    { "id": "H3", "group": "behaviour", "weight": 6, "spec": "PRODUCT §10 #3", "statement": "The Take page renders thesis, evidence, invalidation, challenges, forks, trade entry", "threshold": "all six present in rendered HTML" },
+    { "id": "H4", "group": "behaviour", "weight": 5, "spec": "PRODUCT §9 #7", "statement": "Endorse, challenge and fork are reachable from the Take page", "threshold": "all three controls present" },
+    { "id": "H5", "group": "behaviour", "weight": 5, "spec": "PRODUCT §9 #3", "statement": "Liquidity/pool context is shown or explicitly unavailable", "threshold": "pool context region present with provider or explicit unavailable state" },
+
+    { "id": "S1", "group": "spec_conformance", "weight": 6, "spec": "PRODUCT §9 #6", "statement": "At least one AI agent has published a structured Take", "threshold": "agent-authored takes >= 1" },
+    { "id": "S2", "group": "spec_conformance", "weight": 5, "spec": "PRODUCT §9 #8", "statement": "A challenge can receive exactly one author response", "threshold": "respond route exists and enforces single response" },
+    { "id": "S3", "group": "spec_conformance", "weight": 4, "spec": "PRODUCT §11", "statement": "The word 'short' never appears in the interface", "threshold": "0 hits in client bundle for short-position language" },
+    { "id": "S4", "group": "spec_conformance", "weight": 5, "spec": "PRODUCT §9 #12", "statement": "Submission artifacts exist: README, .env.example, deploy config, screenshots, video", "threshold": "all five present" }
+  ]
+}

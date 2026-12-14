@@ -1,0 +1,138 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+# Two jobs, on purpose:
+#   build — must pass. Typecheck, the test suite and the production build.
+#   eval  — the rubric in eval/ graded against a live, seeded instance. It is
+#           advisory only for now (continue-on-error) because the score is still
+#           moving while #28 is open: the agent still abstains on every run, so
+#           the Take criterion cannot pass yet. A red eval should inform a
+#           reviewer, not veto a pull request, until that lands.
+#
+# The environment values below are dummies for the runner only. Nothing here is
+# a real credential, and the workflow must never contain one.
+
+jobs:
+  build:
+    name: Typecheck, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # No environment variables are set here on purpose: a production build that
+      # needs a local `.env` is a build that cannot be deployed. If this starts
+      # failing, something began reading a secret at build time — fix that, do
+      # not paper over it with a dummy value.
+      - name: Typecheck
+        run: |
+          rm -rf .next tsconfig.tsbuildinfo
+          npx tsc --noEmit
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+  eval:
+    name: Eval harness (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Non-blocking by decision, not by accident: see the note at the top.
+    continue-on-error: true
+    env:
+      DATABASE_URL: postgresql://token_commons:token_commons@127.0.0.1:5432/token_commons
+      SESSION_SECRET: ci-only-dummy-session-secret-not-a-real-key
+      # Deliberately unset: COINGECKO_API_KEY. The seed falls back to its embedded
+      # market fixtures when the provider is unreachable, which keeps this run
+      # free of a credential and free of rate-limit flakiness.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: token_commons
+          POSTGRES_PASSWORD: token_commons
+          POSTGRES_DB: token_commons
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U token_commons -d token_commons"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Seed the database
+        run: npm run seed
+
+      - name: Build and start the app
+        run: |
+          npm run build
+          npm start > /tmp/app.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3000/api/health > /tmp/health.json; then
+              echo "app answered /api/health after ${attempt} attempt(s):"
+              cat /tmp/health.json
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "app did not answer /api/health within 120s"
+          echo "--- app log ---"
+          cat /tmp/app.log
+          exit 1
+
+      - name: Ensure psql is available
+        run: |
+          if ! command -v psql > /dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-client
+          fi
+          psql --version
+
+      - name: Eval
+        shell: bash
+        run: |
+          set -o pipefail
+          # --silent keeps npm's own banner out of the stream, so this file is JSON.
+          npm run eval --silent -- --json | tee /tmp/eval.json
+
+      - name: Eval summary
+        if: always()
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const p = "/tmp/eval.json";
+            if (!fs.existsSync(p)) { console.log("no eval output"); process.exit(0); }
+            const raw = fs.readFileSync(p, "utf8");
+            const start = raw.indexOf("{");
+            if (start < 0) { console.log("eval produced no JSON:\n" + raw); process.exit(0); }
+            const j = JSON.parse(raw.slice(start));
+            const groups = Object.entries(j.groups).map(([g, v]) => `${g} ${v.earned}/${v.possible}`).join(" · ");
+            let out = `## Eval ${j.score}% at ${j.head}\n\n${groups}\n\n`;
+            for (const r of j.results) out += `- \`${r.id}\` **${r.status}** — ${r.read}\n`;
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY || "/dev/stdout", out);
+            console.log(out);
+          '
