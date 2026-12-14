@@ -304,9 +304,17 @@ async function marketDataBehindRuns() {
 async function specConformance() {
   const agentTakes = await psql("select count(*) from takes where author_type='agent'");
   const runs = await psql("select string_agg(status||':'||count::text, ' ') from (select status, count(*) from agent_runs group by 1) s");
+  // Which adapter produced those runs: the deterministic stub publishes on some
+  // seeds, and a stub-authored Take is not an AI-agent Take. Recorded on every
+  // run (`agent_runs.prompt_meta_json`), so the read can say it.
+  const adapterRead = await psql(
+    "select coalesce(string_agg(distinct coalesce(prompt_meta_json->>'adapter','unknown'), ', '),'none') || '|' || coalesce(string_agg(distinct coalesce(prompt_meta_json->>'is_language_model','unknown'), ', '),'unknown') from agent_runs",
+  );
+  const [adapters, isLlm] = (adapterRead || "none|unknown").split("|");
+  const modelRead = `${adapters || "none"} (language model: ${isLlm ?? "unknown"})`;
   const market = await marketDataBehindRuns();
   record("S1", Number(agentTakes) >= 1 ? PASS : FAIL,
-    `agent-authored Takes: ${agentTakes}; agent runs by outcome: ${runs || "none"}; market data behind the run: ${market.read}` +
+    `agent-authored Takes: ${agentTakes}; agent runs by outcome: ${runs || "none"}; run adapter: ${modelRead}; market data behind the run: ${market.read}` +
       (market.verdict !== "live" ? " — this S1 result is not evidence of §9 compliance on a degraded seed" : ""));
 
   const respondRoute = existsSync(join(ROOT, "app/api/takes/[takeId]/challenges/[challengeId]/respond/route.ts"));
