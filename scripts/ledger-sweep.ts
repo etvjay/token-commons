@@ -23,6 +23,13 @@ loadEnv();
 
 import { closePool } from "../lib/db";
 import { sweepEnvGate, sweepSettlements } from "../lib/ledger-sweep";
+/** Base units as the six-decimal amount the ledger stores, so a refusal prints the real figure. */
+const formatUnits = (units: number): string => {
+  const negative = units < 0;
+  const abs = Math.abs(units);
+  return `${negative ? "-" : ""}${Math.floor(abs / 1_000_000)}.${String(abs % 1_000_000).padStart(6, "0")}`;
+};
+
 const usd = (amount: string | null): string => {
   if (amount === null) return "—";
   const value = Number(amount);
@@ -53,7 +60,7 @@ async function main(): Promise<number> {
   console.log(
     `${report.scanned} Take(s) hold deposits · ${report.opened.length} opened · ` +
       `${report.closed.length} closed · ${report.waiting.length} waiting · ` +
-      `${report.skipped.length} skipped · changes ${report.changes}`,
+      `${report.skipped.length} skipped · ${report.refused.length} refused · changes ${report.changes}`,
   );
   console.log("");
 
@@ -72,6 +79,12 @@ async function main(): Promise<number> {
   }
   for (const waiting of report.waiting) {
     console.log(`  waiting  ${waiting.takeId}  dispute window open until ${waiting.settlesAt}`);
+  }
+  for (const refused of report.refused) {
+    console.log(
+      `  REFUSED  ${refused.takeId}  shortfall ${usd(formatUnits(refused.shortfallUnits))} against a reserve of ` +
+        `${usd(formatUnits(refused.reserveUnits))}: the settlement did not run and nothing moved`,
+    );
   }
   for (const skipped of report.skipped) {
     console.log(`  skipped  ${skipped.takeId}  ${skipped.reason}: ${skipped.detail}`);
@@ -94,7 +107,15 @@ async function main(): Promise<number> {
     }
   }
 
-  return 0;
+  if (report.refused.length > 0) {
+    console.log("");
+    console.log(
+      "A settlement owed more than its pot held and the reserve could not cover the difference, so it did not run. " +
+        "Exiting 1: a pending settlement the book cannot back is a failure to report.",
+    );
+  }
+
+  return report.refused.length > 0 ? 1 : 0;
 }
 
 main()

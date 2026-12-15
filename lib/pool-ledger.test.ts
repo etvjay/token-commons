@@ -6,6 +6,7 @@ import { Pool } from "pg";
 import { newDb } from "pg-mem";
 import {
   DISPUTE_WINDOW_MS,
+  VaultReserveShortfallError,
   MAX_CUTOFF_MS,
   RAKE_BPS,
   allocateProRata,
@@ -23,9 +24,12 @@ import {
   settle,
   settlementFor,
   settleDueAt,
+  settlementFunding,
+  settlementPostings,
   type PoolDeposit,
   type PoolLedgerDeps,
   type PoolLedgerStore,
+  type SettlementPlan,
 } from "./pool-ledger";
 import type { EvaluationResult } from "./types";
 
@@ -43,7 +47,10 @@ import type { EvaluationResult } from "./types";
  *     rakes 20%, in both directions;
  *   - an unresolvable verdict refunds every deposit in full and records `refunded`;
  *   - a verdict corrected inside the dispute window settles on the corrected reading;
- *   - the payouts plus the rake equal the pot, to the base unit, in every case.
+ *   - the payouts plus the rake equal the pot, to the base unit, in every case;
+ *   - a settlement that owes more than its pot draws the difference from the reserve, in the
+ *     same entry, and the book still totals zero;
+ *   - a shortfall larger than the reserve refuses to settle and writes nothing.
  *
  * The suite runs on pg-mem by default. Setting `POOL_LEDGER_TEST_DATABASE_URL` runs the
  * exact same assertions against a real PostgreSQL database, which is how the arithmetic
@@ -694,5 +701,139 @@ test("the ledger for a Take reads back the deposits, the pool and the settlement
 
     const paid = ledger.settlement!.distribution!.payouts.reduce((s, p) => s + parseAmount(p.payout)!, 0);
     assert.equal(paid + parseAmount(ledger.settlement!.rake_amount!)!, ledger.pool.potUnits);
+  });
+});
+
+/* ------------------------------------------------------- the reserve behind it */
+
+/**
+ * A planner that owes `extraUnits` more than the pool collected.
+ *
+ * The shipped planner derives its obligations from the same deposit rows the pot sums, so a
+ * settlement that owes more than its pot is unreachable through it. That is why it is a
+ * guard: this is the only way to force the shortfall it exists for.
+ */
+function overpayingPlan(extraUnits: number) {
+  return (input: { outcome: EvaluationResult; deposits: PoolDeposit[] }): SettlementPlan => {
+    const plan = planSettlement(input);
+    const [first, ...rest] = plan.distribution.payouts;
+    return {
+      ...plan,
+      distribution: {
+        ...plan.distribution,
+        payouts: [{ ...first, payout: formatAmount(parseAmount(first.payout)! + extraUnits) }, ...rest],
+      },
+    };
+  };
+}
+
+test("the shortfall is what a settlement owes beyond its pot, defined once and floored at zero", () => {
+  const deposits: PoolDeposit[] = [
+    { id: "d1", take_id: "take_x", account_id: "acc_a", side: "yes", amount: "10.000000", created_at: CREATED_AT },
+    { id: "d2", take_id: "take_x", account_id: "acc_b", side: "no", amount: "10.000000", created_at: CREATED_AT },
+  ];
+  const plan = planSettlement({ outcome: "met", deposits });
+  const pot = parseAmount(plan.distribution.totals.pot)!;
+
+  assert.deepEqual(settlementFunding(plan), {
+    requiredUnits: pot,
+    potUnits: pot,
+    shortfallUnits: 0,
+    surplusUnits: 0,
+  });
+  assert.equal(settlementFunding(plan, pot - 5).shortfallUnits, 5, "five units short of the pot");
+  assert.equal(settlementFunding(plan, pot + 5).surplusUnits, 5, "five units more than the pot");
+
+  // A settlement that would debit more than it credits is refused, not silently widened.
+  assert.throws(() => settlementPostings(plan, "take_x", pot + 5), /surplus of 5/);
+});
+
+test("a settlement that owes more than its pot draws the difference from the reserve, and the book still totals zero", async () => {
+  await withLedger(async (h) => {
+    // A first pool fills the reserve: 10 on yes against 500 on no, verdict met, rake 100.
+    const funder = await h.take({ verdict: "met" });
+    const bull = await h.account("funder-bull");
+    const bear = await h.account("funder-bear");
+    await deposit({ takeId: funder, accountId: bull, side: "yes", amount: "10" }, h.deps);
+    await deposit({ takeId: funder, accountId: bear, side: "no", amount: "500" }, h.deps);
+
+    // A second pool, whose plan will owe five units more than its pot.
+    const short = await h.take({ verdict: "met" });
+    const winner = await h.account("short-winner");
+    const loser = await h.account("short-loser");
+    await deposit({ takeId: short, accountId: winner, side: "yes", amount: "10" }, h.deps);
+    await deposit({ takeId: short, accountId: loser, side: "no", amount: "10" }, h.deps);
+
+    h.clock.value = at(HORIZON_AT);
+    await openSettlement(funder, h.deps);
+    await openSettlement(short, h.deps);
+    h.clock.value = at(SETTLES_AT);
+
+    await settle(funder, h.deps);
+    const reserveBefore = await h.rows(
+      "SELECT COALESCE(SUM(units), 0) AS total FROM ledger_postings WHERE account_id = 'vault:commons'",
+    );
+    assert.equal(Number(reserveBefore[0].total), 100_000_000, "the reserve holds the whole rake");
+
+    const outcome = await settle(short, { ...h.deps, planSettlement: overpayingPlan(5_000_000) });
+    assert.equal(outcome.status, "settled", "the settlement still pays");
+
+    // The drawing is one posting, from the reserve, in this settlement's own entry.
+    const draw = await h.rows(
+      "SELECT account_id, role, units FROM ledger_postings WHERE settlement_take_id = $1 AND role = 'draw'",
+      [short],
+    );
+    assert.deepEqual(draw.map((row) => [row.account_id, row.role, Number(row.units)]), [
+      ["vault:commons", "draw", -5_000_000],
+    ]);
+
+    // The entry still sums to zero, and so does the whole book.
+    const entryTotal = await h.rows(
+      "SELECT COALESCE(SUM(units), 0) AS total FROM ledger_postings WHERE settlement_take_id = $1",
+      [short],
+    );
+    assert.equal(Number(entryTotal[0].total), 0);
+    const book = await h.rows("SELECT COALESCE(SUM(units), 0) AS total FROM ledger_postings");
+    assert.equal(Number(book[0].total), 0, "the reserve paying a shortfall creates nothing");
+
+    // The reserve went down by exactly the shortfall, net of the rake this pool credited.
+    const reserveAfter = await h.rows(
+      "SELECT COALESCE(SUM(units), 0) AS total FROM ledger_postings WHERE account_id = 'vault:commons'",
+    );
+    assert.equal(Number(reserveAfter[0].total), 100_000_000 + 2_000_000 - 5_000_000);
+  });
+});
+
+test("a shortfall larger than the reserve refuses to settle, and writes nothing at all", async () => {
+  await withLedger(async (h) => {
+    const takeId = await h.take({ verdict: "met" });
+    const winner = await h.account("winner");
+    const loser = await h.account("loser");
+    await deposit({ takeId, accountId: winner, side: "yes", amount: "10" }, h.deps);
+    await deposit({ takeId, accountId: loser, side: "no", amount: "10" }, h.deps);
+
+    h.clock.value = at(HORIZON_AT);
+    await openSettlement(takeId, h.deps);
+    h.clock.value = at(SETTLES_AT);
+
+    let raised: unknown;
+    try {
+      await settle(takeId, { ...h.deps, planSettlement: overpayingPlan(5_000_000) });
+    } catch (error) {
+      raised = error;
+    }
+    assert.ok(raised instanceof VaultReserveShortfallError, "the settlement fails loudly, it does not pay");
+    assert.equal(raised.detail.shortfallUnits, 5_000_000);
+    assert.equal(raised.detail.reserveUnits, 0);
+    assert.match(raised.message, /refusing to settle/);
+
+    const settlement = (await settlementFor(takeId, h.store))!;
+    assert.equal(settlement.status, "pending", "the settlement is still pending, not settled short");
+    assert.equal(settlement.distribution, null, "no distribution was written");
+    const postings = await h.rows(
+      "SELECT COUNT(*) AS n FROM ledger_postings WHERE settlement_take_id = $1",
+      [takeId],
+    );
+    assert.equal(Number(postings[0].n), 0, "no posting landed, so nothing moved");
   });
 });
