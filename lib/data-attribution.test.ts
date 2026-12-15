@@ -281,9 +281,9 @@ test("the conviction chart attributes its price line, and only when a price line
  * fails. The rendered tests above prove what the mount produces.
  */
 const WIRED: Array<{ surface: string; file: string; source: "market" | "onchain" }> = [
-  { surface: "token page header (deepest-pool figure)", file: "app/token/[network]/[address]/page.tsx", source: "onchain" },
+  { surface: "token page header (deepest-pool figure)", file: "app/(app)/token/[network]/[address]/page.tsx", source: "onchain" },
   { surface: "token page price card via the freshness note", file: "components/ui.tsx", source: "market" },
-  { surface: "home token list", file: "app/page.tsx", source: "market" },
+  { surface: "token list", file: "app/(app)/tokens/page.tsx", source: "market" },
   { surface: "feed timeline market updates", file: "components/token-feed-surface.tsx", source: "market" },
   { surface: "paper-positions mark-to-market", file: "components/paper-positions.tsx", source: "market" },
   { surface: "about panel", file: "components/token-about-panel.tsx", source: "market" },
@@ -311,7 +311,7 @@ test("no surface still names the wrong brand for on-chain data", () => {
     "lib/api/provenance.ts",
     "lib/agent/context.ts",
     "components/token-liquidity-panel.tsx",
-    "app/token/[network]/[address]/page.tsx",
+    "app/(app)/token/[network]/[address]/page.tsx",
   ];
   for (const file of files) {
     const src = fs.readFileSync(path.join(process.cwd(), file), "utf8");

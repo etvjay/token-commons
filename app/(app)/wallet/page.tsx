@@ -62,7 +62,7 @@ export default async function WalletPage() {
           </p>
           <WalletSignIn />
           <p className="mt-4 text-[11.5px] text-ink-500">
-            Looking for the feed? <Link href="/" className="text-ink-300 underline underline-offset-2 hover:text-ink-50">Every Take is on the home page</Link>.
+            Looking for the feed? <Link href="/tokens" className="text-ink-300 underline underline-offset-2 hover:text-ink-50">Every Take is on the feed page</Link>.
           </p>
         </section>
       </div>

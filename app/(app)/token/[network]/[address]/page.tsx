@@ -87,7 +87,7 @@ export default async function TokenPage({
       {/* HEADER: identity + market observation + 7d sparkline + freshness */}
       <header className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
-          <Link href="/" className="text-[12px] text-ink-500 hover:text-ink-300">
+          <Link href="/tokens" className="text-[12px] text-ink-500 hover:text-ink-300">
             ← all tokens
           </Link>
           <div className="mt-1.5 flex flex-wrap items-baseline gap-3">

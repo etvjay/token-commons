@@ -154,7 +154,7 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
   return (
     <div className="flex flex-col gap-7">
       <div className="flex flex-col gap-1">
-        <Link href="/" className="text-[12px] text-ink-500 hover:text-ink-300">
+        <Link href="/tokens" className="text-[12px] text-ink-500 hover:text-ink-300">
           ← feed
         </Link>
         <Link

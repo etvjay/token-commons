@@ -608,7 +608,7 @@ test("the loader reads back past the window so the first rolling week is complet
 
 test("the token page mounts the chart between the header and the timeline", () => {
   const page = fs.readFileSync(
-    path.join(process.cwd(), "app", "token", "[network]", "[address]", "page.tsx"),
+    path.join(process.cwd(), "app", "(app)", "token", "[network]", "[address]", "page.tsx"),
     "utf8",
   );
   assert.match(page, /loadConvictionModel\(token\.id, parseConvictionWindow\(query\.window\)/);
