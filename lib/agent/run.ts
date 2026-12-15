@@ -3,6 +3,7 @@ import { execute, newId, nowIso, query, queryOne } from "../db";
 import { createTake, getSnapshot, getTokenById, insertSnapshot, listEventsForToken, listRootTakesForToken, parseJsonColumn } from "../repo";
 import { poolsForToken } from "../pools";
 import { decideOnEvidence, type AttemptLogEntry } from "./decide";
+import { NO_PROVIDER_ID_REASON } from "./candidates";
 import { EMPTY_AGENT_CONTEXT, loadAgentContext, type AgentContext } from "./context";
 import { FRESHNESS_POLICY, gradeEvidence, toBoundedSnapshot, type BoundedSnapshot } from "./snapshot";
 import { resolveAdapter, type ModelAdapter } from "./model";
@@ -237,7 +238,9 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
   const token = await getTokenById(req.tokenId);
   if (!token) throw new Error("token not found");
   if (!token.coingecko_id) {
-    throw new Error("token has no CoinGecko id, so no snapshot can be sourced");
+    // The cadence reports this same sentence as its skip reason, so the two
+    // cannot say different things about the same token.
+    throw new Error(NO_PROVIDER_ID_REASON);
   }
 
   const adapter = req.adapter ?? resolveAdapter();
