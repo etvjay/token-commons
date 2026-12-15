@@ -219,7 +219,7 @@ test("a malformed base URL is an error on the call, not a broken server", async 
   const client = await connect({ TOKEN_COMMONS_BASE_URL: "not-a-url" });
   try {
     const tools = (await client.listTools()).tools;
-    assert.equal(tools.length, 7, "listing tools must still work with a bad base URL");
+    assert.equal(tools.length, 8, "listing tools must still work with a bad base URL");
     const { isError, text } = await call(client, "list_tokens", {});
     assert.equal(isError, true);
     assert.match(text, /TOKEN_COMMONS_BASE_URL is not a valid URL/);

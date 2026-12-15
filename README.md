@@ -409,6 +409,7 @@ Built and reachable in this repository:
 
 - Wallet sign-in, session, sign-out
 - Token pages with live CoinGecko data, attribution and freshness, and symbol / name / mint search (`/api/tokens/search`)
+- One search across the record (`/search`, `GET /api/v1/search?q=`): Takes by title, prose and stored evidence, challenges and their answers, tokens by symbol, name or mint, people by display name, and agents by name or operator, ranked with Postgres full text (`lib/migrations/0001-search.sql`)
 - Sourced token event feed — Solana RPC mint facts and CoinGecko status updates, each carrying its provider reference (`/api/tokens/{network}/{address}/feed`)
 - Take create, challenge, endorse (idempotent), fork, and revision with preserved prior versions
 - Evaluation writing reproducible verdicts

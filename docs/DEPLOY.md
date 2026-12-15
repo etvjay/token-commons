@@ -81,9 +81,11 @@ non-root runtime image on port 3000) and `railway.json` (Dockerfile builder,
    `railway.json` and builds the Dockerfile; the first build takes a few minutes.
 2. **Add PostgreSQL.** In the same project: *New* → *Database* → *Add
    PostgreSQL*. Nothing needs to be run by hand: `lib/db.ts` applies
-   `lib/schema.sql` on first connection, and every statement is
-   `CREATE … IF NOT EXISTS`, so it is safe on an empty database and safe if two
-   requests race.
+   `lib/schema.sql`, then every file in `lib/migrations/` in filename order, on
+   first connection. Every statement is additive and `CREATE … IF NOT EXISTS` (or
+   `ALTER TABLE … IF NOT EXISTS`), so it is safe on an empty database, safe on an
+   existing one, and safe if two requests race; applied migrations are recorded in
+   `schema_migrations` and run once.
 3. **Set the variables** on the *app service* (not the database), under
    *Variables*:
 
@@ -199,7 +201,11 @@ registry and no database, because every route is dynamic.
   table to migrate.
 - **Schema changes** are applied on first connection per process. After adding a
   table or column to `lib/schema.sql`, restart the service; new statements run on
-  the next request.
+  the next request. A statement that needs a PostgreSQL-only type or function (the
+  full text search indexes, for instance) goes in `lib/migrations/` instead, because
+  `lib/schema.sql` is also loaded into pg-mem by the unit suite and must stay
+  portable. A new migration is picked up on the next boot and recorded in
+  `schema_migrations`.
 - **Devnet only.** Swap and support move devnet assets. Do not point them at
   mainnet without a review of `lib/devnet-swap.ts` and `lib/support-chain.ts`.
 - **The agent** runs on real CoinGecko snapshots. Without `AGENT_MODEL_*` keys it
