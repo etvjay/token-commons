@@ -922,22 +922,29 @@ function roundPct(value: number): number {
   return Math.round(value * 10_000) / 10_000;
 }
 
-interface MarketDayAggregateRow {
+interface MarketDayRow extends StoredSnapshot {
+  /** UTC day the row belongs to, named by the database from its full-precision instant. */
   day: string;
-  observations: number;
-  first_at: Date | string;
-  last_at: Date | string;
+  /** The row's instant as a sortable stamp at microsecond precision. */
+  stamp: string;
 }
+
+/** One row's instant, formatted so string order is time order at full precision. */
+const MARKET_DAY_STAMP_EXPR =
+  `to_char(timezone('UTC', COALESCE(observed_at, retrieved_at)), 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 /**
  * Hydrate coalesced `market-day:YYYY-MM-DD` entries into day summaries (#70).
  *
- * One aggregate query counts each day's observations and names its first and
- * last retrieval time; one fetch pulls those boundary snapshots; the previous
- * UTC day's last observation comes from the same range, which is why the range
- * starts a day early. Days with no snapshot never appear — the stream never
- * emits them — and a day whose predecessor has no snapshot reports
- * `changePct: null` rather than a zero or a fabricated multi-day move.
+ * One range read covers every day on the page and the day before each of them,
+ * windowed `[day start, next day start)` so an observation belongs to exactly
+ * one day whatever its precision. The read is a window, not a timestamp match:
+ * a microsecond-precision instant never equals its millisecond-truncated stamp,
+ * and matching on that equality lost the whole day without saying so.
+ *
+ * Days with no snapshot never appear: the stream never emits them, and a day
+ * whose predecessor has no snapshot reports `changePct: null` rather than a
+ * zero or a fabricated multi-day move.
  */
 async function hydrateMarketDays(
   db: FeedQueryable,
@@ -950,69 +957,58 @@ async function hydrateMarketDays(
   ].sort();
   if (days.length === 0) return new Map();
 
-  const aggregates = await db.query<MarketDayAggregateRow>(
-    `SELECT to_char(timezone('UTC', COALESCE(observed_at, retrieved_at)), 'YYYY-MM-DD') AS day,
-            COUNT(*)::int AS observations,
-            MIN(COALESCE(observed_at, retrieved_at)) AS first_at,
-            MAX(COALESCE(observed_at, retrieved_at)) AS last_at
+  // Each day on the page is its own window, and the day before it joins the
+  // read because it is the move's basis. A window is half-open at the next
+  // day's start, so consecutive windows cannot share a row.
+  const windows = [...new Set(days.flatMap((day) => [shiftUtcDay(day, -1), day]))].sort();
+  const windowClauses = windows.map(
+    (_, i) =>
+      `(COALESCE(observed_at, retrieved_at) >= $${2 + i * 2}::timestamptz AND COALESCE(observed_at, retrieved_at) < $${3 + i * 2}::timestamptz)`,
+  );
+  const rows = await db.query<MarketDayRow>(
+    `SELECT id, token_id, provider, source_endpoint, capture_kind, payload_json, observed_at, retrieved_at,
+            to_char(timezone('UTC', COALESCE(observed_at, retrieved_at)), 'YYYY-MM-DD') AS day,
+            ${MARKET_DAY_STAMP_EXPR} AS stamp
        FROM market_snapshots
-      WHERE token_id = $1
-        AND COALESCE(observed_at, retrieved_at) >= $2::timestamptz
-        AND COALESCE(observed_at, retrieved_at) < $3::timestamptz
-      GROUP BY to_char(timezone('UTC', COALESCE(observed_at, retrieved_at)), 'YYYY-MM-DD')`,
+      WHERE token_id = $1 AND (${windowClauses.join(" OR ")})`,
     [
       tokenId,
-      `${shiftUtcDay(days[0], -1)}T00:00:00.000Z`,
-      `${shiftUtcDay(days[days.length - 1], 1)}T00:00:00.000Z`,
+      ...windows.flatMap((day) => [
+        `${day}T00:00:00.000Z`,
+        `${shiftUtcDay(day, 1)}T00:00:00.000Z`,
+      ]),
     ],
   );
-  if (aggregates.rows.length === 0) return new Map();
+  if (rows.rows.length === 0) return new Map();
 
-  const stamps = new Set<string>();
-  for (const row of aggregates.rows) {
-    stamps.add(toIsoRequired(row.first_at as unknown as Date | string));
-    stamps.add(toIsoRequired(row.last_at as unknown as Date | string));
-  }
-  const stampList = [...stamps];
-  const edges = await db.query<StoredSnapshot>(
-    `SELECT * FROM market_snapshots
-      WHERE token_id = $1 AND COALESCE(observed_at, retrieved_at) IN (${inPlaceholders(stampList.length, 2)})`,
-    [tokenId, ...stampList],
-  );
-
-  // Snapshots sharing an observation instant are ordered by id, matching the
-  // stream's `(at, id)` tie-break so first/last agree with the row the entry sits at.
-  const byStamp = new Map<string, StoredSnapshot[]>();
-  for (const row of edges.rows) {
-    const stamp = toIsoRequired(
-      (row.observed_at ?? row.retrieved_at) as unknown as Date | string,
-    );
-    const list = byStamp.get(stamp) ?? [];
+  // Snapshots sharing an instant are ordered by id, matching the stream's
+  // `(at, id)` tie-break so first/last agree with the row the entry sits at.
+  const byDay = new Map<string, MarketDayRow[]>();
+  for (const row of rows.rows) {
+    const list = byDay.get(row.day) ?? [];
     list.push(row);
-    byStamp.set(stamp, list);
+    byDay.set(row.day, list);
   }
-  const orderedAt = (stamp: string): StoredSnapshot[] =>
-    (byStamp.get(stamp) ?? []).slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  for (const [day, list] of byDay) {
+    byDay.set(
+      day,
+      list
+        .slice()
+        .sort((a, b) =>
+          a.stamp < b.stamp ? -1 : a.stamp > b.stamp ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
+        ),
+    );
+  }
 
-  const aggregatesByDay = new Map(aggregates.rows.map((row) => [row.day, row]));
   const summaries = new Map<string, MarketDaySummary>();
 
   for (const day of days) {
-    const agg = aggregatesByDay.get(day);
-    if (!agg) continue;
+    const dayRows = byDay.get(day);
+    if (!dayRows || dayRows.length === 0) continue;
 
-    const firstStamp = toIsoRequired(agg.first_at as unknown as Date | string);
-    const lastStamp = toIsoRequired(agg.last_at as unknown as Date | string);
-    const firstRow = orderedAt(firstStamp)[0];
-    const lastRows = orderedAt(lastStamp);
-    const lastRow = lastRows[lastRows.length - 1];
-    if (!firstRow || !lastRow) continue;
-
-    const priorAgg = aggregatesByDay.get(shiftUtcDay(day, -1));
-    const priorStamp = priorAgg
-      ? toIsoRequired(priorAgg.last_at as unknown as Date | string)
-      : null;
-    const priorRows = priorStamp ? orderedAt(priorStamp) : [];
+    const firstRow = dayRows[0];
+    const lastRow = dayRows[dayRows.length - 1];
+    const priorRows = byDay.get(shiftUtcDay(day, -1)) ?? [];
     const priorRow = priorRows.length > 0 ? priorRows[priorRows.length - 1] : undefined;
 
     const first = toMarketUpdate(firstRow, now);
@@ -1040,7 +1036,7 @@ async function hydrateMarketDays(
       day,
       windowStart: `${day}T00:00:00.000Z`,
       windowEnd: `${shiftUtcDay(day, 1)}T00:00:00.000Z`,
-      observations: Number(agg.observations),
+      observations: dayRows.length,
       first,
       last,
       prior,
