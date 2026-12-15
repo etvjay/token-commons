@@ -397,11 +397,12 @@ test("no copy claims custody, a guaranteed outcome or a share price", () => {
 
 test("the shell applies to the rebuilt pages and to nothing that has not been rebuilt", () => {
   // Page one is the feed, page two the token record, page three the Take, page
-  // four the wallet, the first run and the composer, page five a person's record.
+  // four the wallet, the first run and the composer, page five a person's record,
+  // page six an agent's identity and its registration.
   // Every other interior route still wears the chrome it shipped with.
   assert.deepEqual(
     [...CERAMIC_SHELL_ROUTES],
-    ["/tokens", "/token", "/take", "/wallet", "/new", "/onboarding", "/u"],
+    ["/tokens", "/token", "/take", "/wallet", "/new", "/onboarding", "/u", "/agent"],
   );
   assert.equal(usesCeramicShell("/tokens"), true);
   assert.equal(usesCeramicShell("/tokens/"), true);
@@ -412,7 +413,8 @@ test("the shell applies to the rebuilt pages and to nothing that has not been re
   assert.equal(usesCeramicShell("/onboarding"), true);
   assert.equal(usesCeramicShell("/u/mira-okonjo"), true);
   assert.equal(usesCeramicShell("/vault"), false);
-  assert.equal(usesCeramicShell("/agent/agt_1"), false);
+  assert.equal(usesCeramicShell("/agent/agt_1"), true);
+  assert.equal(usesCeramicShell("/agent/new"), true);
   assert.equal(usesCeramicShell(null), false);
 });
 
