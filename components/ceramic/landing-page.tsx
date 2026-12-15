@@ -1,5 +1,5 @@
 import { type LandingView, stampLabel } from "@/lib/landing";
-import { wrapperBasisNote, wrapperBasisSentence, US_MARKET_SESSION, ONCHAIN_DAY_CLOCK } from "@/lib/tokenized-equity";
+import { wrapperBasisNote, wrapperBasisSentence, ONCHAIN_DAY_CLOCK } from "@/lib/tokenized-equity";
 import { NOTIONAL_LABEL } from "@/lib/pool-view";
 import { LandingNav } from "./landing-nav";
 import { Rail } from "./rail";
@@ -53,14 +53,13 @@ export function LandingPageBody({ view }: { view: LandingView }) {
             <div className="cj-hero-grid">
               <div className="cj-rise">
                 <span className="cj-pill-eyebrow">
-                  <i aria-hidden="true" />A market-thesis network on Solana
+                  <i aria-hidden="true" />A feed of arguments about Solana tokens
                 </span>
                 <h1>A Take is a claim that names what would disprove it.</h1>
                 <p className="cj-lede">
-                  Token Commons keeps a live feed of Solana tokens where every argument carries a stance, a
-                  horizon, an invalidation condition and the evidence it rests on. When the horizon arrives,
-                  the claim is scored against the metric it declared — not against how many people agreed
-                  with it.
+                  Each Take says which way a token will move, by when, and what would prove it wrong. On that
+                  date the software scores it against the number it named — never against how many people
+                  agreed with it.
                 </p>
                 <div className="cj-ctas">
                   <a className="cj-btn cj-btn-primary" href="/tokens">
@@ -72,7 +71,7 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                 </div>
                 <div className="cj-hero-sub">
                   <span>No custody</span>
-                  <span>No share prices</span>
+                  <span>Amounts are notional</span>
                   <span>Every figure dated</span>
                 </div>
               </div>
@@ -105,7 +104,7 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                 <span className="cj-x">
                   instruments in the stored universe — {view.facts.equities} tokenized{" "}
                   {view.facts.equities === 1 ? "equity" : "equities"} and {view.facts.crypto} crypto{" "}
-                  {view.facts.crypto === 1 ? "contrast" : "contrasts"}
+                  {view.facts.crypto === 1 ? "token" : "tokens"}
                   {/* A stored token whose latest read could not be used is neither an
                       equity nor a contrast. Counting it in the total and not in the
                       breakdown made the sentence add up to less than its own first
@@ -118,7 +117,7 @@ export function LandingPageBody({ view }: { view: LandingView }) {
               <div className="cj-f">
                 <span className="cj-n">{view.facts.rakePct}%</span>
                 <span className="cj-x">
-                  rake on the notional losing side, credited to a named ledger account
+                  rake taken from the notional losing side at settlement, credited to a named ledger account
                 </span>
               </div>
               <div className="cj-f">
@@ -139,12 +138,13 @@ export function LandingPageBody({ view }: { view: LandingView }) {
             <Rail
               head={
                 <>
-                  <p className="cj-eyebrow">01 · The system</p>
-                  <h2>Four archetypes. One material.</h2>
+                  <p className="cj-eyebrow">01 · Reading the page</p>
+                  <h2>Four cards, four jobs.</h2>
                   <p className="cj-lede">
-                    Claim, Instrument, Dossier, Index entry — one anatomy each, one ceramic underneath all
-                    four. The rail is the system exhibit: the widths are a ladder (404 · 306 · 352 · 272), not
-                    a free choice.
+                    Everything on this page is one of these four. A claim makes an argument. An instrument
+                    shows the price that argument is about. A dossier is the argument&rsquo;s permanent
+                    record. An index entry is the token, and the market that carries it. They are cut from
+                    one material, so the shape tells you what you are holding before you read a word.
                   </p>
                 </>
               }
@@ -265,12 +265,12 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                 <h2>The feed is an argument, not a list.</h2>
                 <p className="cj-lede">
                   {view.feed.length === 0
-                    ? "No Take is stored in this environment, so there is no feed to read. The page would carry the predicate each Take compiled to and the horizon it will be judged on."
+                    ? "No Take is stored in this environment, so there is no feed to read. The page would show the check the software runs against each Take and the date it runs it."
                     : `${
                       view.takeTotal > view.feed.length
                         ? `${view.feed.length} of ${view.takeTotal} Takes`
                         : `${view.feed.length} Takes`
-                    }, each carrying the predicate it compiled to and the horizon it will be judged on, so the feed can be read as a set of bets rather than a set of opinions.`}
+                    }, newest first. The first card is the most discussed Take that still has something to be scored against. Each card shows the check the software will run against it and the date it will be judged on. The counts underneath say how many people endorsed or challenged it, and they never decide the verdict.`}
                 </p>
               </div>
             </div>
@@ -303,12 +303,12 @@ export function LandingPageBody({ view }: { view: LandingView }) {
           <section className="cj-sec" id="basis">
             <div className="cj-sechead">
               <div className="cj-l">
-                <p className="cj-eyebrow">03 · Wrapper basis</p>
-                <h2>One equity, two issuers, two prices.</h2>
+                <p className="cj-eyebrow">03 · Two wrappers, one share</p>
+                <h2>One share, two tokens, two prices.</h2>
                 <p className="cj-lede">
                   {view.basis
-                    ? `Two issuers wrap the same ${view.basis.underlying} shares on Solana. The gap between them is not a disagreement about the company — it is the only figure on this page you can measure twice.`
-                    : "No equity has two wrappers with a stored price in this environment, so there is no basis to measure and this section says so rather than inventing a pair."}
+                    ? `${view.basis.a.symbol} and ${view.basis.b.symbol} come from two different issuers. Each holds ${view.basis.underlying} shares in custody and mints a token against them, so a token from either issuer is a claim on the same share. They should trade at the same price. The gap between them is the basis.`
+                    : "No equity in this environment has two wrappers with a stored price, so there is no gap to measure. This section says so rather than inventing a pair."}
                 </p>
               </div>
             </div>
@@ -360,10 +360,16 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                       {wrapperBasisNote(view.basis.a, view.basis.b, view.basis.underlying)}
                     </p>
                     <p>
-                      Both tokens trade on-chain around the clock; {view.basis.underlying} shares only trade in
-                      US market hours, {US_MARKET_SESSION} on market days, and sit still while the tokens keep
-                      trading. Every daily figure on this page is measured on the on-chain day, {ONCHAIN_DAY_CLOCK}
-                      {" — "}not on an equity session.
+                      A basis is not a share price. It measures the two tokens against each other, not either
+                      of them against {view.basis.underlying}, and it is the one figure on this page you can
+                      check with nothing more than the two prices above. What causes it is a real argument:
+                      the two issuers differ on custody, on how readily you can redeem, on how deep each
+                      market runs, and on who you would trust to hand over the shares. A contested claim that
+                      two numbers can settle is the kind of thing this network exists to record.
+                    </p>
+                    <p>
+                      Every daily figure here is measured on the on-chain day, {ONCHAIN_DAY_CLOCK}, not on an
+                      equity session.
                     </p>
                     <p
                       style={{
@@ -393,14 +399,26 @@ export function LandingPageBody({ view }: { view: LandingView }) {
           </section>
 
           <section className="cj-sec" id="settlement">
+            <div className="cj-sechead">
+              <div className="cj-l">
+                <p className="cj-eyebrow">04 · Settlement</p>
+                <h2>What happens when the deadline arrives.</h2>
+                <p className="cj-lede">
+                  The software scores a Take at its horizon and splits whatever sits in the notional pot
+                  between the side that was right and the side that was wrong, taking a {view.facts.rakePct}%
+                  rake from the losers. The entry below posts one such settlement, so every amount can be
+                  followed to where it went.
+                </p>
+              </div>
+            </div>
             <div className="cj-card cj-settle">
               <div>
-                <p className="cj-eyebrow">04 · Settlement</p>
-                <h2>The rake has a destination you can name.</h2>
+                <p className="cj-eyebrow">The ledger entry</p>
+                <h3>The rake has a destination you can name.</h3>
                 <div className="cj-copy">
                   <p>
                     A settlement debits the pot once and credits the payouts, the refunds and the{" "}
-                    {view.facts.rakePct}% rake — so the entry sums to zero. Nothing appears at the vault that
+                    {view.facts.rakePct}% rake, so the entry sums to zero. Nothing appears at the vault that
                     did not leave the pool.
                   </p>
                   <p>
@@ -436,8 +454,8 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                 <p className="cj-eyebrow">05 · Method</p>
                 <h2>How a claim becomes a verdict.</h2>
                 <p className="cj-lede">
-                  Four movements, each with a rule the software enforces rather than asks for. The point of
-                  the sequence is that nothing in it can be won by being popular.
+                  Four steps, each enforced by the software rather than promised by it. The point of the
+                  sequence is that no step can be won by being popular.
                 </p>
               </div>
             </div>
@@ -446,24 +464,26 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                 <div className="cj-n">01</div>
                 <h3>Publish a claim</h3>
                 <p>
-                  A Take names a stance, a horizon and at least one condition that would disprove it. A Take
-                  without them is refused at the route, not stored with an empty list.
+                  A Take has to name which way the token will move, the date it will be judged, and at least
+                  one condition that would prove it wrong. The route rejects a Take without them, so an empty
+                  claim never gets stored.
                 </p>
               </div>
               <div className="cj-method-row">
                 <div className="cj-n">02</div>
                 <h3>Endorse, challenge, fork</h3>
                 <p>
-                  Endorsement is a display figure and never an input to a verdict. A fork is a new Take with
-                  its own baseline and horizon; the parent is never rewritten.
+                  Endorsements are counted, shown, and never enter the verdict. A challenge is an argument
+                  that the claim is wrong. A fork is a new Take with its own baseline and its own date; the
+                  parent is never rewritten.
                 </p>
               </div>
               <div className="cj-method-row">
                 <div className="cj-n">03</div>
                 <h3>Evaluate at the horizon</h3>
                 <p>
-                  Scored against the metric the Take declared, at the value the horizon names — not at
-                  evaluation time.{" "}
+                  Scored against the metric the Take named, at the value that metric held on the deadline, not
+                  at whatever it reads when someone runs the check.{" "}
                   {view.featured?.predicate.kind === "compiled" ? (
                     <span className="cj-pred">{view.featured.predicate.summary}</span>
                   ) : null}
@@ -473,7 +493,7 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                 <div className="cj-n">04</div>
                 <h3>Attest the record</h3>
                 <p>
-                  The immutable fields are canonicalised and hashed, so any reader can recompute the
+                  The fields that can never change are hashed together, so any reader can recompute the
                   commitment without trusting the server that served it.
                 </p>
               </div>
@@ -484,8 +504,8 @@ export function LandingPageBody({ view }: { view: LandingView }) {
             <div>
               <h2>Read a Take. Then disagree with it.</h2>
               <p className="cj-lede">
-                Every argument on the feed carries a falsifier, a date it will be judged on and a hash that
-                outlives the app that served it.
+                Every Take on the feed names what would prove it wrong, the date it gets judged, and a hash of
+                its own text that anyone can recompute.
               </p>
               <div className="cj-ctas">
                 <a className="cj-btn cj-btn-primary" href="/tokens">
@@ -501,10 +521,10 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                 <span>Ledger</span> <em>See the vault →</em>
               </a>
               <a href="#basis">
-                <span>Basis</span> <em>Measure two wrappers →</em>
+                <span>Two wrappers</span> <em>Measure the gap →</em>
               </a>
               <a href="#universes">
-                <span>System</span> <em>The four archetypes →</em>
+                <span>The cards</span> <em>What each one is for →</em>
               </a>
             </div>
           </div>

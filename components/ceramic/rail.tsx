@@ -95,7 +95,7 @@ export function Rail({ head, children }: { head: ReactNode; children: ReactNode 
 
       <div className="cj-wrap-wide">
         <div className="cj-railwrap">
-          <div className="cj-rail" ref={railRef} tabIndex={0} role="region" aria-label="Card archetypes">
+          <div className="cj-rail" ref={railRef} tabIndex={0} role="region" aria-label="The four cards">
             {children}
           </div>
           <div className="cj-railprog" aria-hidden="true">

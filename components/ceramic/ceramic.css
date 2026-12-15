@@ -424,6 +424,9 @@ body:has(.ceramic) {
   position: relative;
   padding: 4px 0;
   transition: color 0.18s ease;
+  /* A nav label that breaks across two lines stops being a label. The bar
+     tightens its own gaps rather than letting "One share, two prices" wrap. */
+  white-space: nowrap;
 }
 .ceramic .cj-navlinks a:hover {
   color: var(--ink);
@@ -568,55 +571,62 @@ body:has(.ceramic) {
   color: var(--ink-3);
 }
 
-/* the stage: a fixed 700×470 miniature of the real feed, scaled to fit */
+/* The stage: a fixed 700×470 miniature of the real feed, scaled to fit the
+   column it is given.
+
+   The scale is derived from that column's own width — `100cqw / 722px`, where
+   722 is the 700px shell plus the 22px the floating instrument overhangs its
+   right edge — rather than picked per breakpoint. The previous ladder named four
+   scales (1 · 0.9 · 0.82 · 0.74) and could only be right at the widths it named:
+   between them the miniature was narrower than its column, which is the empty
+   floor on the right of the hero. Under 1180 it stayed at 0.9 inside a column
+   three times that wide, so the same floor sat beside the copy.
+
+   Dividing a length by a length to get the scale factor is CSS typed arithmetic
+   (Chrome 140, Safari 26, Firefox 158). The four-step ladder below is the
+   fallback for engines that cannot compute it: it keeps every width that shipped
+   before doing exactly what it did before, and the rule that follows overrides
+   it wherever the exact scale is available. */
 .ceramic .cj-stage {
   position: relative;
-  height: 520px;
+  width: 100%;
   min-width: 0;
+  /* 700 × 470 of miniature, plus the contact ellipse to y≈510 */
+  aspect-ratio: 722 / 520;
+  container-type: inline-size;
 }
 .ceramic .cj-stage-inner {
-  position: relative;
+  position: absolute;
+  left: 0;
+  top: 0;
   width: 700px;
   height: 470px;
   transform-origin: top left;
+  transform: scale(0.9);
 }
-
-/* The two-column hero gives the stage `1fr`, which falls below the miniature's
-   own 700px + the 22px the floating card overhangs at any viewport under 1366 —
-   so at 1280 the shell's right edge, its filter chips and the floating
-   instrument were cut off at the page edge. Each step below is the largest
-   scale that keeps 700 × s + 22 inside the column it is given; the band stops
-   where the single-column layout (1180) takes over. */
-@media (max-width: 1365px) and (min-width: 1181px) {
-  .ceramic .cj-stage-inner {
-    transform: scale(0.9);
-  }
-  .ceramic .cj-stage {
-    height: 473px;
-  }
-}
-@media (max-width: 1303px) and (min-width: 1181px) {
-  .ceramic .cj-stage-inner {
-    transform: scale(0.82);
-  }
-  .ceramic .cj-stage {
-    height: 435px;
-  }
-}
-@media (max-width: 1243px) and (min-width: 1181px) {
+@media (min-width: 1181px) {
   .ceramic .cj-stage-inner {
     transform: scale(0.74);
   }
-  .ceramic .cj-stage {
-    height: 398px;
+}
+@media (min-width: 1244px) {
+  .ceramic .cj-stage-inner {
+    transform: scale(0.82);
   }
 }
-@media (max-width: 1188px) and (min-width: 1181px) {
+@media (min-width: 1304px) {
   .ceramic .cj-stage-inner {
-    transform: scale(0.7);
+    transform: scale(0.9);
   }
-  .ceramic .cj-stage {
-    height: 379px;
+}
+@media (min-width: 1366px) {
+  .ceramic .cj-stage-inner {
+    transform: scale(1);
+  }
+}
+@supports (transform: scale(calc(100cqw / 722px))) {
+  .ceramic .cj-stage-inner {
+    transform: scale(calc(100cqw / 722px));
   }
 }
 .ceramic .cj-glow {
@@ -1877,6 +1887,14 @@ body:has(.ceramic) {
   max-width: 18ch;
   margin-top: 14px;
 }
+/* The section head above this card already carries the section's h2, so the
+   card's own line is an h3 at a size that still leads its column. */
+.ceramic .cj-settle h3 {
+  font-size: 30px;
+  line-height: 1.1;
+  max-width: 20ch;
+  margin-top: 14px;
+}
 .ceramic .cj-settle .cj-copy {
   margin-top: 20px;
   font-size: 14.5px;
@@ -2191,19 +2209,34 @@ body:has(.ceramic) {
   }
 }
 @media (max-width: 1180px) {
-  .ceramic .cj-hero-grid {
-    grid-template-columns: 1fr;
+  /* The bar carries five section labels and a primary action. Between 901 and
+     1180 the secondary "Read the method" link is the one that gives way: the
+     hero below it says the same thing in its own CTA, and the section it points
+     at is the fifth label in the bar. */
+  .ceramic .cj-navright .cj-signin {
+    display: none;
+  }
+  .ceramic .cj-nav-in {
     gap: 24px;
+  }
+  .ceramic .cj-navlinks {
+    gap: 20px;
+    font-size: 12.5px;
+  }
+  .ceramic .cj-hero-grid {
+    /* The miniature cannot keep its desktop size beside a 520px copy column,
+       but it can keep its place beside the copy: the copy narrows and the stage
+       takes the rest of the measure, so neither column is empty. Stacking here
+       left the whole right half of the hero as floor above the picture. */
+    grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+    gap: 36px;
     min-width: 0;
   }
   .ceramic .cj-hero-grid > * {
     min-width: 0;
   }
-  .ceramic .cj-stage {
-    height: 430px;
-  }
-  .ceramic .cj-stage-inner {
-    transform: scale(0.9);
+  .ceramic .cj-hero h1 {
+    font-size: 52px;
   }
   /* At 0.9 the dark object's -96px offset became -86px, which pushed 46px of it
      past the left edge of the page: its label, its figure and the "notional — no
@@ -2223,6 +2256,27 @@ body:has(.ceramic) {
   }
 }
 
+/* Below a 1024 viewport the copy and a legible miniature no longer fit side by
+   side, so the hero stacks. The stage keeps the whole measure, and its scale is
+   derived from that measure, so the picture below the copy fills it. */
+@media (max-width: 1023px) {
+  .ceramic .cj-hero-grid {
+    grid-template-columns: 1fr;
+    gap: 32px;
+  }
+  .ceramic .cj-hero h1 {
+    font-size: 46px;
+  }
+  /* The dark object's -96px offset is measured against the 700px miniature, so
+     it scales with the picture down to a few pixels and stops reading as an
+     overhang. Worse, the page gutter is only 20–40px wide here, so a scaled
+     -96 pushed the card's own label past the left edge and cut it. At this size
+     the card sits on the miniature's bottom-left corner instead. */
+  .ceramic .cj-float-a {
+    left: -6px;
+  }
+}
+
 @media (max-width: 760px) {
   .ceramic .cj-wrap,
   .ceramic .cj-wrap-wide,
@@ -2239,15 +2293,7 @@ body:has(.ceramic) {
     padding-top: 40px;
   }
   .ceramic .cj-stage {
-    height: 296px;
     margin: 12px 0 0 0;
-    overflow: hidden;
-  }
-  .ceramic .cj-stage-inner {
-    transform: scale(0.56) translate(56px, 0);
-  }
-  .ceramic .cj-float-a {
-    left: -56px;
   }
   /* the rail keeps the ladder's order at a mobile scale; the next card is
      still cut by the viewport edge, which is the whole point of the rail */
