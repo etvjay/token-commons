@@ -10,6 +10,7 @@ import {
   type TakeCounts,
 } from "./counts";
 import { compileForecast } from "./compile-forecast";
+import { deSlug } from "./record-labels";
 import { buildAttestTakeArgs, toHex } from "./attestation";
 import {
   buildWrapperComparison,
@@ -263,11 +264,11 @@ export function predicateOf(
   take: { forecast_spec_json: string | null; horizon_at: string; created_at: string },
 ): LandingTake["predicate"] {
   if (!take.forecast_spec_json) {
-    return { kind: "not_evaluable", summary: "no forecast declared (not_evaluable)" };
+    return { kind: "not_evaluable", summary: "no forecast declared" };
   }
   const spec = parseJsonColumn<ForecastSpec>(take.forecast_spec_json);
   if (!spec) {
-    return { kind: "not_evaluable", summary: "forecast unreadable (not_evaluable)" };
+    return { kind: "not_evaluable", summary: "forecast unreadable" };
   }
   const horizon = Date.parse(take.horizon_at);
   const created = Date.parse(take.created_at);
@@ -276,7 +277,8 @@ export function predicateOf(
     : 1;
   const compiled = compileForecast(spec, declaredDays);
   if (!compiled.ok) {
-    return { kind: "not_evaluable", summary: `did not compile (${compiled.code})` };
+    // The code is a schema value ("unit_mismatch"); the card prints it as words.
+    return { kind: "not_evaluable", summary: `did not compile: ${deSlug(compiled.code).toLowerCase()}` };
   }
   return { kind: "compiled", summary: compiled.predicate.summary };
 }

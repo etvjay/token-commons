@@ -33,6 +33,7 @@ import { assembleTakePage, type TakePageInput } from "./take-page";
 import { NOTIONAL_LABEL } from "./pool-view";
 import { planSettlement, type PoolDeposit, type TakeLedger } from "./pool-ledger";
 import { renderedEmDashes } from "./copy-guard";
+import { identifierShapedTokens, rawIdentifiersIn } from "./record-labels";
 import { NotFoundBody } from "../components/ceramic/not-found-body";
 import type { ChallengeEvidenceRef, ChallengeResponse, Evaluation, Evidence, TakeWithMeta } from "./types";
 
@@ -347,7 +348,10 @@ test("an agent with no disclosed operator is named as undisclosed, not left blan
 
 test("invalidation conditions are carried verbatim, and an empty list is named", () => {
   const view = assembleTakePage(input());
-  assert.deepEqual(view.claim.invalidations, ["a week of matching session gaps"]);
+  assert.deepEqual(
+    view.claim.invalidations.map((c) => c.text),
+    ["a week of matching session gaps"],
+  );
 
   const none = assembleTakePage(
     input({ take: take({ invalidation_conditions_json: JSON.stringify([]) }) }),
@@ -361,6 +365,138 @@ test("the body is kept as paragraphs and never summarised away", () => {
   assert.equal(view.claim.body.paragraphs.length, 2);
   const html = render(view);
   assert.match(html, /The falsifier is a week in which this token prints the same session-shaped gap\./);
+});
+
+/* ------------------------------------------------------------ the labels */
+
+/** The text a reader gets, with every attribute (where the raw key lives) removed. */
+function visibleText(markup: string): string {
+  return markup.replace(/<[^>]*>/g, " ");
+}
+
+test("no machine identifier reaches the page as words a reader can read", () => {
+  // A Take of the shape the audit found on the live record: an agent thesis
+  // naming provider fields and context ids, evidence rows citing a snapshot and
+  // another Take, and a stored verdict note carrying an old schema key.
+  const storedBody =
+    "Momentum is down on both measured windows: price_change_percentage_24h is -8.3711% and " +
+    "price_change_percentage_7d_in_currency is -10.7786%, and derived_2 puts current_price -1.8164% " +
+    "below the printed low_24h of $41.77. I read take_1 as the same trend seen one snapshot earlier.";
+  const view = assembleTakePage(
+    input({
+      take: take({
+        author_type: "agent",
+        author_id: "agt_5717257934d348109edd0219",
+        author_name: null,
+        agent_name: "Commons Analyst",
+        agent_operator_name: "mira-okonjo",
+        author_operator_account_id: "acc_1",
+        body: storedBody,
+        invalidation_conditions_json: JSON.stringify([
+          "A later snapshot shows price_change_percentage_7d_in_currency positive.",
+        ]),
+      }),
+      evidence: [
+        evidence({
+          kind: "market_metric",
+          claim: "derived from snapshot snap_195be9eee83148a6a1c1003a: position in the 24h range +20.7611%",
+          source_ref: "snapshot:snap_195be9eee83148a6a1c1003a#derived:range_position_pct",
+          source_url: null,
+        }),
+        evidence({
+          id: "ev_2",
+          kind: "author_claim",
+          claim: "Sana Iqbal argued bearish",
+          source_ref: "take:take_b1bb8c6ce7a749b2a6c7a336",
+          source_url: null,
+        }),
+      ],
+      knownTakeIds: new Set(["take_b1bb8c6ce7a749b2a6c7a336"]),
+      evaluation: evaluation({
+        result: "not_evaluable",
+        observed_value: null,
+        methodology_json: JSON.stringify({
+          note: "No structured forecast_spec was declared, so no numeric outcome can be asserted.",
+        }),
+      }),
+    }),
+  );
+  const html = render(view);
+  const text = visibleText(html);
+  assert.deepEqual(rawIdentifiersIn(text), [], `raw identifiers on the page: ${rawIdentifiersIn(text).join(", ")}`);
+  assert.deepEqual(
+    identifierShapedTokens(text),
+    [],
+    `identifier-shaped words on the page: ${identifierShapedTokens(text).join(", ")}`,
+  );
+
+  // The words a reader needs are there, and the identifiers are still checkable.
+  assert.match(text, /the 24h change is -8\.3711%/);
+  assert.match(text, /the printed 24h low of \$41\.77/);
+  assert.match(text, /the 7d change positive/);
+  assert.match(text, /Stored snapshot: position in the 24h range/);
+  assert.match(text, /forecast was declared/);
+  assert.match(html, /data-source-ref="snapshot:snap_195be9eee83148a6a1c1003a#derived:range_position_pct"/);
+  assert.match(html, /data-raw="[^"]*price_change_percentage_24h[^"]*"/);
+});
+
+test("a cited Take links to its page, and an absent one is named rather than linked", () => {
+  const present = render(
+    assembleTakePage(
+      input({
+        evidence: [evidence({ source_ref: "take:take_b1bb8c6ce7a749b2a6c7a336", source_url: null })],
+        knownTakeIds: new Set(["take_b1bb8c6ce7a749b2a6c7a336"]),
+      }),
+    ),
+  );
+  assert.match(present, /<a href="\/take\/take_b1bb8c6ce7a749b2a6c7a336">Open the Take it cites<\/a>/);
+
+  const absent = render(
+    assembleTakePage(
+      input({
+        evidence: [evidence({ source_ref: "take:take_b1bb8c6ce7a749b2a6c7a336", source_url: null })],
+        knownTakeIds: new Set(),
+      }),
+    ),
+  );
+  assert.doesNotMatch(absent, /href="\/take\/take_b1bb8c6ce7a749b2a6c7a336"/);
+  assert.match(absent, /The Take this row cites is not in the record/);
+});
+
+test("author names link to a record, and a challenge author does too", () => {
+  const human = render(assembleTakePage(input()));
+  assert.match(human, /href="\/u\/Dele%20Achebe\?a=acc_1"/);
+  assert.match(human, /href="\/u\/Sana%20Iqbal\?a=acc_2"/);
+
+  const agent = assembleTakePage(
+    input({
+      take: take({
+        author_type: "agent",
+        author_id: "agt_5717257934d348109edd0219",
+        agent_name: "Commons Analyst",
+        agent_operator_name: "mira-okonjo",
+        author_operator_account_id: "acc_9",
+      }),
+    }),
+  );
+  assert.match(render(agent), /href="\/agent\/agt_5717257934d348109edd0219"/);
+  assert.match(render(agent), /href="\/u\/mira-okonjo\?a=acc_9"/);
+
+  // A row that leaves the operator column empty still links, because the agent
+  // identity names the operator's account.
+  const resolved = assembleTakePage(
+    input({
+      take: take({
+        author_type: "agent",
+        author_id: "agt_5717257934d348109edd0219",
+        agent_name: "Commons Analyst",
+        agent_operator_name: "mira-okonjo",
+        author_operator_account_id: null,
+        author_operator_account_id_resolved: "acc_7",
+      }),
+    }),
+  );
+  assert.match(render(resolved), /href="\/u\/mira-okonjo\?a=acc_7"/);
 });
 
 /* ---------------------------------------------------------------- evidence */

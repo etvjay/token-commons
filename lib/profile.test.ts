@@ -4,6 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { identifierShapedTokens, rawIdentifiersIn } from "./record-labels";
 import type { PoolClient } from "pg";
 import { newDb } from "pg-mem";
 import {
@@ -18,6 +19,7 @@ import {
   recordLedger,
   recordSentence,
   type ProfileAccountRow,
+  type ProfileTakeRow,
 } from "./profile";
 import { ProfilePageBody, SharedHandleBody } from "../components/ceramic/profile-page-view";
 
@@ -284,8 +286,18 @@ async function seedRecord(seeded: Seeded): Promise<void> {
   await client.query(
     "INSERT INTO take_endorsements (take_id, account_id) VALUES ('t_met','acc_other'),('t_open','acc_other')",
   );
+  // Somebody else's Take, so a challenge on it belongs in the list of engagement.
   await client.query(
-    "INSERT INTO take_challenges (id, take_id, author_type, author_id, body, created_at) VALUES ('chl_1','t_open','human','acc_owner','A specific objection.','2026-12-10T00:00:00Z')",
+    "INSERT INTO accounts (id, display_name, created_at) VALUES ('acc_quiet','sana-iqbal','2026-11-05T09:00:00Z')",
+  );
+  await addTake(client, { id: "t_other", authorId: "acc_quiet", status: "open", forecast: SPEC, daysAgo: 3, horizonInDays: 9 });
+  await client.query(
+    "INSERT INTO take_challenges (id, take_id, author_type, author_id, body, created_at) VALUES ('chl_1','t_other','human','acc_owner','A specific objection.','2026-12-10T00:00:00Z')",
+  );
+  // A challenge to this account's own Take, which the section that says
+  // "challenges on other people's Takes" must not list.
+  await client.query(
+    "INSERT INTO take_challenges (id, take_id, author_type, author_id, body, created_at) VALUES ('chl_self','t_open','human','acc_owner','Arguing with myself.','2026-12-11T00:00:00Z')",
   );
   // A fork by the owner, so the list has to name its parent.
   await addTake(client, { id: "t_fork", status: "open", forecast: SPEC, daysAgo: 1, horizonInDays: 20 });
@@ -337,9 +349,13 @@ test("the counts are exact against a seeded database with known outcomes", async
   const fork = read.view.own.find((t) => t.id === "t_fork");
   assert.equal(fork?.forkOf?.title, "Take t_open");
 
-  // A challenge authored by the account is on the record with its Take.
+  // A challenge authored by the account is on the record with the Take it answers.
   assert.equal(read.view.challenges.length, 1);
-  assert.equal(read.view.challenges[0].takeId, "t_open");
+  assert.equal(read.view.challenges[0].takeId, "t_other");
+  assert.ok(
+    !read.view.challenges.some((c) => c.takeId === "t_open"),
+    "a challenge to the account's own Take is not listed as engagement with somebody else",
+  );
 });
 
 test("the page prints the verdict and the condition it was scored against", async () => {
@@ -473,7 +489,7 @@ test("a list longer than one page says it is the newest slice, not the total", a
   for (let i = 0; i < 20; i += 1) {
     await seeded.client.query(
       `INSERT INTO take_challenges (id, take_id, author_type, author_id, body, created_at)
-       VALUES ($1,'t_open','human','acc_owner','Another objection.','2026-12-1${i % 10}T00:00:00Z')`,
+       VALUES ($1,'t_other','human','acc_owner','Another objection.','2026-12-1${i % 10}T00:00:00Z')`,
       [`chl_more_${i}`],
     );
   }
@@ -520,4 +536,144 @@ test("assembling a record needs no database, so every state has a fixture", () =
   const html = renderToStaticMarkup(createElement(ProfilePageBody, { view }));
   assert.match(html, /An account with no handle/);
   assert.doesNotMatch(html, /\u2014/);
+});
+
+test("no machine identifier reaches the profile as words a reader can read", () => {
+  const takeRow = (over: Partial<ProfileTakeRow> = {}): ProfileTakeRow => ({
+    id: "t_label",
+    title: "The rotation is positioning, not a re-rating",
+    status: "resolved",
+    stance: "neutral",
+    horizonAt: "2026-12-13T12:00:00.000Z",
+    createdAt: "2026-11-25T12:00:00.000Z",
+    parentTakeId: null,
+    versionOfTakeId: null,
+    tokenSymbol: "GOOGLx",
+    tokenNetwork: "solana-mainnet-beta",
+    tokenAddress: "mint",
+    // A spec written before the registry named it, so the id is all the row holds.
+    forecastSpec: { metric: "market_cap_rank", operator: "<=", target: 60, quote_unit: "USD" },
+    forecastCompiled: null,
+    verdict: {
+      result: "not_evaluable",
+      observedValue: null,
+      baselineValue: null,
+      evaluatedAt: "2026-12-15T15:04:00.000Z",
+      policy: "tc-eval-2",
+      metric: "market_cap_rank",
+      target: "<= 60 USD",
+      note: "No structured forecast_spec was declared, so no numeric outcome can be asserted.",
+    },
+    endorsements: 0,
+    agentEndorsements: 0,
+    challenges: 0,
+    forks: 0,
+    depositCount: 0,
+    potNotional: null,
+    agentName: null,
+    hidden: null,
+    ...over,
+  });
+
+  const view = assembleProfile({
+    account: {
+      id: "acc_label",
+      display_name: "mira-okonjo",
+      created_at: "2026-11-05T09:00:00.000Z",
+      publish_activity: false,
+      status: "active",
+    },
+    address: null,
+    viewerAccountId: null,
+    ownTakes: [takeRow()],
+    agentTakes: [takeRow({ id: "t_agent_label", agentName: "Commons Analyst" })],
+    agents: [{ id: "agt_5717257934d348109edd0219", name: "Commons Analyst", kind: "internal" }],
+    parentTitles: new Map(),
+    challenges: [],
+    challengesTruncated: false,
+    stakes: [],
+    paper: [],
+    stakesTruncated: false,
+    paperTruncated: false,
+    nowMs: NOW,
+  });
+
+  const html = renderToStaticMarkup(createElement(ProfilePageBody, { view }));
+  const text = html.replace(/<[^>]*>/g, " ");
+  assert.deepEqual(rawIdentifiersIn(text), [], `raw identifiers on the page: ${rawIdentifiersIn(text).join(", ")}`);
+  assert.deepEqual(
+    identifierShapedTokens(text),
+    [],
+    `identifier-shaped words on the page: ${identifierShapedTokens(text).join(", ")}`,
+  );
+  assert.match(text, /Market cap rank at most 60 USD/);
+  assert.match(text, /forecast was declared/);
+  assert.match(text, /Not evaluable/);
+  // The agent's name leads to its page.
+  assert.match(html, /href="\/agent\/agt_5717257934d348109edd0219"/);
+  // The stored note survives where a reader can still check it.
+  assert.match(html, /data-note="No structured forecast_spec was declared/);
+});
+
+test("a count of Takes that could not be scored reads as one sentence either way", () => {
+  const view = assembleProfile({
+    account: {
+      id: "acc_one",
+      display_name: null,
+      created_at: "2026-12-01T00:00:00.000Z",
+      publish_activity: false,
+      status: "active",
+    },
+    address: null,
+    viewerAccountId: null,
+    ownTakes: [
+      {
+        id: "t_single",
+        title: "A claim nobody could score",
+        status: "resolved",
+        stance: "neutral",
+        horizonAt: "2026-12-13T12:00:00.000Z",
+        createdAt: "2026-11-25T12:00:00.000Z",
+        parentTakeId: null,
+        versionOfTakeId: null,
+        tokenSymbol: "GOOGLx",
+        tokenNetwork: "solana-mainnet-beta",
+        tokenAddress: "mint",
+        forecastSpec: null,
+        forecastCompiled: null,
+        verdict: {
+          result: "not_evaluable",
+          observedValue: null,
+          baselineValue: null,
+          evaluatedAt: "2026-12-15T15:04:00.000Z",
+          policy: "tc-eval-2",
+          metric: "price_usd",
+          target: "<= 1 USD",
+          note: null,
+        },
+        endorsements: 0,
+        agentEndorsements: 0,
+        challenges: 0,
+        forks: 0,
+        depositCount: 0,
+        potNotional: null,
+        agentName: null,
+        hidden: null,
+      },
+    ],
+    agentTakes: [],
+    agents: [],
+    parentTitles: new Map(),
+    challenges: [],
+    challengesTruncated: false,
+    stakes: [],
+    paper: [],
+    stakesTruncated: false,
+    paperTruncated: false,
+    nowMs: NOW,
+  });
+  const html = renderToStaticMarkup(createElement(ProfilePageBody, { view }));
+  const text = html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+  assert.match(text, /The 1 Take that could not be scored is 1 not evaluable/);
+  assert.doesNotMatch(text, /The 1 that could not be scored are/);
 });

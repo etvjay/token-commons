@@ -7,8 +7,10 @@ import { REPORT_REASONS, REPORT_REASON_LABEL } from "@/lib/reports";
 import { getTakeAttestation } from "@/lib/attestation-store";
 import { marketForToken, priceSeriesForToken } from "@/lib/market";
 import { ledgerForTake } from "@/lib/pool-ledger";
+import { citedTakeIds } from "@/lib/take-page";
 import {
   agentById,
+  existingTakeIds,
   getEvaluation,
   getRevisionOf,
   getSnapshot,
@@ -76,6 +78,8 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
     liveHideFor("take", take.id),
   ]);
 
+  const citedTakes = await existingTakeIds(citedTakeIds(evidence));
+
   const baselineParsed = baseline
     ? parseJsonColumn<{ current_price?: number | null }>(baseline.payload_json)
     : null;
@@ -111,6 +115,7 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
     ledger,
     attestation,
     viewer: { accountId, endorsed: viewerEndorsed, canRespondToChallenges },
+    knownTakeIds: citedTakes,
     market: {
       priceUsd: market.payload?.current_price ?? null,
       retrievedAt: market.retrievedAt,

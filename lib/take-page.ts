@@ -8,6 +8,12 @@ import type { TakeLedger } from "./pool-ledger";
 import { horizonLabel } from "./landing";
 import { POPULATION_WORD, marketPopulation, samePopulation } from "./market-population";
 import { isoDate, pct, relativeTime, usd } from "./format";
+import {
+  enumWordOrRaw,
+  humaniseText,
+  sourceRefView,
+  type SourceRefView,
+} from "./record-labels";
 
 /**
  * The Take page's view model.
@@ -38,9 +44,23 @@ import { isoDate, pct, relativeTime, usd } from "./format";
 
 /* ------------------------------------------------------------------ types */
 
+/** Text as it is shown, with the bytes it was stored as. */
+export interface RenderedText {
+  /** What the reader sees. */
+  text: string;
+  /** The stored string, kept for a `data-` attribute when the two differ. */
+  raw: string;
+}
+
 export interface TakeClaimBody {
-  /** Verbatim body paragraphs. Never reflowed into a summary on this page. */
-  paragraphs: string[];
+  /**
+   * Body paragraphs in the author's words. Never reflowed into a summary.
+   *
+   * A machine identifier inside an agent's prose (a provider field name, a
+   * context id) is read out in English, and the stored bytes travel beside it so
+   * the page can keep them in a `data-raw` attribute.
+   */
+  paragraphs: RenderedText[];
 }
 
 export interface TakeForecastRow {
@@ -74,8 +94,12 @@ export interface TakeHorizonView {
 export interface TakeAuthorView {
   type: "human" | "agent";
   name: string;
+  /** Where the author's own record lives. Null when the account has no handle and no agent page. */
+  href: string | null;
   /** §11 operator disclosure for agents; null for a person. */
   operator: string | null;
+  /** Where the operator's record lives, when the agent's operator is named. */
+  operatorHref: string | null;
   /** What the reader needs to know about who wrote this. */
   disclosure: string;
 }
@@ -94,18 +118,19 @@ export interface TakeClaimView {
   publishedLabel: string;
   horizon: TakeHorizonView;
   author: TakeAuthorView;
-  invalidations: string[];
+  invalidations: RenderedText[];
   forecast: TakeForecastView;
 }
 
 export interface TakeEvidenceRowView {
   id: string;
-  claim: string;
+  claim: RenderedText;
   kind: string;
   /** "provider metric", "quoted source" or "the author's own claim". */
   nature: string;
   provider: string;
-  sourceRef: string | null;
+  /** The stored reference, read into a label and, where the record can open it, a link. */
+  source: SourceRefView | null;
   sourceUrl: string | null;
   observedAt: string | null;
   retrievedAt: string | null;
@@ -126,8 +151,10 @@ export interface TakeVerdictView {
   baselineReading: string | null;
   evaluatedAt: string;
   policy: string;
-  /** The stored note or reason behind a non-verdict, when there is one. */
+  /** The stored note or reason behind a non-verdict, in words a reader can follow. */
   reason: string | null;
+  /** The stored note verbatim, for a `data-` attribute when the two differ. */
+  reasonRaw: string | null;
 }
 
 export interface TakeEvaluationView {
@@ -147,6 +174,8 @@ export interface TakeEvaluationView {
 export interface TakeChallengeView {
   id: string;
   author: string;
+  /** Where the challenger's record lives. Null when the account has no handle and no agent page. */
+  authorHref: string | null;
   authorType: "human" | "agent";
   at: string;
   body: string;
@@ -166,6 +195,8 @@ export interface TakeForkView {
   id: string;
   title: string;
   author: string;
+  /** Where the fork's author lives, under the same rule as the claim's author. */
+  authorHref: string | null;
   stance: Stance;
   publishedAt: string;
   fixture: boolean;
@@ -288,6 +319,12 @@ export interface TakePageInput {
   attestation: TakeAttestationRow | null;
   viewer: { accountId: string | null; endorsed: boolean; canRespondToChallenges: boolean };
   market: TakePageMarketInput;
+  /**
+   * Take ids the caller has confirmed exist, so an evidence row that cites
+   * another Take links only to a page that will open. Omitted means unknown,
+   * which is treated as "no page to open" rather than a broken link.
+   */
+  knownTakeIds?: ReadonlySet<string>;
   nowMs: number;
 }
 
@@ -335,6 +372,12 @@ function horizonView(horizonAt: string, createdAt: string, nowMs: number): TakeH
   };
 }
 
+/** The operator's profile, with its account id so a shared handle still resolves. */
+function operatorHref(accountId: string | null | undefined, handle: string): string | null {
+  if (!accountId) return null;
+  return `/u/${encodeURIComponent(handle)}?a=${encodeURIComponent(accountId)}`;
+}
+
 function authorView(take: TakeWithMeta): TakeAuthorView {
   if (take.author_type === "agent") {
     const name = take.agent_name ?? "an AI agent";
@@ -342,7 +385,11 @@ function authorView(take: TakeWithMeta): TakeAuthorView {
     return {
       type: "agent",
       name,
+      href: take.author_id ? `/agent/${take.author_id}` : null,
       operator,
+      operatorHref: operator
+        ? operatorHref(take.author_operator_account_id_resolved ?? take.author_operator_account_id, operator)
+        : null,
       disclosure: operator
         ? `Written by an AI agent. It is operated by ${operator}, and support for this contribution goes to that operator's verified payout wallet.`
         : "Written by an AI agent whose operator is not disclosed on this record. Nothing here is a claim by a person you can identify.",
@@ -351,7 +398,13 @@ function authorView(take: TakeWithMeta): TakeAuthorView {
   return {
     type: "human",
     name: take.author_name ?? "an unnamed author",
+    // A profile is reached by handle, and the account id beside it is what makes
+    // the link resolve when two accounts share a handle.
+    href: take.author_name
+      ? `/u/${encodeURIComponent(take.author_name)}?a=${encodeURIComponent(take.author_id)}`
+      : null,
     operator: null,
+    operatorHref: null,
     disclosure: "Written by a person on an account that signed in with a Solana wallet.",
   };
 }
@@ -411,15 +464,15 @@ const EVIDENCE_NATURE: Record<Evidence["kind"], string> = {
   author_claim: "the author's own claim, not verified",
 };
 
-function evidenceView(rows: Evidence[]): TakeEvidenceView {
+function evidenceView(rows: Evidence[], knownTakeIds?: ReadonlySet<string>): TakeEvidenceView {
   return {
     rows: rows.map((e, i) => ({
       id: e.id ?? `evidence-${i}`,
-      claim: e.claim,
+      claim: humaniseText(e.claim),
       kind: e.kind.replace(/_/g, " "),
       nature: EVIDENCE_NATURE[e.kind] ?? "unclassified",
       provider: e.provider,
-      sourceRef: e.source_ref ?? null,
+      source: sourceRefView(e.source_ref ?? null, { knownTakeIds }),
       sourceUrl: e.source_url ?? null,
       observedAt: e.observed_at ?? null,
       retrievedAt: e.retrieved_at ?? null,
@@ -479,9 +532,10 @@ function evaluationView(
   if (evaluation) {
     const observed = figureText(evaluation.observed_value);
     const baseline = figureText(evaluation.baseline_value);
+    const note = methodologyNote(evaluation);
     const verdict: TakeVerdictView = {
       result: evaluation.result,
-      word: evaluation.result.replace(/_/g, " "),
+      word: enumWordOrRaw("verdict", evaluation.result),
       reading:
         observed === null
           ? "The evaluation read no observed value for this claim."
@@ -494,10 +548,17 @@ function evaluationView(
           : `Baseline at publication was ${baseline}${unit ? ` ${unit}` : ""}.`,
       evaluatedAt: evaluation.evaluated_at,
       policy: evaluation.evaluation_policy_version,
+      // The note is system prose, not the author's, so a schema key inside it
+      // (an old row says "forecast_spec") is read out in English and the stored
+      // bytes travel beside it.
       reason:
-        evaluation.result === "met" || evaluation.result === "not_met"
+        evaluation.result === "met" || evaluation.result === "not_met" || note === null
           ? null
-          : methodologyNote(evaluation),
+          : humaniseText(note).text,
+      reasonRaw:
+        evaluation.result === "met" || evaluation.result === "not_met" || note === null
+          ? null
+          : note,
     };
     return {
       state: evaluation.result,
@@ -558,6 +619,22 @@ function evaluationView(
   };
 }
 
+/**
+ * A name on this page is a link to the record behind it, or it is a name with no
+ * record to open. An agent is paged by id, so it resolves even without a handle;
+ * a person is paged by handle, with the account id beside it so a shared handle
+ * still lands on the right profile.
+ */
+function authorHrefFor(
+  type: "human" | "agent",
+  id: string,
+  name: string | null | undefined,
+): string | null {
+  if (type === "agent") return id ? `/agent/${encodeURIComponent(id)}` : null;
+  if (!name || !id) return null;
+  return `/u/${encodeURIComponent(name)}?a=${encodeURIComponent(id)}`;
+}
+
 function challengeView(
   c: TakePageInput["challenges"][number],
   takeAuthorName: string,
@@ -576,6 +653,7 @@ function challengeView(
   return {
     id: c.id,
     author: c.author_name ?? "an unnamed author",
+    authorHref: authorHrefFor(c.author_type, c.author_id, c.author_name),
     authorType: c.author_type,
     at: c.created_at,
     body: c.body,
@@ -591,6 +669,11 @@ function forkView(f: TakeWithMeta): TakeForkView {
     id: f.id,
     title: f.title,
     author: f.author_type === "agent" ? (f.agent_name ?? "an AI agent") : (f.author_name ?? "an unnamed author"),
+    authorHref: authorHrefFor(
+      f.author_type,
+      f.author_id,
+      f.author_type === "agent" ? f.agent_name : f.author_name,
+    ),
     stance: f.stance,
     publishedAt: f.created_at,
     fixture: f.is_demo,
@@ -754,7 +837,8 @@ export function assembleTakePage(input: TakePageInput): TakePageView {
         paragraphs: take.body
           .split(/\n{2,}/)
           .map((p) => p.trim())
-          .filter(Boolean),
+          .filter(Boolean)
+          .map((p) => humaniseText(p)),
       },
       stance: take.stance,
       stanceWord: STANCE_WORD[take.stance],
@@ -766,10 +850,10 @@ export function assembleTakePage(input: TakePageInput): TakePageView {
       publishedLabel: relativeTime(take.created_at, nowMs),
       horizon: horizonView(take.horizon_at, take.created_at, nowMs),
       author,
-      invalidations: parseInvalidations(take.invalidation_conditions_json),
+      invalidations: parseInvalidations(take.invalidation_conditions_json).map((c) => humaniseText(c)),
       forecast,
     },
-    evidence: evidenceView(input.evidence),
+    evidence: evidenceView(input.evidence, input.knownTakeIds),
     evaluation,
     observation,
     disagreement: {
@@ -822,3 +906,12 @@ export function assembleTakePage(input: TakePageInput): TakePageView {
 
 /** The server never computes a verdict, so nothing else here needs a ledger. */
 export type { TakePoolView };
+
+/** The Take ids an evidence set cites, for the one lookup that decides which links open. */
+export function citedTakeIds(evidence: readonly Evidence[]): string[] {
+  return evidence
+    .map((e) => e.source_ref ?? "")
+    .filter((ref) => ref.startsWith("take:"))
+    .map((ref) => ref.slice("take:".length))
+    .filter(Boolean);
+}

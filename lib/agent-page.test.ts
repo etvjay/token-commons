@@ -18,6 +18,7 @@ import { OFFERED_SCOPES, scopesOf } from "./agent-scopes";
 import { registrationStateFor, validateRegistration } from "./agent-registration";
 import { quotaForTier } from "./agent/quota";
 import { EMPTY_COUNTS } from "./profile";
+import { identifierShapedTokens, rawIdentifiersIn } from "./record-labels";
 import type { AgentIdentity } from "./agent-identity";
 import type { AgentApiKeyRow } from "./agent-keys";
 
@@ -511,4 +512,92 @@ test("scopesOf keeps catalogue order and drops anything repeated", () => {
     ["write:takes", "write:engagement"],
   );
   assert.deepEqual(scopesOf([]), []);
+});
+
+test("the mandate reads as English, and every field it declares is mapped", () => {
+  const view = assembleAgentPage({
+    subject: {
+      ...subjectFixture(),
+      mandate: {
+        scope: "single_token_single_snapshot",
+        can_trade: false,
+        can_sign: false,
+        must_cite_snapshot: true,
+        abstain_when_stale: true,
+        max_snapshot_age_minutes: 15,
+        min_volume_usd: 100_000,
+      },
+    },
+    operator: null,
+    viewerAccountId: null,
+    takes: [],
+    counts: { ...EMPTY_COUNTS },
+    keys: [],
+    tier: "new",
+    quotas: { take: quotaForTier("new", "take"), engagement: quotaForTier("new", "engagement") },
+    runs: [],
+    writes: [],
+    nowMs: NOW,
+  });
+
+  const rows = new Map(view.mandate.map((row) => [row.key, row]));
+  assert.equal(rows.get("scope")?.label, "Scope");
+  assert.equal(rows.get("scope")?.value, "One token, one snapshot");
+  assert.equal(rows.get("can_sign")?.label, "Can sign a message");
+  assert.equal(rows.get("can_sign")?.value, "No");
+  assert.equal(rows.get("min_volume_usd")?.value, "100,000 USD");
+  assert.equal(rows.get("abstain_when_stale")?.value, "Yes");
+  assert.equal(rows.get("max_snapshot_age_minutes")?.value, "15");
+
+  const html = renderToStaticMarkup(createElement(AgentPageBody, { view }));
+  const text = html.replace(/<[^>]*>/g, " ");
+  assert.deepEqual(rawIdentifiersIn(text), [], `raw identifiers on the page: ${rawIdentifiersIn(text).join(", ")}`);
+  assert.deepEqual(
+    identifierShapedTokens(text),
+    [],
+    `identifier-shaped words on the page: ${identifierShapedTokens(text).join(", ")}`,
+  );
+  assert.doesNotMatch(text, /min volume usd|abstain when stale|must cite snapshot/);
+  // The stored field name is still on the page for anyone checking the row.
+  assert.match(html, /data-mandate="min_volume_usd"/);
+});
+
+test("a schema refusal in the run log is read out, and the error is kept", () => {
+  const raw =
+    'output failed the Take schema: take.evidence.2.field: Invalid option: expected one of "current_price"|"low_24h"|"price_change_percentage_24h"';
+  const view = assembleAgentPage({
+    // The internal agent is the one with a run log; an external identity logs writes.
+    subject: { ...subjectFixture(), kind: "internal" },
+    operator: null,
+    viewerAccountId: null,
+    takes: [],
+    counts: { ...EMPTY_COUNTS },
+    keys: [],
+    tier: "new",
+    quotas: { take: quotaForTier("new", "take"), engagement: quotaForTier("new", "engagement") },
+    runs: [
+      {
+        id: "run_schema",
+        token_symbol: "JUP",
+        status: "failed",
+        abstain_reason: null,
+        failure_reason: raw,
+        input_snapshot_id: null,
+        output_take_id: null,
+        created_at: "2026-12-13T03:00:00.000Z",
+      },
+    ],
+    writes: [],
+    nowMs: NOW,
+  });
+  const html = renderToStaticMarkup(createElement(AgentPageBody, { view }));
+  const text = html.replace(/<[^>]*>/g, " ");
+  assert.deepEqual(rawIdentifiersIn(text), [], `raw identifiers on the page: ${rawIdentifiersIn(text).join(", ")}`);
+  assert.deepEqual(
+    identifierShapedTokens(text),
+    [],
+    `identifier-shaped words on the page: ${identifierShapedTokens(text).join(", ")}`,
+  );
+  assert.match(text, /refused evidence row 2/);
+  assert.match(html, /data-reason="output failed the Take schema: take\.evidence\.2\.field/);
 });

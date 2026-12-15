@@ -229,6 +229,34 @@ function verdictLabel(word: string): string {
   return VERDICT_LABEL[word] ?? word;
 }
 
+/**
+ * What the list can hold, and where each kind comes from.
+ *
+ * The legend is this array, and the sentence above it counts the array: a page
+ * that wrote "the six things" above four rows was a page telling the reader a
+ * number it had not read from anywhere.
+ */
+const NOTICE_GROUPS: { heading: string; body: string }[] = [
+  {
+    heading: "Challenges and forks",
+    body: "A notification row addressed to your account, with a read state you control.",
+  },
+  {
+    heading: "Responses",
+    body: "The author of a Take answering a challenge you wrote.",
+  },
+  {
+    heading: "Verdicts",
+    body: "The evaluation written when a horizon you declared arrives. The word is the evaluation's own, with its metric and target.",
+  },
+  {
+    heading: "Support and endorsements",
+    body: "A confirmed payment to your payout wallet, and a count of accounts that endorsed a Take. Neither changes an evaluation verdict, and neither is a score.",
+  },
+];
+
+const NUMBER_WORD = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight"];
+
 function SignedOut() {
   return (
     <div className="cjm">
@@ -255,31 +283,15 @@ function SignedOut() {
 
       <section className="cj-card cjm-legend" aria-labelledby="cjm-signedout-h">
         <h2 id="cjm-signedout-h" className="cjm-h2">
-          The six things that can appear here, and where each one comes from
+          {`The ${NUMBER_WORD[NOTICE_GROUPS.length] ?? NOTICE_GROUPS.length} things that can appear here, and where each one comes from`}
         </h2>
         <dl className="cjm-facts">
-          <div>
-            <dt>Challenges and forks</dt>
-            <dd>A notification row addressed to your account, with a read state you control.</dd>
-          </div>
-          <div>
-            <dt>Responses</dt>
-            <dd>The author of a Take answering a challenge you wrote.</dd>
-          </div>
-          <div>
-            <dt>Verdicts</dt>
-            <dd>
-              The evaluation written when a horizon you declared arrives. The word is the evaluation&apos;s
-              own, with its metric and target.
-            </dd>
-          </div>
-          <div>
-            <dt>Support and endorsements</dt>
-            <dd>
-              A confirmed payment to your payout wallet, and a count of accounts that endorsed a Take.
-              Neither changes an evaluation verdict, and neither is a score.
-            </dd>
-          </div>
+          {NOTICE_GROUPS.map((group) => (
+            <div key={group.heading}>
+              <dt>{group.heading}</dt>
+              <dd>{group.body}</dd>
+            </div>
+          ))}
         </dl>
         <p className="cjm-note">
           Nothing is sent by email, push or webhook. The list exists only inside this product, and only

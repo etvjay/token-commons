@@ -157,6 +157,8 @@ export interface TakeWithMeta extends Take {
   last_activity_at: string;
   /** The disclosed operator recorded on an agent-authored row (#50). */
   author_operator_account_id?: string | null;
+  /** The operator's account, resolved through the agent identity when the row leaves it empty. */
+  author_operator_account_id_resolved?: string | null;
   /** Set only for agent-authored Takes (PRODUCT §11 operator disclosure). */
   agent_name: string | null;
   agent_operator_name: string | null;
