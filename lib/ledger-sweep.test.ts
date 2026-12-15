@@ -7,11 +7,16 @@ import { newDb } from "pg-mem";
 import { sweepEnvGate, sweepSettlements, type SweepDeps } from "./ledger-sweep";
 import {
   deposit,
+  formatAmount,
+  parseAmount,
+  planSettlement,
   poolLedgerStoreForClient,
   settlementFor,
   settleDueAt,
+  type PoolDeposit,
   type PoolLedgerDeps,
   type PoolLedgerStore,
+  type SettlementPlan,
   type SettlementRow,
 } from "./pool-ledger";
 import type { EvaluationResult } from "./types";
@@ -413,4 +418,71 @@ test("the sweep skips when there is no database, and needs nothing else", () => 
 
   const noProviderKey = sweepEnvGate({ DATABASE_URL: "postgresql://x", COINGECKO_API_KEY: "" });
   assert.equal(noProviderKey.ready, true, "the sweep reads a stored verdict; it never calls the provider");
+});
+
+
+/* --------------------------------------------------- a shortfall it will not pay */
+
+/** A planner that owes `extraUnits` more than the pool collected, for one Take only. */
+function overpayingPlan(takeId: string, extraUnits: number) {
+  return (input: { outcome: EvaluationResult; deposits: PoolDeposit[] }): SettlementPlan => {
+    const plan = planSettlement(input);
+    if (!input.deposits.every((d) => d.take_id === takeId)) return plan;
+    const [first, ...rest] = plan.distribution.payouts;
+    return {
+      ...plan,
+      distribution: {
+        ...plan.distribution,
+        payouts: [{ ...first, payout: formatAmount(parseAmount(first.payout)! + extraUnits) }, ...rest],
+      },
+    };
+  };
+}
+
+test("a shortfall the reserve cannot cover is refused and reported, and the other pools still settle", async () => {
+  await withSweep(async (h) => {
+    // The reserve already holds 100 from a settlement written before this run. Its entry is
+    // the normal pair of postings, so the book still totals zero, and its Take holds no
+    // deposits, so this run does not touch it.
+    const earlier = await h.take({ verdict: "met" });
+    await h.rows(
+      `INSERT INTO ledger_postings (id, settlement_take_id, account_id, role, units, created_at)
+       VALUES ($1, $2, 'vault:commons', 'rake', 100000000, now()),
+              ($3, $2, $4, 'pot', -100000000, now())`,
+      [`post_${RUN}_r`, earlier, `post_${RUN}_p`, `pool:${earlier}`],
+    );
+
+    // Two pools settle in this run: one that pays normally, one whose plan owes 150 more than
+    // its pot holds, which the reserve of 100 cannot cover.
+    const fine = await h.take({ verdict: "met" });
+    await h.pay(fine, await h.account("fine-yes"), "yes", "10");
+    await h.pay(fine, await h.account("fine-no"), "no", "10");
+
+    const short = await h.take({ verdict: "met" });
+    await h.pay(short, await h.account("short-yes"), "yes", "10");
+    await h.pay(short, await h.account("short-no"), "no", "10");
+
+    h.clock.value = Date.parse(SETTLES_AT);
+    const report = await sweepSettlements({
+      store: h.sweep.store,
+      ledger: { ...h.sweep.ledger, planSettlement: overpayingPlan(short, 150_000_000) },
+    });
+
+    const refused = report.refused.filter((r) => r.takeId === short);
+    assert.equal(refused.length, 1, "the sweep names the settlement it refused");
+    assert.equal(refused[0].shortfallUnits, 150_000_000);
+    assert.ok(refused[0].reserveUnits >= 100_000_000, "the report carries the reserve it measured against");
+    assert.match(refused[0].detail, /refusing to settle/);
+
+    // It did not pay, and it did not stop the pool that could pay.
+    assert.equal((await h.settlement(short))!.status, "pending");
+    assert.equal((await h.rows("SELECT COUNT(*) AS n FROM ledger_postings WHERE settlement_take_id = $1", [short]))[0].n, 0);
+    assert.equal((await h.settlement(fine))!.status, "settled");
+
+    // The reserve was debited nothing for the refusal: only the rake the fine pool credited.
+    const reserve = await h.rows(
+      "SELECT COALESCE(SUM(units), 0) AS total FROM ledger_postings WHERE account_id = 'vault:commons'",
+    );
+    assert.equal(Number(reserve[0].total), 100_000_000 + 2_000_000);
+  });
 });

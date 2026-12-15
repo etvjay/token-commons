@@ -30,6 +30,18 @@ function connectionString(): string {
   return url;
 }
 
+/**
+ * What a migration runner needs from a connection: both `pg.Client` (the deploy
+ * step) and `pg.PoolClient` (the app) satisfy it, so there is one implementation
+ * of "apply each file once" rather than one per entry point.
+ */
+export interface MigrationClient {
+  query<T extends QueryResultRow = QueryResultRow>(
+    sql: string,
+    params?: unknown[],
+  ): Promise<{ rows: T[] }>;
+}
+
 let _pool: Pool | null = null;
 let _schemaReady: Promise<void> | null = null;
 
@@ -94,14 +106,14 @@ function migrationsDir(): string | null {
  */
 const MIGRATION_LOCK_ID = 4_712_991_331;
 
-async function applyMigrations(client: PoolClient): Promise<void> {
+export async function applyMigrations(client: MigrationClient): Promise<string[]> {
   const dir = migrationsDir();
-  if (!dir) return;
+  if (!dir) return [];
   const files = fs
     .readdirSync(/*turbopackIgnore: true*/ dir)
     .filter((name) => name.endsWith(".sql"))
     .sort();
-  if (files.length === 0) return;
+  if (files.length === 0) return [];
 
   await client.query("BEGIN");
   try {
@@ -112,21 +124,24 @@ async function applyMigrations(client: PoolClient): Promise<void> {
          applied_at timestamptz NOT NULL DEFAULT now()
        )`,
     );
-    const applied = new Set(
+    const done = new Set(
       (
         await client.query<{ name: string }>("SELECT name FROM schema_migrations")
       ).rows.map((row) => row.name),
     );
+    const ran: string[] = [];
     for (const name of files) {
-      if (applied.has(name)) continue;
+      if (done.has(name)) continue;
       const sql = fs.readFileSync(/*turbopackIgnore: true*/ path.join(dir, name), "utf8");
       await client.query(sql);
       await client.query(
         "INSERT INTO schema_migrations (name) VALUES ($1) ON CONFLICT (name) DO NOTHING",
         [name],
       );
+      ran.push(name);
     }
     await client.query("COMMIT");
+    return ran;
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;

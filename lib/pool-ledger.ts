@@ -32,6 +32,12 @@ import type { EvaluationResult } from "./types";
  *   - **The rake has a destination.** A settlement is written as postings that sum to
  *     zero — the pot debited, the payouts and refunds credited, and the 20% rake credited
  *     to `vault:commons`. A refund writes no vault line, because it takes no rake.
+ *   - **The vault stands behind settlement.** A settlement owes what its plan credits:
+ *     the payouts, the refunds and the rake. When that is more than the pot holds, the
+ *     difference is a shortfall, and the settlement draws it from `vault:commons` as one
+ *     more posting in the same entry, so the book still totals zero. If the reserve is
+ *     smaller than the shortfall the settlement refuses to run rather than pay what the
+ *     vault does not have. The shortfall is defined once, in `settlementFunding`.
  *
  * Arithmetic is integer-only, in whole USDC base units (6dp, the asset's own precision).
  * Pro-rata allocation uses the largest-remainder method with a deterministic tie-break,
@@ -55,11 +61,13 @@ export const MAX_CUTOFF_MS = 24 * 60 * 60 * 1000;
 export const UNITS_PER_AMOUNT = 1_000_000;
 
 /**
- * The account the 20% rake accrues to (#76).
+ * The account the 20% rake accrues to (#76), and the reserve behind settlement.
  *
- * A ledger destination, not a treasury. The rake is credited here as a posting and read
- * back as a number; nothing in this module can pay out of it, promise a return from it, or
- * describe it as backing anything.
+ * The rake is credited here as a posting. A settlement that owes more than its pot holds
+ * draws the difference from here as a `draw` posting in the same entry, so the reserve
+ * pays a shortfall and the book still totals zero. It pays no person: there is no route
+ * from this account to a depositor, and the only way out of it is a shortfall inside a
+ * settlement that is already paying someone else.
  */
 export const VAULT_ACCOUNT_ID = "vault:commons";
 
@@ -101,6 +109,32 @@ export function formatAmount(units: number): string {
   const whole = Math.floor(abs / UNITS_PER_AMOUNT);
   const fraction = abs - whole * UNITS_PER_AMOUNT;
   return `${negative ? "-" : ""}${whole}.${String(fraction).padStart(6, "0")}`;
+}
+
+/**
+ * Signed base units read back from a `units` column or its SUM. Those are whole units, so
+ * nothing is scaled here; a driver may hand back a zero fractional part (`18000000.000000`),
+ * which is the same number.
+ */
+export function storedUnits(value: unknown): number {
+  const text = String(value ?? "0").trim();
+  const match = /^(-?)(\d{1,15})(?:\.0{1,6})?$/.exec(text);
+  if (!match) return 0;
+  const units = Number(match[2]);
+  if (!Number.isSafeInteger(units)) return 0;
+  return match[1] === "-" ? -units : units;
+}
+
+/**
+ * Base units read back from a six-decimal `amount` column or its SUM, scaled by the asset's
+ * own precision so `400.000000` is 400 notional USDC and four hundred million units.
+ *
+ * Kept apart from `storedUnits` on purpose: a SUM over `ledger_postings.units` and a SUM
+ * over `pool_deposits.amount` return the same shape of text and mean different magnitudes,
+ * and a single helper that guessed would be off by six orders of magnitude half the time.
+ */
+export function storedAmountUnits(value: unknown): number {
+  return decimalToUnits(value) ?? 0;
 }
 
 /* -------------------------------------------------------------------- cutoff */
@@ -182,6 +216,15 @@ export interface PoolLedgerDeps {
   /** The stored verdict. This module never produces one. */
   getEvaluation: (takeId: string) => Promise<{ result: EvaluationResult } | undefined>;
   now: () => number;
+  /**
+   * How a settlement's numbers are derived. Optional, and `planSettlement` by default.
+   *
+   * It is injectable because the shortfall is otherwise unreachable: the plan and the pot
+   * come from the same deposit rows, so a settlement that owes more than its pot cannot be
+   * produced by the planner. Injecting one is how the reserve's guard is proved against
+   * the real writer instead of asserted about a hypothetical.
+   */
+  planSettlement?: (input: { outcome: EvaluationResult; deposits: PoolDeposit[] }) => SettlementPlan;
 }
 
 export const defaultPoolLedgerDeps: PoolLedgerDeps = {
@@ -689,7 +732,7 @@ export function planSettlement(input: {
 
 /* ----------------------------------------------------------------- postings */
 
-export type PostingRole = "payout" | "refund" | "rake" | "pot";
+export type PostingRole = "payout" | "refund" | "rake" | "pot" | "draw";
 
 export interface SettlementPosting {
   account_id: string;
@@ -698,21 +741,69 @@ export interface SettlementPosting {
   units: number;
 }
 
+/**
+ * What a settlement owes, against what its pot holds. The shortfall is defined here, once,
+ * and everywhere else in this module reads it from this function.
+ *
+ * `requiredUnits` is everything the entry must credit: the payouts to the winning side, the
+ * refunds on an unresolvable settlement, and the rake. `potUnits` is what the pool took in
+ * deposits, which is the only thing a settlement can spend without help. The difference,
+ * floored at zero, is the **shortfall**: the amount the reserve has to stand behind so the
+ * settlement still pays. A negative difference is a **surplus** and is never paid out of a
+ * settlement: an entry that debited more than it credited would hide a defect, so
+ * `settlementPostings` refuses it.
+ *
+ * With the shipped planner this is always zero, because the plan is derived from the same
+ * deposit rows the pot sums. It is a guard, not a daily flow.
+ */
+export interface SettlementFunding {
+  requiredUnits: number;
+  potUnits: number;
+  shortfallUnits: number;
+  surplusUnits: number;
+}
+
+export function settlementFunding(plan: SettlementPlan, potUnits: number = plan.potUnits): SettlementFunding {
+  const requiredUnits =
+    plan.distribution.payouts.reduce((sum, payout) => sum + (decimalToUnits(payout.payout) ?? 0), 0) +
+    plan.distribution.refunds.reduce((sum, refund) => sum + (decimalToUnits(refund.refund) ?? 0), 0) +
+    plan.rakeUnits;
+  const difference = requiredUnits - potUnits;
+  return {
+    requiredUnits,
+    potUnits,
+    shortfallUnits: Math.max(0, difference),
+    surplusUnits: Math.max(0, -difference),
+  };
+}
+
 /** The settlement's own pot, named by its Take. The one line every entry debits. */
 export function potAccountId(takeId: string): string {
   return `pool:${takeId}`;
 }
 
 /**
- * The entry a settlement writes: every credit it pays out, plus one debit of the pot.
+ * The entry a settlement writes: every credit it pays out, one debit of the pot, and, when
+ * the plan owes more than the pot holds, one debit of the reserve for the difference.
  *
- * This is what gives the rake a destination instead of leaving it a number in a column.
- * The vault is credited exactly the rake the plan computed, and the pot is debited the
- * whole pot, so the two sides of an entry are the same amount: nothing appears at the
- * vault that did not leave the pool, and a refund writes no vault line at all because it
- * takes no rake.
+ * This is what gives the rake a destination instead of leaving it a number in a column, and
+ * it is what makes a shortfall a posting rather than an exception: the vault line is signed
+ * negatively, so the same entry that pays a deposit more than its pool took also reduces the
+ * reserve, and the entry still sums to zero. A refund writes no rake line, because it takes
+ * no rake, and no draw line, because a refund can never exceed the pot it returns.
  */
-export function settlementPostings(plan: SettlementPlan, takeId: string): SettlementPosting[] {
+export function settlementPostings(
+  plan: SettlementPlan,
+  takeId: string,
+  potUnits: number = plan.potUnits,
+): SettlementPosting[] {
+  const funding = settlementFunding(plan, potUnits);
+  if (funding.surplusUnits > 0) {
+    throw new Error(
+      `the plan for ${takeId} owes ${funding.requiredUnits} units against a pot of ${potUnits}, a surplus of ${funding.surplusUnits}: a settlement may not debit more than it credits`,
+    );
+  }
+
   const postings: SettlementPosting[] = [];
   for (const payout of plan.distribution.payouts) {
     postings.push({ account_id: payout.account_id, role: "payout", units: parseAmount(payout.payout)! });
@@ -723,13 +814,53 @@ export function settlementPostings(plan: SettlementPlan, takeId: string): Settle
   if (plan.rakeUnits > 0) {
     postings.push({ account_id: VAULT_ACCOUNT_ID, role: "rake", units: plan.rakeUnits });
   }
-  postings.push({ account_id: potAccountId(takeId), role: "pot", units: -plan.potUnits });
+  if (funding.shortfallUnits > 0) {
+    postings.push({ account_id: VAULT_ACCOUNT_ID, role: "draw", units: -funding.shortfallUnits });
+  }
+  postings.push({ account_id: potAccountId(takeId), role: "pot", units: -potUnits });
 
   const total = postings.reduce((sum, p) => sum + p.units, 0);
   if (total !== 0) {
     throw new Error(`the postings for ${takeId} sum to ${total} units, not zero`);
   }
   return postings;
+}
+
+/** The reserve's balance: the sum of the postings made to it. */
+async function reserveUnitsIn(store: PoolLedgerStore): Promise<number> {
+  const rows = await store.query<{ total: unknown }>(
+    "SELECT COALESCE(SUM(units), 0) AS total FROM ledger_postings WHERE account_id = $1",
+    [VAULT_ACCOUNT_ID],
+  );
+  return storedUnits(rows[0]?.total);
+}
+
+/**
+ * A settlement owed more than its pot held, and the reserve could not cover the difference.
+ *
+ * Thrown, never returned as a status: a caller that forgot to read a new field would carry
+ * on as if the pool had settled. It is raised inside the transaction that would have written
+ * the entry, so the settlement stays `pending`, no posting lands, and the reserve cannot go
+ * negative by a rounding error nobody looked at.
+ */
+export class VaultReserveShortfallError extends Error {
+  readonly detail: {
+    takeId: string;
+    requiredUnits: number;
+    potUnits: number;
+    shortfallUnits: number;
+    reserveUnits: number;
+  };
+
+  constructor(detail: VaultReserveShortfallError["detail"]) {
+    super(
+      `settlement for ${detail.takeId} owes ${formatAmount(detail.requiredUnits)} units against a pot of ${formatAmount(detail.potUnits)}, ` +
+        `a shortfall of ${formatAmount(detail.shortfallUnits)}, and the reserve holds ${formatAmount(detail.reserveUnits)}: ` +
+        "refusing to settle rather than pay what the vault does not have",
+    );
+    this.name = "VaultReserveShortfallError";
+    this.detail = detail;
+  }
 }
 
 /**
@@ -742,8 +873,9 @@ async function writeSettlementPostings(
   takeId: string,
   plan: SettlementPlan,
   createdAt: string,
+  potUnits: number,
 ): Promise<void> {
-  for (const posting of settlementPostings(plan, takeId)) {
+  for (const posting of settlementPostings(plan, takeId, potUnits)) {
     await store.execute(
       `INSERT INTO ledger_postings (id, settlement_take_id, account_id, role, units, created_at)
        VALUES ($1, $2, $3, $4, $5::numeric, $6)`,
@@ -888,6 +1020,12 @@ export type SettleOutcome =
  * was corrected inside the window, this settles on the corrected reading and the row
  * keeps both (`opened_on_outcome` vs `outcome`). The UPDATE is guarded on
  * `status = 'pending'`, so two callers cannot both pay.
+ *
+ * The plan, the pot, the reserve and the entry are all read and written inside one
+ * transaction, so the balance the shortfall guard saw is the balance the drawing lands
+ * against. A plan that owes more than its pot is covered from `vault:commons` by a `draw`
+ * posting; a shortfall larger than the reserve throws `VaultReserveShortfallError` and
+ * writes nothing at all.
  */
 export async function settle(
   takeId: string,
@@ -912,11 +1050,29 @@ export async function settle(
 
   const take = await deps.getTake(takeId);
   if (!take) return { status: "take_not_found" };
-  const deposits = await listDeposits(takeId, deps.store);
-  const plan = planSettlement({ outcome: evaluation.result, deposits });
+  const planOf = deps.planSettlement ?? planSettlement;
   const settledAt = new Date(deps.now()).toISOString();
 
   const updated = await deps.store.transaction(async (db) => {
+    const deposits = await listDeposits(takeId, db);
+    const plan = planOf({ outcome: evaluation.result, deposits });
+    const totals = totalsOf(deposits);
+    const potUnits = totals.yes + totals.no;
+    const funding = settlementFunding(plan, potUnits);
+
+    if (funding.shortfallUnits > 0) {
+      const reserveUnits = await reserveUnitsIn(db);
+      if (reserveUnits < funding.shortfallUnits) {
+        throw new VaultReserveShortfallError({
+          takeId,
+          requiredUnits: funding.requiredUnits,
+          potUnits,
+          shortfallUnits: funding.shortfallUnits,
+          reserveUnits,
+        });
+      }
+    }
+
     const rows = await db.execute(
       `UPDATE pool_settlements SET
          status = $2,
@@ -943,7 +1099,7 @@ export async function settle(
     // The entry that says where the pot went is written by the same transaction that
     // flips the status, and only when the flip actually happened: a settlement that
     // already moved cannot post its pot a second time.
-    if (rows > 0) await writeSettlementPostings(db, takeId, plan, settledAt);
+    if (rows > 0) await writeSettlementPostings(db, takeId, plan, settledAt, potUnits);
     return rows;
   });
 

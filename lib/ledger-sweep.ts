@@ -1,4 +1,5 @@
 import {
+  VaultReserveShortfallError,
   defaultPoolLedgerDeps,
   openSettlement,
   settle,
@@ -81,6 +82,12 @@ export interface SweepReport {
   waiting: { takeId: string; settlesAt: string }[];
   /** Takes this run deliberately did nothing for, each with the reason. */
   skipped: SweepNote[];
+  /**
+   * Settlements the reserve could not cover: a plan that owed more than its pot, against a
+   * vault that held less than the difference. Nothing was written for these and they are
+   * still `pending`, which is the loud failure rather than a payout the book cannot back.
+   */
+  refused: { takeId: string; shortfallUnits: number; reserveUnits: number; detail: string }[];
   /** Rows this run opened or settled. Zero on a repeat run. */
   changes: number;
 }
@@ -118,6 +125,7 @@ export async function sweepSettlements(deps: SweepDeps = defaultSweepDeps): Prom
     closed: [],
     waiting: [],
     skipped: [],
+    refused: [],
     changes: 0,
   };
 
@@ -149,7 +157,21 @@ export async function sweepSettlements(deps: SweepDeps = defaultSweepDeps): Prom
       report.changes += 1;
     }
 
-    const result = await settle(takeId, deps.ledger);
+    let result: Awaited<ReturnType<typeof settle>>;
+    try {
+      result = await settle(takeId, deps.ledger);
+    } catch (error) {
+      // One pool the reserve cannot back must not stop the others settling, and it must not
+      // be reported as a skip: the run names the shortfall it refused to pay.
+      if (!(error instanceof VaultReserveShortfallError)) throw error;
+      report.refused.push({
+        takeId,
+        shortfallUnits: error.detail.shortfallUnits,
+        reserveUnits: error.detail.reserveUnits,
+        detail: error.message,
+      });
+      continue;
+    }
 
     switch (result.status) {
       case "take_not_found":

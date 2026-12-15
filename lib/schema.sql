@@ -630,14 +630,21 @@ CREATE TABLE IF NOT EXISTS ledger_accounts (
 
 -- The one account that is neither a person nor a Take's pool. Named once, here, so no
 -- surface has to hardcode it and a second vault would be a row rather than a string.
+--
+-- It is the notional reserve behind settlement: the rake accrues here, and a settlement
+-- that owes more than its pot holds draws the difference from here in the same entry.
+-- The description is overwritten on every migration because it is product copy and a
+-- database seeded before the role changed must not print the old promise.
 INSERT INTO ledger_accounts (id, kind, label, description)
 VALUES (
   'vault:commons',
   'vault',
   'Commons vault',
-  'Where the 20% notional rake accrues. A ledger destination, not a treasury: no funds are held, transferred or paid out of it.'
+  'Where the 20% notional rake accrues, and where a settlement that owes more than its pot holds draws the difference. The reserve behind settlement, not a treasury: no funds are held, transferred or paid to anyone, and every amount is notional.'
 )
-ON CONFLICT (id) DO NOTHING;
+ON CONFLICT (id) DO UPDATE SET
+  label = EXCLUDED.label,
+  description = EXCLUDED.description;
 
 CREATE TABLE IF NOT EXISTS ledger_postings (
   id                 text PRIMARY KEY,
@@ -645,7 +652,9 @@ CREATE TABLE IF NOT EXISTS ledger_postings (
   settlement_take_id text NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
   -- `vault:commons`, a depositor's account id, or `pool:<takeId>` for the pot line.
   account_id         text NOT NULL,
-  role               text NOT NULL CHECK (role IN ('payout','refund','rake','pot')),
+  -- `draw` is the one negative line the vault ever carries: what a settlement had to
+  -- take from the reserve because its plan owed more than its pot held.
+  role               text NOT NULL CHECK (role IN ('payout','refund','rake','pot','draw')),
   -- Signed base units: what left the pot is negative, what it was credited to is positive.
   units              numeric(20,0) NOT NULL,
   created_at         timestamptz NOT NULL DEFAULT now()
@@ -658,3 +667,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS uniq_ledger_posting_line
   ON ledger_postings(settlement_take_id, role, account_id);
 CREATE INDEX IF NOT EXISTS idx_ledger_postings_account
   ON ledger_postings(account_id, created_at DESC);
+
+-- A database created before the reserve could be drawn on has the four-role constraint.
+-- Dropped and re-added rather than assumed, so an existing book accepts the `draw` line a
+-- shortfall writes and a fresh one gets the same constraint either way.
+ALTER TABLE ledger_postings DROP CONSTRAINT IF EXISTS ledger_postings_role_check;
+ALTER TABLE ledger_postings ADD CONSTRAINT ledger_postings_role_check
+  CHECK (role IN ('payout','refund','rake','pot','draw'));
