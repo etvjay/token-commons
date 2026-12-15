@@ -303,6 +303,53 @@ export async function latestSnapshotForToken(tokenId: string): Promise<StoredSna
   );
 }
 
+/** What the composer needs to compile a claim: a level, and where it came from. */
+export interface TokenPriceRead {
+  tokenId: string;
+  priceUsd: number | null;
+  provider: string | null;
+  retrievedAt: string | null;
+  /** Why there is no figure, when there is not one. Null when there is. */
+  absent: string | null;
+}
+
+/**
+ * The latest stored price per token, for the composer's compiler.
+ *
+ * Read from `market_snapshots`, never from a provider: opening `/new` must not
+ * spend a rate limit or imply a live quote. The `retrieved_at` travels with the
+ * figure so the preview can say how old the level is, which is the difference
+ * between compiling against a price and compiling against this morning's price.
+ */
+export async function latestPrices(tokens: Token[]): Promise<Map<string, TokenPriceRead>> {
+  const out = new Map<string, TokenPriceRead>();
+  const snaps = await Promise.all(tokens.map((t) => latestSnapshotForToken(t.id)));
+  tokens.forEach((token, index) => {
+    const snap = snaps[index];
+    if (!snap) {
+      out.set(token.id, {
+        tokenId: token.id,
+        priceUsd: null,
+        provider: null,
+        retrievedAt: null,
+        absent: "no market read is stored for this token",
+      });
+      return;
+    }
+    const payload = parseJsonColumn<{ current_price?: unknown }>(snap.payload_json);
+    const raw = payload?.current_price;
+    const price = typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : null;
+    out.set(token.id, {
+      tokenId: token.id,
+      priceUsd: price,
+      provider: snap.provider,
+      retrievedAt: snap.retrieved_at,
+      absent: price === null ? "the stored read carries no price" : null,
+    });
+  });
+  return out;
+}
+
 /**
  * The stored snapshot nearest `atIso`, within `windowMs` either side (#24).
  *

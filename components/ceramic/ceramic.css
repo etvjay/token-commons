@@ -8270,3 +8270,662 @@ a.cjt-row-head:hover {
     grid-template-columns: 1fr;
   }
 }
+
+
+
+/* ============================================================================
+   `/feed` and the thirty second composer (`/new`)
+   ----------------------------------------------------------------------------
+   Two surfaces, one idea: a reader consumes claims and a writer makes one
+   without learning the record's vocabulary first.
+
+   The feed is a single column of rows, not a card grid, because twenty rows you
+   can scan beats six cards you have to walk. Each row is one line of argument and
+   one line of provenance, and the verdict sits in a fixed left column so the eye
+   can run down it.
+
+   The composer is three numbered questions. The stance and the preset are chips
+   rather than selects because they are one tap and they show the current answer
+   without opening anything.
+   ========================================================================== */
+
+.ceramic .cjf-page {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.ceramic .cjf-page .cja-title h1 {
+  max-width: 22ch;
+}
+
+/* ---- the filters -------------------------------------------------------- */
+.ceramic .cjf-attr {
+  margin-top: 16px;
+}
+
+.ceramic .cjf-note {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-3);
+  max-width: 70ch;
+  margin-top: 10px;
+  border-left: 2px solid rgba(36, 53, 67, 0.22);
+  padding-left: 11px;
+}
+
+.ceramic .cjf-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.ceramic .cjf-filter {
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-2);
+  border: 1px solid rgba(16, 24, 40, 0.14);
+  background: #fff;
+  border-radius: var(--r-pill);
+  padding: 7px 14px;
+  text-decoration: none;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.ceramic .cjf-filter:hover {
+  border-color: var(--acid);
+  color: var(--ink);
+}
+.ceramic .cjf-filter[aria-current="page"] {
+  background: var(--acid);
+  border-color: var(--acid);
+  color: #fff;
+}
+.ceramic .cjf-filter-n {
+  font-family: var(--mono);
+  font-size: 10px;
+  opacity: 0.7;
+  margin-left: 6px;
+}
+
+/* ---- the list ----------------------------------------------------------- */
+.ceramic .cjf-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--hair);
+}
+.ceramic .cjf-shade {
+  /* A row is three fixed-purpose blocks: the verdict, the argument with its
+     provenance under it, and the instrument. Fixed widths for the two outer
+     blocks is what keeps the eye able to run down the column, because every row
+     then puts its claim at the same x. */
+  display: flex;
+  align-items: flex-start;
+  gap: 22px;
+  padding: 18px 4px 17px;
+  border-bottom: 1px solid var(--hair);
+  text-decoration: none;
+  color: inherit;
+}
+.ceramic a.cjf-shade {
+  transition: background 120ms ease;
+}
+.ceramic a.cjf-shade:hover,
+.ceramic a.cjf-shade:focus-visible {
+  background: linear-gradient(90deg, rgba(36, 53, 67, 0.055), rgba(36, 53, 67, 0) 62%);
+}
+.ceramic .cjf-verdict {
+  flex: 0 0 158px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.ceramic .cjf-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.ceramic .cjf-word {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  border: 1px solid rgba(16, 24, 40, 0.16);
+  border-radius: var(--r-pill);
+  padding: 3px 9px;
+  align-self: flex-start;
+  background: var(--surface-inset);
+  white-space: nowrap;
+}
+/* A settled outcome is weight and a filled ground, never a colour: the only
+   signed figure on this page is the price, and it is not signed. */
+.ceramic .cjf-word.settled {
+  background: var(--acid);
+  border-color: var(--acid);
+  color: #fff;
+}
+.ceramic .cjf-detail {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ceramic .cjf-claim {
+  font-family: var(--serif);
+  font-size: 19px;
+  line-height: 1.38;
+  font-weight: 400;
+  color: var(--ink);
+  /* Two lines, clamped, so a long sentence cannot push the page's rhythm apart. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ceramic .cjf-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+.ceramic .cjf-inst {
+  flex: 0 0 128px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+  font-family: var(--mono);
+}
+.ceramic .cjf-sym {
+  color: var(--ink);
+  font-weight: 500;
+  letter-spacing: 0.03em;
+}
+.ceramic .cjf-price {
+  color: var(--ink-2);
+}
+.ceramic .cjf-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+.ceramic .cjf-agent {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  border: 1px solid rgba(16, 24, 40, 0.18);
+  border-radius: 3px;
+  padding: 1px 4px;
+}
+.ceramic .cjf-stance {
+  color: var(--ink-3);
+}
+.ceramic .cjf-ago {
+  color: var(--ink-4);
+}
+
+/* ---- the end of the list, and the states that are not the list ---------- */
+.ceramic .cjf-tail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 4px 4px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: var(--ink-3);
+}
+.ceramic .cjf-tail a {
+  color: var(--acid);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(36, 53, 67, 0.3);
+  padding-bottom: 1px;
+}
+.ceramic .cjf-tail a:hover {
+  border-bottom-color: var(--acid);
+}
+.ceramic .cjf-notice {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  background: var(--surface-well);
+  border-left: 2px solid rgba(36, 53, 67, 0.3);
+  padding: 10px 14px;
+  margin: 0;
+}
+.ceramic .cjf-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ceramic .cjf-empty h2 {
+  font-size: 26px;
+}
+.ceramic .cjf-empty p {
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink-2);
+  max-width: 62ch;
+}
+
+@media (max-width: 900px) {
+  .ceramic .cjf-shade {
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px 2px;
+  }
+  .ceramic .cjf-verdict {
+    flex: 0 0 auto;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .ceramic .cjf-inst {
+    flex: 0 0 auto;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+    text-align: left;
+  }
+  .ceramic .cjf-claim {
+    font-size: 17.5px;
+  }
+  .ceramic .cjf-meta {
+    justify-content: flex-start;
+    text-align: left;
+    gap: 0 8px;
+  }
+}
+
+/* ---- the composer ------------------------------------------------------- */
+.ceramic .cjq {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  font-family: var(--sans);
+  color: var(--ink);
+}
+.ceramic .cjq-eyebrow {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  margin: 0 0 4px;
+}
+.ceramic .cjq-author {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--hair);
+}
+.ceramic .cjq-author-v {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--pos);
+}
+.ceramic .cjq-author-n {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-2);
+  max-width: 48ch;
+}
+.ceramic .cjq-token {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ceramic .cjq-questions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 26px;
+  counter-reset: cjq;
+}
+.ceramic .cjq-q {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.ceramic .cjq-label {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  font-family: var(--serif);
+  font-size: 20px;
+  line-height: 1.25;
+  color: var(--ink);
+}
+.ceramic .cjq-num {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+  border: 1px solid rgba(16, 24, 40, 0.16);
+  border-radius: var(--r-pill);
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  transform: translateY(-2px);
+}
+.ceramic .cjq-input,
+.ceramic .cjq-select,
+.ceramic .cjq-textarea {
+  width: 100%;
+  min-width: 0;
+  border-radius: var(--r-12);
+  border: 1px solid rgba(16, 24, 40, 0.18);
+  background: #fff;
+  padding: 10px 13px;
+  font-family: var(--sans);
+  font-size: 14.5px;
+  color: var(--ink);
+  box-shadow: inset 0 1px 2px rgba(16, 24, 40, 0.05);
+}
+.ceramic .cjq-textarea {
+  font-size: 13.5px;
+  line-height: 1.55;
+  resize: vertical;
+}
+.ceramic .cjq-tnum {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.ceramic .cjq-input::placeholder,
+.ceramic .cjq-textarea::placeholder {
+  color: #8b8f96;
+}
+.ceramic .cjq-input:focus-visible,
+.ceramic .cjq-select:focus-visible,
+.ceramic .cjq-textarea:focus-visible {
+  outline: 2px solid var(--acid);
+  outline-offset: 1px;
+  border-color: var(--acid);
+}
+.ceramic .cjq-hint {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-3);
+  max-width: 68ch;
+  margin: 0;
+}
+.ceramic .cjq-stance {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 2px;
+}
+.ceramic .cjq-stance-label {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.ceramic .cjq-stance-buttons,
+.ceramic .cjq-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ceramic .cjq-chip {
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-2);
+  background: #fff;
+  border: 1px solid rgba(16, 24, 40, 0.16);
+  border-radius: var(--r-pill);
+  padding: 7px 15px;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.ceramic .cjq-chip:hover {
+  border-color: var(--acid);
+}
+.ceramic .cjq-chip.on {
+  background: var(--acid);
+  border-color: var(--acid);
+  color: #fff;
+}
+.ceramic .cjq-date {
+  max-width: 220px;
+}
+
+/* ---- the preview -------------------------------------------------------- */
+.ceramic .cjq-preview {
+  border-radius: var(--r-16);
+  background: var(--surface-well);
+  border: 1px solid rgba(16, 24, 40, 0.1);
+  padding: 18px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ceramic .cjq-claim {
+  font-family: var(--serif);
+  font-size: 20px;
+  line-height: 1.42;
+  color: var(--ink);
+  margin: 0;
+}
+.ceramic .cjq-supplied-head {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  margin: 0 0 6px;
+}
+.ceramic .cjq-supplied ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ceramic .cjq-supplied li {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-2);
+  padding-left: 12px;
+  position: relative;
+}
+.ceramic .cjq-supplied li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.62em;
+  width: 4px;
+  height: 1px;
+  background: var(--ink-4);
+}
+.ceramic .cjq-caution {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  border-left: 2px solid rgba(125, 70, 75, 0.5);
+  padding-left: 10px;
+  margin: 0;
+}
+.ceramic .cjq-blockers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ceramic .cjq-blockers li {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--neg);
+}
+.ceramic .cjq-problem {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--neg);
+  background: rgba(125, 70, 75, 0.07);
+  border-radius: var(--r-12);
+  padding: 10px 13px;
+  margin: 0;
+}
+
+/* ---- advanced ----------------------------------------------------------- */
+.ceramic .cjq-advanced {
+  border-top: 1px solid var(--hair);
+  padding-top: 14px;
+}
+.ceramic .cjq-advanced > summary {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-2);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ceramic .cjq-advanced > summary::-webkit-details-marker {
+  display: none;
+}
+.ceramic .cjq-advanced > summary::before {
+  content: "+";
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-3);
+  border: 1px solid rgba(16, 24, 40, 0.18);
+  border-radius: 3px;
+  width: 15px;
+  height: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.ceramic .cjq-advanced[open] > summary::before {
+  content: "-";
+}
+.ceramic .cjq-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 14px;
+}
+.ceramic .cjq-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.ceramic .cjq-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.ceramic .cjq-field-label {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.ceramic .cjq-reset {
+  align-self: flex-start;
+  font-size: 11.5px;
+  color: var(--ink-2);
+  background: none;
+  border: 0;
+  border-bottom: 1px solid rgba(16, 24, 40, 0.25);
+  padding: 0 0 1px;
+  cursor: pointer;
+}
+.ceramic .cjq-reset:hover {
+  color: var(--ink);
+  border-bottom-color: var(--acid);
+}
+.ceramic .cjq-recorded {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+  background: #fff;
+  border: 1px solid var(--hair);
+  border-radius: var(--r-8);
+  padding: 12px 14px;
+  margin: 0;
+}
+
+/* ---- the action row ----------------------------------------------------- */
+.ceramic .cjq-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  border-top: 1px solid var(--hair);
+  padding-top: 16px;
+}
+/* A disabled control has to look disabled. The publish button is refused until the
+   three questions are answered, and a button that looks live and does nothing is
+   the worst kind of control. */
+.ceramic .cjq .cj-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.ceramic .cjq-status {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-3);
+  max-width: 54ch;
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  .ceramic .cjq-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ceramic .cjq-label {
+    font-size: 18px;
+  }
+  .ceramic .cjq-claim {
+    font-size: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ceramic .cjf-filter,
+  .ceramic .cjf-shade,
+  .ceramic .cjq-chip {
+    transition: none;
+  }
+}

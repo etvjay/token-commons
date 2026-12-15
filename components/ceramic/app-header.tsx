@@ -6,7 +6,8 @@ import { WalletControl } from "./connect-control";
  * The app shell's header.
  *
  * Four things: the wordmark, the primary sections, one search, and the wallet
- * control. The sections shown here are the three a reader moves between most;
+ * control. The wordmark goes to `/feed`, which is the reader's front page; the
+ * market index moved to `/tokens` and is the second section. The sections shown here are the three a reader moves between most;
  * the rail carries all of them at every width, and the header's own links step
  * aside below 1024 rather than wrapping the bar into two lines.
  *
@@ -24,7 +25,7 @@ export function AppHeader({ current, search = "" }: { current: string; search?: 
   return (
     <header className="cja-header">
       <div className="cja-header-in">
-        <Link href="/tokens" className="cja-brand">
+        <Link href="/feed" className="cja-brand">
           <span className="cj-mark" aria-hidden="true" />
           Token Commons
         </Link>

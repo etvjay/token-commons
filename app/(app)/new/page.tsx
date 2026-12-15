@@ -2,7 +2,7 @@ import Link from "next/link";
 import { AppShell } from "@/components/ceramic/app-shell";
 import { NewTakeGate } from "@/components/ceramic/new-take-gate";
 import { TakeComposer } from "@/components/take-composer";
-import { getTake, listEvidence, listTokens } from "@/lib/repo";
+import { getTake, latestPrices, listEvidence, listTokens } from "@/lib/repo";
 import { getSessionIdentity } from "@/lib/session";
 import { revisionPrefill } from "@/lib/revisions";
 import { parseForecast, parseInvalidations } from "@/lib/types";
@@ -19,10 +19,11 @@ export const dynamic = "force-dynamic";
  * parameters through the sign-in, so the fork or revision they clicked still
  * opens once the session exists.
  *
- * The form itself is the composer this build already has, with its validation and
- * its compiled-predicate behaviour untouched. What changed is where it sits: on
- * the ceramic surface, inside the shell, and never drawn for someone who cannot
- * publish from it.
+ * The form itself asks three questions and compiles the rest. It is handed the
+ * stored level for each token, because the composer has to be able to compile a
+ * target without calling a market provider: a page render must not spend a rate
+ * limit, and the level the claim is compiled against has to be one the reader can
+ * go and check.
  */
 export default async function NewTakePage({
   searchParams,
@@ -34,6 +35,7 @@ export default async function NewTakePage({
     listTokens(),
     getSessionIdentity(),
   ]);
+  const prices = await latestPrices(tokens);
   const accountId = session?.accountId ?? null;
 
   // A fork link always names its parent; resolve it so the composer opens on the
@@ -65,10 +67,16 @@ export default async function NewTakePage({
     requestedToken && tokens.some((t) => t.id === requestedToken) ? requestedToken : null;
   const preselectedSymbol = tokens.find((t) => t.id === preselected)?.symbol ?? null;
 
-  const heading = revision ? "Publish a revision" : parentTakeId ? "Fork into a new Take" : "Write a Take";
+  const heading = revision ? "Publish a revision" : parentTakeId ? "Fork into a new Take" : "Say what you think, and when.";
+  // The page explains the consequence, not the vocabulary. The three questions
+  // below it are the explanation of what a Take is, and a sentence that opens
+  // with "stance" or "horizon" would be asking the reader to learn our words
+  // before they have said anything.
   const intent = revision
-    ? `Forking is a new record: this one restates the version below and gets its own baseline, horizon and evaluation. The version you are revising stays published exactly as it was.`
-    : "A Take is permanent once published. State a stance, a horizon, and the conditions that would prove you wrong. It is scored against its own declared forecast when the horizon ends and is never edited afterwards.";
+    ? "This restates the version below in your own words and gets its own date and its own verdict. The version you are revising stays exactly as it was published."
+    : parentTakeId
+      ? "This answers the claim below, and it is a claim of its own: its own date, its own verdict, and its own record."
+      : "Three answers: what happens, by when, and what would prove you wrong. When the date arrives the market settles it and the verdict stays on your record. Nothing here is edited afterwards.";
 
   return (
     <AppShell current="/new">
@@ -99,12 +107,24 @@ export default async function NewTakePage({
         ) : accountId ? (
           <div className="cj-card cjn cjn-surface">
             <TakeComposer
-              tokens={tokens.map((t) => ({ id: t.id, symbol: t.symbol, name: t.name }))}
+              tokens={tokens.map((t) => {
+                const price = prices.get(t.id);
+                return {
+                  id: t.id,
+                  symbol: t.symbol,
+                  name: t.name,
+                  priceUsd: price?.priceUsd ?? null,
+                  priceProvider: price?.provider ?? null,
+                  priceAt: price?.retrievedAt ?? null,
+                };
+              })}
               preselectedTokenId={preselected}
               parentTakeId={parentTakeId}
+              parentTitle={parent?.title ?? null}
               revision={revision}
               signedInInitially={Boolean(accountId)}
               addressInitially={session?.walletAddress ?? null}
+              nowMs={Date.now()}
             />
           </div>
         ) : (
