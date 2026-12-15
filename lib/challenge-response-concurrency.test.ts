@@ -4,6 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { DataType, newDb } from "pg-mem";
 import { respondToChallenge, type ResponseQueryable, type TransactionalResponseQueryable } from "./challenge-response";
+import { testDatabase } from "./test-database";
 
 /**
  * Concurrency proof for the one-response rule (#16, amended).
@@ -15,12 +16,14 @@ import { respondToChallenge, type ResponseQueryable, type TransactionalResponseQ
  * row count, so a regression that turned this back into a read-then-write check
  * would produce two successes and fail here.
  *
- * Runs on pg-mem always. When TEST_DATABASE_URL points at a real PostgreSQL
- * database the same race is run against it too, with separate connections, which
- * is the only way to exercise PostgreSQL's own unique-index arbitration.
+ * Runs on pg-mem always. When a database is configured the same race is run against
+ * PostgreSQL too, in a schema of its own per harness (`lib/test-database.ts`), with
+ * separate connections, which is the only way to exercise PostgreSQL's own unique-index
+ * arbitration.
  */
 
 const SCHEMA_SQL = fs.readFileSync(path.join(process.cwd(), "lib", "schema.sql"), "utf8");
+const DB = testDatabase("lib/challenge-response-concurrency.test.ts");
 
 const FIXTURE_SQL = `
 INSERT INTO tokens (id, network, address, symbol, name, coingecko_id, decimals, metadata_source, is_demo)
@@ -133,14 +136,14 @@ test("a non-author racing the author cannot take the floor (pg-mem)", async () =
   );
 });
 
-test("two simultaneous responses on PostgreSQL: exactly one is accepted", { skip: !process.env.TEST_DATABASE_URL }, async () => {
+test("two simultaneous responses on PostgreSQL: exactly one is accepted", { skip: DB.skip }, async () => {
   const { Pool } = await import("pg");
-  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 4 });
+  // Its own schema, so the fixture below is the only data in it and nothing has to be
+  // truncated to make room for it.
+  const own = await DB.schema();
+  const pool = new Pool({ connectionString: own.url, max: 4 });
   try {
     await pool.query(SCHEMA_SQL);
-    await pool.query(
-      "TRUNCATE challenge_responses, take_challenges, takes, tokens, accounts RESTART IDENTITY CASCADE",
-    );
     await pool.query(FIXTURE_SQL);
 
     // A real pool hands each call its own connection, so the two transactions
@@ -179,5 +182,6 @@ test("two simultaneous responses on PostgreSQL: exactly one is accepted", { skip
     assert.equal(Number(rows.rows[0]?.n), 1);
   } finally {
     await pool.end();
+    await own.drop();
   }
 });

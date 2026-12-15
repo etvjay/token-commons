@@ -12,7 +12,13 @@ on:
   workflow_dispatch:
 
 # Four jobs, on purpose:
-#   build — must pass. Typecheck, the test suite and the production build.
+#   build — must pass. Typecheck, the test suite and the production build. The suite
+#           runs with a Postgres service on purpose: eight files assert against a real
+#           database, and before this they skipped in every CI run, so the job was green
+#           whether or not the ledger, vault and search code worked. Each of those files
+#           gets its own schema (lib/test-database.ts), so they run concurrently
+#           without reading each other's rows, and REQUIRE_TEST_DATABASE makes a
+#           missing database a failure rather than a skip.
 #   mcp   — must pass. The MCP package's own typecheck and tests, which are the
 #           only thing enforcing that its tool descriptions keep stating the
 #           Take limits.
@@ -34,6 +40,22 @@ jobs:
     name: Typecheck, test, build
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # A container is the cheapest way to give the unit suite a database. Its credentials
+    # are local to the runner and are the same dummy pair the eval job uses.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: token_commons
+          POSTGRES_PASSWORD: token_commons
+          POSTGRES_DB: token_commons
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U token_commons -d token_commons"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     steps:
       - uses: actions/checkout@v4
 
@@ -54,7 +76,13 @@ jobs:
           rm -rf .next tsconfig.tsbuildinfo
           npx tsc --noEmit
 
+      # Scoped to this step, so the build below still sees no environment. The database
+      # needs no seeding: each suite creates the schema it reads, and `REQUIRE_TEST_DATABASE`
+      # turns a missing database into a failing file instead of a silent skip.
       - name: Test
+        env:
+          DATABASE_URL: postgresql://token_commons:token_commons@127.0.0.1:5432/token_commons
+          REQUIRE_TEST_DATABASE: "1"
         run: npm test
 
       - name: Build

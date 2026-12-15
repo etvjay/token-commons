@@ -23,6 +23,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { vaultPageView } from "./vault-page";
 import { NOTIONAL_LABEL } from "./pool-view";
 import { renderedEmDashes } from "./copy-guard";
+import { testDatabase } from "./test-database";
 import { VaultPageBody } from "../components/ceramic/vault-page-view";
 import type { EvaluationResult } from "./types";
 
@@ -46,12 +47,14 @@ import type { EvaluationResult } from "./types";
  *   - a shortfall a settlement had to draw from the reserve is a posting the page lists,
  *     and the balance is still the rake less the drawings.
  *
- * The suite runs the real queries on `pg-mem` by default;
- * `POOL_LEDGER_TEST_DATABASE_URL` runs the same assertions against PostgreSQL.
+ * The suite runs the real queries on `pg-mem` by default; a configured database runs
+ * the same assertions against PostgreSQL, in a schema of its own per harness
+ * (`lib/test-database.ts`), so the balance and the drawn total below are that harness's
+ * rows and no other's.
  */
 
 const schema = fs.readFileSync(path.join(process.cwd(), "lib", "schema.sql"), "utf8");
-const REAL_DB_URL = process.env.POOL_LEDGER_TEST_DATABASE_URL;
+const DB = testDatabase("lib/vault-page.test.ts");
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 const CREATED_AT = "2026-12-01T00:00:00.000Z";
@@ -84,8 +87,9 @@ async function harness(): Promise<Harness> {
   let rows: (sql: string, params?: unknown[]) => Promise<Record<string, unknown>[]>;
   let close: () => Promise<void>;
 
-  if (REAL_DB_URL) {
-    const pool = new Pool({ connectionString: REAL_DB_URL, max: 4 });
+  if (DB.configured) {
+    const own = await DB.schema();
+    const pool = new Pool({ connectionString: own.url, max: 4 });
     const client = await pool.connect();
     await client.query(schema);
     store = poolLedgerStoreForClient(client);
@@ -93,6 +97,7 @@ async function harness(): Promise<Harness> {
     close = async () => {
       client.release();
       await pool.end();
+      await own.drop();
     };
   } else {
     const mem = newDb();

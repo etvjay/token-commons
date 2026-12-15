@@ -315,6 +315,24 @@ does, and never presents a token price as a share price. Two issuers can wrap th
 different prices — `NVDAx` and `NVDAon` both wrap NVDA — so the app shows the **wrapper basis**
 between them instead of implying they are the same number.
 
+### Tests
+
+```bash
+npm test                                                    # every suite; the database half skips with a printed reason
+TOKEN_COMMONS_TEST_DATABASE_URL=postgresql://… npm test      # with a real PostgreSQL
+```
+
+Eight suites assert against real PostgreSQL rather than `pg-mem`: the notional ledger, the vault and
+the vault page, the settlement sweep, scheduled snapshots, one search across the record, and the
+one-response race. Each one runs in a schema of its own, created and dropped around it by
+`lib/test-database.ts`, so they run concurrently against one database without reading each other's
+rows and a second `npm test` needs no cleanup in between. A schema is created rather than a database,
+so the role needs no `CREATEDB` and `public` is never touched. `DATABASE_URL` is used when the
+variable above is not set.
+
+With no database configured those suites skip and print why. CI sets `REQUIRE_TEST_DATABASE=1`,
+which turns that skip into a failure, so the database half cannot go missing from a green run.
+
 ### Exercising the agent against the real model
 
 ```bash

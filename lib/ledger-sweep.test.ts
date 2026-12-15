@@ -19,6 +19,7 @@ import {
   type SettlementPlan,
   type SettlementRow,
 } from "./pool-ledger";
+import { testDatabase } from "./test-database";
 import type { EvaluationResult } from "./types";
 
 /**
@@ -40,12 +41,13 @@ import type { EvaluationResult } from "./types";
  * The arithmetic asserted here is the ledger's, not the sweep's: the sweep decides *when*
  * to call `openSettlement`/`settle` and nothing else.
  *
- * Runs on pg-mem by default; set `SWEEP_TEST_DATABASE_URL` (or
- * `POOL_LEDGER_TEST_DATABASE_URL`) to run the same assertions against real PostgreSQL.
+ * Runs on pg-mem by default; a configured database runs the same assertions against
+ * PostgreSQL, in a schema of its own per harness (`lib/test-database.ts`), because the
+ * sweep walks every Take that holds a deposit and the counts below are whole-table.
  */
 
 const schema = fs.readFileSync(path.join(process.cwd(), "lib", "schema.sql"), "utf8");
-const REAL_DB_URL = process.env.SWEEP_TEST_DATABASE_URL ?? process.env.POOL_LEDGER_TEST_DATABASE_URL;
+const DB = testDatabase("lib/ledger-sweep.test.ts");
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 const CREATED_AT = "2026-12-01T00:00:00.000Z";
@@ -72,22 +74,20 @@ async function harness(): Promise<Harness> {
   let rows: (sql: string, params?: unknown[]) => Promise<Record<string, unknown>[]>;
   let close: () => Promise<void>;
 
-  if (REAL_DB_URL) {
+  if (DB.configured) {
     // The sweep is deliberately global — it walks every Take that holds a deposit — so on
     // a real database it is isolated by schema rather than by id. Everything this suite
     // writes lives in its own schema and is dropped with it.
-    const schemaName = `sweep_test_${RUN}${(counter += 1)}`;
-    const pool = new Pool({ connectionString: REAL_DB_URL, max: 4 });
+    const own = await DB.schema();
+    const pool = new Pool({ connectionString: own.url, max: 4 });
     const client = await pool.connect();
-    await client.query(`CREATE SCHEMA IF NOT EXISTS ${schemaName}`);
-    await client.query(`SET search_path TO ${schemaName}`);
     await client.query(schema);
     store = poolLedgerStoreForClient(client);
     rows = async (sql, params = []) => (await client.query(sql, params as unknown[])).rows;
     close = async () => {
-      await client.query(`DROP SCHEMA IF EXISTS ${schemaName} CASCADE`);
       client.release();
       await pool.end();
+      await own.drop();
     };
   } else {
     const mem = newDb();
@@ -474,9 +474,11 @@ test("a shortfall the reserve cannot cover is refused and reported, and the othe
     assert.ok(refused[0].reserveUnits >= 100_000_000, "the report carries the reserve it measured against");
     assert.match(refused[0].detail, /refusing to settle/);
 
-    // It did not pay, and it did not stop the pool that could pay.
+    // It did not pay, and it did not stop the pool that could pay. `COUNT(*)` comes back as
+    // a bigint string, so the comparison is on the number it holds, not the string.
     assert.equal((await h.settlement(short))!.status, "pending");
-    assert.equal((await h.rows("SELECT COUNT(*) AS n FROM ledger_postings WHERE settlement_take_id = $1", [short]))[0].n, 0);
+    const posted = await h.rows("SELECT COUNT(*) AS n FROM ledger_postings WHERE settlement_take_id = $1", [short]);
+    assert.equal(Number(posted[0].n), 0, "a refused settlement writes no posting");
     assert.equal((await h.settlement(fine))!.status, "settled");
 
     // The reserve was debited nothing for the refusal: only the rake the fine pool credited.
