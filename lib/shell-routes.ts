@@ -42,9 +42,12 @@ export interface AppSection {
 
 /**
  * The sections the shell navigates. Only routes that exist are listed: a nav
- * item that leads nowhere is a control that does not do what it says.
+ * item that leads nowhere is a control that does not do what it says. Home is
+ * first and leads out of the shell to `/`, because otherwise a reader who is
+ * inside it has no control that returns to the page that says what this is.
  */
 export const APP_SECTIONS: AppSection[] = [
+  { href: "/", label: "Home", group: "read", note: "what this is, before anything else" },
   { href: "/feed", label: "Feed", group: "read", note: "the claims, newest first" },
   { href: "/tokens", label: "Markets", group: "read", note: "every token and its arguments" },
   { href: "/search", label: "Search", group: "read", note: "Takes, challenges, tokens, people, agents" },

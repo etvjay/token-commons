@@ -28,7 +28,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TokenPageBody } from "../components/ceramic/token-page-view";
 import { TokenIndexBody } from "../components/ceramic/token-index-view";
-import { CERAMIC_SHELL_ROUTES } from "./shell-routes";
+import { AppHeader } from "../components/ceramic/app-header";
+import { DocsHeader } from "../components/docs/docs-header";
+import { APP_SECTIONS, CERAMIC_SHELL_ROUTES, HEADER_SECTIONS, sectionActive } from "./shell-routes";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { EM_DASH, emDashCopyLines, emDashCount, renderedEmDashes, stripProviderQuotes } from "./copy-guard";
 import { assembleTokenPage } from "./token-page";
 import { assembleTokenIndex, type TokenIndexRead } from "./token-index";
@@ -297,4 +300,91 @@ test("the guard fails on a dash in our own copy", () => {
   assert.deepEqual(emDashCopyLines('const copy = "one \u2014 two";'), [1]);
   assert.deepEqual(emDashCopyLines("// a comment — with a dash"), []);
   assert.equal(EM_DASH, "\u2014");
+});
+
+/* ------------------------------------------------- a way home from every page */
+
+/**
+ * The owner found this by clicking the wordmark and getting nothing, so the guard
+ * is a render and a read of the hrefs rather than an assertion about a string.
+ *
+ * The defect it exists for: the wordmark pointed at `/feed`, which is also the
+ * first section in the header's own nav, and no section resolved to `/` at all,
+ * so a reader inside the shell had no control that returned them to the page
+ * that says what the product is. Both halves are asserted below, and the third
+ * test generalises the first: no header may send its wordmark to a page its own
+ * nav already carries, because that click can only reload what is on screen.
+ */
+
+const stubRouter = {
+  push: () => {},
+  replace: () => {},
+  refresh: () => {},
+  back: () => {},
+  forward: () => {},
+  prefetch: () => {},
+} as never;
+
+function anchors(markup: string): { href: string; className: string }[] {
+  return (markup.match(/<a\b[^>]*>/g) ?? []).map((tag) => ({
+    href: tag.match(/href="([^"]*)"/)?.[1] ?? "",
+    className: tag.match(/class="([^"]*)"/)?.[1] ?? "",
+  }));
+}
+
+const appHeader = (current: string) =>
+  renderToStaticMarkup(
+    createElement(
+      AppRouterContext.Provider,
+      { value: stubRouter },
+      createElement(AppHeader, { current }),
+    ),
+  );
+
+test("the rail carries a way out to the landing page", () => {
+  const homes = APP_SECTIONS.filter((section) => section.href === "/");
+  assert.equal(homes.length, 1, "exactly one section resolves to /");
+  assert.equal(APP_SECTIONS[0].href, "/", "and it is the first the rail lists");
+  assert.equal(homes[0].group, "read");
+  assert.ok(homes[0].note.trim().length > 0, "the rail prints a note beside it");
+  assert.equal(sectionActive("/", "/"), true, "it marks itself current on the landing page");
+  assert.equal(sectionActive("/feed", "/"), false, "and on no page inside the shell");
+  assert.ok(
+    !(HEADER_SECTIONS as readonly string[]).includes("/"),
+    "the header nav keeps the three sections it shows",
+  );
+});
+
+test("the wordmark leads home from every page in the shell", () => {
+  for (const current of ["/feed", "/tokens", "/search", "/vault", ""]) {
+    const brand = anchors(appHeader(current)).find((a) => a.className.includes("cja-brand"));
+    assert.ok(brand, `no wordmark rendered for ${current || "a page with no path"}`);
+    assert.equal(brand.href, "/", `the wordmark on ${current} points at ${brand.href}`);
+  }
+});
+
+test("no header's wordmark points at a page its own nav carries", () => {
+  const headers: [string, string][] = [
+    ["the app header", appHeader("/feed")],
+    ["the docs header", renderToStaticMarkup(createElement(DocsHeader, { index: [] }))],
+  ];
+  for (const [name, markup] of headers) {
+    const links = anchors(markup).filter((a) => a.href.startsWith("/"));
+    const brand = links.find((a) => a.className.includes("brand"));
+    assert.ok(brand, `${name} has no wordmark`);
+    const nav = links.filter((link) => link !== brand).map((link) => link.href);
+    assert.ok(
+      !nav.includes(brand.href),
+      `${name} sends its wordmark to ${brand.href}, which its own nav already carries`,
+    );
+  }
+});
+
+test("the docs header keeps one explicit way back into the app", () => {
+  const intoApp = anchors(renderToStaticMarkup(createElement(DocsHeader, { index: [] })))
+    .map((a) => a.href)
+    .filter((href) =>
+      CERAMIC_SHELL_ROUTES.some((route) => href === route || href.startsWith(`${route}/`)),
+    );
+  assert.ok(intoApp.length >= 1, "no link in the docs header returns to a page in the shell");
 });
