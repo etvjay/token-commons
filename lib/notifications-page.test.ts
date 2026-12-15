@@ -17,6 +17,10 @@ import {
   type SupportAssetView,
 } from "./notifications-page";
 import { testDatabase } from "./test-database";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { NotificationsPageBody } from "../components/ceramic/notifications-page-view";
 
 /**
  * `/notifications`, proved against the rows the page reads.
@@ -549,4 +553,29 @@ test("an account with nothing at all reads as empty rather than as an error", as
     assert.deepEqual(view.items, []);
     assert.equal(view.unreadCount, 0);
   });
+});
+
+test("the signed-out legend counts its own rows rather than naming a number in copy", () => {
+  const view = { signedIn: false } as const;
+  // The signed-out panel offers the wallet control, which calls `useRouter`.
+  const router = {
+    push: () => {},
+    replace: () => {},
+    refresh: () => {},
+    back: () => {},
+    forward: () => {},
+    prefetch: () => {},
+  };
+  const html = renderToStaticMarkup(
+    createElement(
+      AppRouterContext.Provider,
+      { value: router as never },
+      createElement(NotificationsPageBody, { view }),
+    ),
+  );
+  const heading = html.match(/<h2 id="cjm-signedout-h"[^>]*>([\s\S]*?)<\/h2>/)?.[1] ?? "";
+  const rows = html.match(/<dt/g)?.length ?? 0;
+  assert.equal(rows, 4, "four groups are rendered, however many the copy mentions");
+  assert.match(heading, /The four things that can appear here/);
+  assert.doesNotMatch(heading, /six/);
 });

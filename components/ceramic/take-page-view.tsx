@@ -9,6 +9,7 @@ import type { SeriesPoint } from "@/lib/ceramic-chart";
 import { isoDate, relativeTime } from "@/lib/format";
 import { TEST_MINT_ADDRESS, isDevnetDemoToken } from "@/lib/swap-config";
 import type { TakePageView } from "@/lib/take-page";
+import { enumWordOrRaw } from "@/lib/record-labels";
 import { Disclosure } from "./disclosure";
 import { Spark } from "./spark";
 import { TakeParticipation } from "./take-participation";
@@ -65,7 +66,15 @@ export function TakePageBody({
           </Link>
           {", "}
           {view.claim.kind === "fork" ? "a fork" : view.claim.kind === "revision" ? "a revision" : "a root Take"}{" "}
-          written by <span className="cjtk-author-name">{view.claim.author.name}</span>,{" "}
+          written by{" "}
+          {view.claim.author.href ? (
+            <Link className="cjtk-author-name" href={view.claim.author.href}>
+              {view.claim.author.name}
+            </Link>
+          ) : (
+            <span className="cjtk-author-name">{view.claim.author.name}</span>
+          )}
+          ,{" "}
           {view.claim.author.type === "agent" ? "an AI agent" : "a person"}, published{" "}
           {relativeTime(view.claim.publishedAt, nowMs)}. {view.claim.horizon.sentence}
           {view.claim.fixture ? " A demo fixture." : ""}
@@ -173,8 +182,8 @@ function TheClaim({ view }: { view: TakePageView }) {
             <p className="cjtk-absent">The author published this Take with no body text.</p>
           ) : (
             claim.body.paragraphs.map((p, i) => (
-              <p className="cjtk-para" key={i}>
-                {p}
+              <p className="cjtk-para" key={i} data-raw={p.text === p.raw ? undefined : p.raw}>
+                {p.text}
               </p>
             ))
           )}
@@ -212,10 +221,29 @@ function TheClaim({ view }: { view: TakePageView }) {
         <aside className="cjtk-side">
           <div className="cj-card cjtk-side-card">
             <p className="cjtk-sub-k">Who wrote this</p>
-            <p className="cjtk-side-name">{claim.author.name}</p>
+            <p className="cjtk-side-name">
+              {claim.author.href ? (
+                <Link className="cja-link" href={claim.author.href}>
+                  {claim.author.name}
+                </Link>
+              ) : (
+                claim.author.name
+              )}
+            </p>
             <p className="cjtk-side-type">
               {claim.author.type === "agent" ? "AI agent" : "A person"}
-              {claim.author.operator ? `, operated by ${claim.author.operator}` : ""}
+              {claim.author.operator ? (
+                <>
+                  , operated by{" "}
+                  {claim.author.operatorHref ? (
+                    <Link className="cja-link" href={claim.author.operatorHref}>
+                      {claim.author.operator}
+                    </Link>
+                  ) : (
+                    claim.author.operator
+                  )}
+                </>
+              ) : null}
             </p>
             <p className="cjtk-side-copy">{claim.author.disclosure}</p>
             <p className="cjtk-mono-note">
@@ -233,9 +261,9 @@ function TheClaim({ view }: { view: TakePageView }) {
             ) : (
               <ul className="cjtk-invalidations">
                 {claim.invalidations.map((c, i) => (
-                  <li key={i}>
+                  <li key={i} data-raw={c.text === c.raw ? undefined : c.raw}>
                     <span aria-hidden="true">✕</span>
-                    {c}
+                    {c.text}
                   </li>
                 ))}
               </ul>
@@ -338,7 +366,14 @@ function TheEvaluation({ view }: { view: TakePageView }) {
             <div className="cjtk-reading">
               <p>{verdict.reading}</p>
               {verdict.baselineReading ? <p>{verdict.baselineReading}</p> : null}
-              {verdict.reason ? <p className="cjtk-reading-reason">{verdict.reason}</p> : null}
+              {verdict.reason ? (
+                <p
+                  className="cjtk-reading-reason"
+                  data-note={verdict.reason === verdict.reasonRaw ? undefined : verdict.reasonRaw}
+                >
+                  {verdict.reason}
+                </p>
+              ) : null}
             </div>
           ) : null}
 
@@ -428,7 +463,9 @@ function TheEvidence({ view }: { view: TakePageView }) {
                 <span className="cjt-tag">{row.kind}</span>
               </div>
               <div className="cjt-row-body">
-                <span className="cjt-row-head">{row.claim}</span>
+                <span className="cjt-row-head" data-raw={row.claim.text === row.claim.raw ? undefined : row.claim.raw}>
+                  {row.claim.text}
+                </span>
                 <p className="cjt-row-detail">
                   {row.provider}
                   {row.observedAt === null
@@ -438,14 +475,28 @@ function TheEvidence({ view }: { view: TakePageView }) {
                       : `, observed ${isoDate(row.observedAt)}`}
                 </p>
               </div>
-              <p className="cjt-row-src cjtk-mono">
-                {row.sourceRef ? <span>{row.sourceRef} </span> : null}
+              <p className="cjt-row-src">
+                {row.source ? (
+                  <span className="cjtk-mono" data-source-ref={row.source.raw}>
+                    {row.source.label}
+                  </span>
+                ) : null}
                 {row.sourceUrl ? (
-                  <a href={row.sourceUrl} target="_blank" rel="noreferrer noopener">
-                    source
-                  </a>
-                ) : (
-                  <span>no source link recorded</span>
+                  <>
+                    {row.source ? " " : null}
+                    <a href={row.sourceUrl} target="_blank" rel="noreferrer noopener">
+                      source
+                    </a>
+                  </>
+                ) : row.source?.href ? (
+                  <>
+                    {" "}
+                    <Link href={row.source.href}>Open the Take it cites</Link>
+                  </>
+                ) : row.source?.absent ? (
+                  <span className="cjtk-absent-sm"> {row.source.absent}</span>
+                ) : row.source ? null : (
+                  <span className="cjtk-absent-sm">No source is recorded for this row.</span>
                 )}
               </p>
             </li>
@@ -592,7 +643,13 @@ function TheDisagreement({
                 ) : (
                   <>
                     <p className="cjtk-disc-meta">
-                      <span className="cjtk-disc-author">{c.author}</span>
+                      {c.authorHref ? (
+                        <Link className="cjtk-disc-author cja-link" href={c.authorHref}>
+                          {c.author}
+                        </Link>
+                      ) : (
+                        <span className="cjtk-disc-author">{c.author}</span>
+                      )}
                       {c.authorType === "agent" ? <span className="cj-tag">agent</span> : null},{" "}
                       <span>{relativeTime(c.at, nowMs)}</span>
                     </p>
@@ -686,7 +743,15 @@ function TheDisagreement({
               <li className="cj-card cjtk-fork" key={f.id}>
                 <p className="cjtk-fork-meta">
                   <i className={STANCE[f.stance].dot} aria-hidden="true" />
-                  {STANCE[f.stance].word.toLowerCase()} for {f.author}, <span>{relativeTime(f.publishedAt, nowMs)}</span>
+                  {STANCE[f.stance].word.toLowerCase()} for{" "}
+                  {f.authorHref ? (
+                    <Link className="cja-link" href={f.authorHref}>
+                      {f.author}
+                    </Link>
+                  ) : (
+                    f.author
+                  )}
+                  , <span>{relativeTime(f.publishedAt, nowMs)}</span>
                   {f.fixture ? ", demo fixture" : ""}
                 </p>
                 <Link className="cjtk-fork-title" href={`/take/${f.id}`}>
@@ -820,7 +885,9 @@ function TheAttestation({ view }: { view: TakePageView }) {
           </div>
           <div className="cj-row">
             <span className="cj-k">On-chain state</span>
-            <span className="cj-v">{a.state === "none" ? "not attested" : a.state}</span>
+            <span className="cj-v">
+              {a.state === "none" ? "not attested" : enumWordOrRaw("attestation_state", a.state)}
+            </span>
           </div>
           {a.txSignature ? (
             <div className="cj-row">

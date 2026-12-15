@@ -178,7 +178,7 @@ function Ledger({ view }: { view: ProfileView }) {
         <p className="cjp-note">
           Each published Take sits in exactly one line above, so the lines add back to {counts.published}.
           {unscored > 0
-            ? ` The ${unscored} that could not be scored are ${[
+            ? ` The ${unscored} ${unscored === 1 ? "Take that could not be scored is" : "Takes that could not be scored are"} ${[
                 counts.inconclusive > 0 ? `${counts.inconclusive} inconclusive` : null,
                 counts.notEvaluable > 0 ? `${counts.notEvaluable} not evaluable` : null,
                 counts.resolvedUnscored > 0
@@ -305,7 +305,9 @@ export function TakeRow({ take }: { take: ProfileTakeView }) {
         ) : (
           <div>
             <dt>Not scored</dt>
-            <dd>{outcome.absent ?? "no reading is stored for this Take"}</dd>
+            <dd data-note={outcome.absent === outcome.absentRaw ? undefined : outcome.absentRaw}>
+              {outcome.absent ?? "no reading is stored for this Take"}
+            </dd>
           </div>
         )}
         {outcome.observedAt ? (
@@ -317,7 +319,9 @@ export function TakeRow({ take }: { take: ProfileTakeView }) {
         {scored && outcome.absent ? (
           <div>
             <dt>Note</dt>
-            <dd>{outcome.absent}</dd>
+            <dd data-note={outcome.absent === outcome.absentRaw ? undefined : outcome.absentRaw}>
+              {outcome.absent}
+            </dd>
           </div>
         ) : null}
       </dl>
@@ -376,7 +380,15 @@ function AgentSection({ view }: { view: ProfileView }) {
 function AgentBlock({ agent }: { agent: AgentRecordView }) {
   return (
     <div className="cjp-agent">
-      <h3 className="cjp-h3">{agent.name}</h3>
+      <h3 className="cjp-h3">
+        {agent.href ? (
+          <Link className="cja-link" href={agent.href}>
+            {agent.name}
+          </Link>
+        ) : (
+          agent.name
+        )}
+      </h3>
       <p className="cjp-note cja-mono">
         {`${agent.kind === "identity" ? "External identity" : "Operated agent"}: ${agent.counts.published} published, ${agent.counts.resolved} resolved, ${agent.counts.met} met the declared condition.`}
       </p>

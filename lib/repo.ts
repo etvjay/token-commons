@@ -631,6 +631,21 @@ export async function insertTakeTx(
   return id;
 }
 
+/**
+ * Which of these Take ids are on the record.
+ *
+ * An evidence row may cite another Take. That citation links only when the Take
+ * exists, because a link to a 404 is a worse answer than a sentence saying the
+ * cited Take is not in the record.
+ */
+export async function existingTakeIds(ids: readonly string[]): Promise<Set<string>> {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (unique.length === 0) return new Set();
+  const placeholders = unique.map((_, i) => `$${i + 1}`).join(", ");
+  const rows = await query<{ id: string }>(`SELECT id FROM takes WHERE id IN (${placeholders})`, unique);
+  return new Set(rows.map((r) => String(r.id)));
+}
+
 export async function listEvidence(takeId: string): Promise<Evidence[]> {
   return query<Evidence>(
     "SELECT * FROM take_evidence WHERE take_id = $1 ORDER BY retrieved_at ASC",

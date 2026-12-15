@@ -268,10 +268,11 @@ test("the featured Take is the most engaged root Take with a forecast and an inv
   assert.equal(pickFeatured([quiet, loudNoForecast, loudNoInvalidation, qualifying, fork])?.id, "q");
 });
 
-test("a Take with no forecast says not_evaluable rather than showing an empty chip", () => {
+test("a Take with no forecast says so in words rather than showing an empty chip", () => {
   const none = predicateOf({ forecast_spec_json: null, horizon_at: "2027-01-12T00:00:00Z", created_at: "2026-12-15T00:00:00Z" });
   assert.equal(none.kind, "not_evaluable");
-  assert.match(none.summary, /not_evaluable/);
+  assert.equal(none.summary, "no forecast declared");
+  assert.doesNotMatch(none.summary, /_/, "the chip carries no enum value");
 });
 
 test("a Take whose forecast the compiler refuses carries the rejection, not a predicate", () => {
@@ -281,7 +282,9 @@ test("a Take whose forecast the compiler refuses carries the rejection, not a pr
     created_at: "2026-12-15T00:00:00Z",
   });
   assert.equal(bad.kind, "not_evaluable");
-  assert.match(bad.summary, /did not compile \(unknown_metric\)/);
+  // The rejection reads as words: the compiler's own code stays out of the copy.
+  assert.match(bad.summary, /did not compile: unknown metric/);
+  assert.doesNotMatch(bad.summary, /unknown_metric/);
 });
 
 test("a compilable forecast reads as the predicate the app itself prints", () => {

@@ -26,6 +26,17 @@ import {
 } from "./profile";
 import { OFFERED_SCOPES, PUBLIC_READ_NOTE, scopeSentence, scopesOf } from "./agent-scopes";
 import { relativeTime } from "./format";
+import { humaniseText, mandateRowView, runReasonView } from "./record-labels";
+
+/** A stored abstention, with the context ids it cites read as English. */
+function abstainReason(raw: string | null): string | null {
+  return raw === null ? null : humaniseText(raw).text;
+}
+
+/** A stored failure: a schema refusal is summarised, anything else is read out. */
+function failureReason(raw: string | null): string | null {
+  return raw === null ? null : runReasonView(raw).text;
+}
 
 /**
  * `/agent/[agentId]`, assembled.
@@ -155,6 +166,8 @@ export interface AgentRunLogRun {
   tokenSymbol: string | null;
   whenLabel: string;
   reason: string | null;
+  /** The stored reason verbatim, for a `data-` attribute when the two differ. */
+  reasonRaw: string | null;
   takeId: string | null;
   snapshotId: string | null;
 }
@@ -348,7 +361,15 @@ function activityOf(args: {
               : run.status,
       tokenSymbol: run.token_symbol,
       whenLabel: relativeTime(toIso(run.created_at) ?? "", args.nowMs),
+      // Both reasons are system prose, so both are read out: an abstention cites
+      // the context ids it read, and a failure quotes the schema it broke.
       reason:
+        run.status === "abstained"
+          ? abstainReason(run.abstain_reason)
+          : run.status === "failed"
+            ? failureReason(run.failure_reason)
+            : null,
+      reasonRaw:
         run.status === "abstained"
           ? run.abstain_reason
           : run.status === "failed"
@@ -446,11 +467,9 @@ export function assembleAgentPage(input: AgentPageInput): AgentPageView {
   const held = scopesOf(activeKeys);
   const mandate =
     subject.mandate && typeof subject.mandate === "object" && !Array.isArray(subject.mandate)
-      ? Object.entries(subject.mandate as Record<string, unknown>).map(([key, value]) => ({
-          key,
-          label: key.replace(/_/g, " "),
-          value: String(value),
-        }))
+      ? Object.entries(subject.mandate as Record<string, unknown>).map(([key, value]) =>
+          mandateRowView(key, value),
+        )
       : [];
 
   return {

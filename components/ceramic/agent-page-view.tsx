@@ -177,9 +177,9 @@ function IdentityCard({ view }: { view: AgentPageView }) {
             <dd>
               <dl className="cjag-mandate">
                 {view.mandate.map((row) => (
-                  <div key={row.key}>
+                  <div key={row.key} data-mandate={row.key}>
                     <dt>{row.label}</dt>
-                    <dd className="cja-mono">{row.value}</dd>
+                    <dd>{row.value}</dd>
                   </div>
                 ))}
               </dl>
@@ -378,7 +378,12 @@ function ActivityCard({ view }: { view: AgentPageView }) {
                           <span className="cjag-muted">none</span>
                         )}
                       </td>
-                      <td className="cjag-reason">{run.reason ?? "not applicable"}</td>
+                      <td
+                        className="cjag-reason"
+                        data-reason={run.reason === run.reasonRaw ? undefined : run.reasonRaw}
+                      >
+                        {run.reason ?? "not applicable"}
+                      </td>
                     </tr>
                   ))
                 )}

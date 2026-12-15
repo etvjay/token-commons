@@ -303,7 +303,8 @@ test("a root Take with no forecast shows the compiler's verdict, not a blank chi
     takes: [take("nof", { forecast_spec_json: null, title: "A claim with no numeric forecast" })],
   });
   const html = render(view);
-  assert.match(html, /not_evaluable/);
+  assert.match(html, /no forecast declared/);
+  assert.doesNotMatch(html, /not_evaluable/, "the chip carries the verdict, not its enum value");
 });
 
 test("the dossier card prints the Take's digest and never a verified badge", () => {

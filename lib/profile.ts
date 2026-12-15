@@ -35,6 +35,7 @@ import type { QueryResultRow } from "pg";
 import { execute, query, queryOne } from "./db";
 import { toIso } from "./agent-identity";
 import { resolveTakePredicateRead } from "./compile-forecast";
+import { deSlug, humaniseText, metricWords } from "./record-labels";
 import { parseForecast } from "./types";
 import type { EvaluationResult, Stance } from "./types";
 import { isoDate, relativeTime } from "./format";
@@ -296,8 +297,10 @@ export interface TakeOutcomeView {
   /** Observed against target, for a verdict that was written. */
   observed: string | null;
   observedAt: string | null;
-  /** Why this Take carries no verdict. Null when one is stored. */
+  /** Why this Take carries no verdict, in words a reader can follow. Null when one is stored. */
   absent: string | null;
+  /** The stored note verbatim, for a `data-` attribute when the two differ. */
+  absentRaw: string | null;
 }
 
 export interface ProfileTakeView {
@@ -359,6 +362,8 @@ export interface ProfilePaperView {
 export interface AgentRecordView {
   id: string;
   name: string;
+  /** The agent's own page. Null for an agent row whose identity no longer resolves. */
+  href: string | null;
   kind: "internal" | "identity";
   counts: RecordCounts;
   sentence: string;
@@ -466,12 +471,14 @@ function declaredRead(take: {
   if (!spec) return { declared: "no structured forecast was declared", metricLabel: null };
   const op = COMPARATOR_WORD[spec.operator] ?? spec.operator;
   const unit = spec.quote_unit ? ` ${spec.quote_unit}` : "";
+  // A stored spec names its metric by id ("price_usd"); the row prints the name.
+  const metricWord = metricWords(spec.metric)?.label ?? deSlug(spec.metric);
   const declared =
     spec.operator === "between" && typeof spec.target_low === "number" && typeof spec.target_high === "number"
-      ? `${spec.metric} between ${spec.target_low} and ${spec.target_high}${unit}`
+      ? `${metricWord} between ${spec.target_low} and ${spec.target_high}${unit}`
       : typeof spec.target === "number"
-        ? `${spec.metric} ${op} ${spec.target}${unit}`
-        : `${spec.metric} ${op}`;
+        ? `${metricWord} ${op} ${spec.target}${unit}`
+        : `${metricWord} ${op}`;
   return { declared, metricLabel: null };
 }
 
@@ -496,6 +503,10 @@ function outcomeView(
       verdict.result === "met" ? "met" : verdict.result === "not_met" ? "not_met" : "unsettled";
     const observedFigure = figureText(verdict.observedValue);
     const metric = (metricLabel ?? verdict.metric ?? "the declared metric").toLowerCase();
+    const storedNote =
+      verdict.result === "met" || verdict.result === "not_met"
+        ? null
+        : (verdict.note ?? (verdict.result === "not_evaluable" ? UNEVALUABLE_WHY : "the evaluation could not settle a verdict"));
     return {
       word,
       tone,
@@ -506,42 +517,46 @@ function outcomeView(
       // it, and printing it twice made the verdict read like two claims.
       observed: observedFigure === null ? null : `observed ${observedFigure} for ${metric}`,
       observedAt: verdict.evaluatedAt,
-      absent:
-        verdict.result === "met" || verdict.result === "not_met"
-          ? null
-          : (verdict.note ?? (verdict.result === "not_evaluable" ? UNEVALUABLE_WHY : "the evaluation could not settle a verdict")),
+      absent: storedNote === null ? null : humaniseText(storedNote).text,
+      absentRaw: storedNote,
     };
   }
 
   if (take.status === "withdrawn") {
-    return { word: "Withdrawn", tone: "pending", declared, observed: null, observedAt: null, absent: "the author withdrew this Take, so no verdict was written" };
+    const absent = "the author withdrew this Take, so no verdict was written";
+    return { word: "Withdrawn", tone: "pending", declared, observed: null, observedAt: null, absent, absentRaw: absent };
   }
   if (take.status === "superseded") {
-    return { word: "Superseded", tone: "pending", declared, observed: null, observedAt: null, absent: "a later revision restates this claim, so the revision carries the verdict" };
+    const absent = "a later revision restates this claim, so the revision carries the verdict";
+    return { word: "Superseded", tone: "pending", declared, observed: null, observedAt: null, absent, absentRaw: absent };
   }
   const horizon = Date.parse(take.horizon_at);
   if (Number.isFinite(horizon) && horizon <= nowMs) {
+    const absent =
+      take.status === "resolved"
+        ? "this Take is marked resolved but no evaluation row is stored, so there is no reading to print"
+        : "the horizon has passed and no evaluation row is stored yet";
     return {
       word: "Not scored yet",
       tone: "pending",
       declared,
       observed: null,
       observedAt: null,
-      absent:
-        take.status === "resolved"
-          ? "this Take is marked resolved but no evaluation row is stored, so there is no reading to print"
-          : "the horizon has passed and no evaluation row is stored yet",
+      absent,
+      absentRaw: absent,
     };
   }
+  const absent = parseForecast(take.forecast_spec_json)
+    ? "the horizon has not passed yet, so nothing has been scored"
+    : "no forecast is declared, so nothing will be scored when the horizon passes";
   return {
     word: "Open",
     tone: "pending",
     declared,
     observed: null,
     observedAt: null,
-    absent: parseForecast(take.forecast_spec_json)
-      ? "the horizon has not passed yet, so nothing has been scored"
-      : "no forecast is declared, so nothing will be scored when the horizon passes",
+    absent,
+    absentRaw: absent,
   };
 }
 
@@ -643,6 +658,7 @@ export function assembleProfile(input: ProfileInput): ProfileView {
     agents.push({
       id: agent.id,
       name: agent.name,
+      href: `/agent/${agent.id}`,
       kind: agent.kind,
       counts: agentCounts,
       sentence: recordSentence(agentCounts),
@@ -660,6 +676,7 @@ export function assembleProfile(input: ProfileInput): ProfileView {
     agents.push({
       id: `unlisted:${name}`,
       name,
+      href: null,
       kind: "identity",
       counts: agentCounts,
       sentence: recordSentence(agentCounts),
@@ -1067,6 +1084,9 @@ export async function loadAuthoredChallenges(
        JOIN tokens tok ON tok.id = t.token_id
        LEFT JOIN challenge_responses cr ON cr.challenge_id = c.id
       WHERE c.author_type = 'human' AND c.author_id = $1
+        -- A challenge to this account's own Take is not engagement with somebody
+        -- else's argument, and the section that lists these says it is.
+        AND t.author_id <> c.author_id
       ORDER BY c.created_at DESC
       LIMIT $2`,
     [accountId, limit + 1],

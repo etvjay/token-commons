@@ -16,6 +16,7 @@ import {
 } from "./tokenized-equity";
 import { amountLabel, excerptOf, horizonLabel, invalidationCount, predicateOf } from "./landing";
 import { takeRatio, type TakeCounts } from "./counts";
+import { humaniseText } from "./record-labels";
 import { NOTIONAL_LABEL } from "./pool-view";
 import { compact, isoDate, pct, relativeTime, usd } from "./format";
 
@@ -517,7 +518,8 @@ export function toTokenPageTake(
   return {
     id: take.id,
     title: take.title,
-    excerpt: excerptOf(take.body, 220),
+    // An agent thesis can name a provider field; the card reads the words, not the key.
+    excerpt: excerptOf(humaniseText(take.body).text, 220),
     stance: take.stance,
     horizonLabel: horizonLabel(take.horizon_at, take.created_at, nowMs),
     horizonAt: take.horizon_at,
@@ -643,7 +645,7 @@ export function assembleTokenPage(input: TokenPageInput): TokenPageView {
         kind: "take",
         at: item.at,
         head: take.title,
-        detail: excerptOf(take.body, 150),
+        detail: excerptOf(humaniseText(take.body).text, 150),
         href: `/take/${take.id}`,
         source: `attributed to ${authorOf(take).authorLabel}, published ${isoDate(take.created_at)}`,
         tags: [STANCE_WORD[take.stance], horizonLabel(take.horizon_at, take.created_at, nowMs)],
