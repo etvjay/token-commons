@@ -31,6 +31,7 @@ loadEnv();
 
 import { closePool, execute, queryOne } from "../lib/db";
 import { createTake, insertSnapshot, listTokens, upsertToken } from "../lib/repo";
+import { evaluateTake } from "../lib/evaluate";
 import { ingestEventsForToken } from "../lib/events";
 import {
   ONCHAIN_TOKEN_POOLS_ENDPOINT,
@@ -133,10 +134,12 @@ async function main() {
   const accountsCreatedAt = isoDaysAgo(nowMs, 30);
 
   // ---- accounts (demo humans) -------------------------------------------
+  // A handle, not a full name: `/u/[handle]` resolves an account by the label it
+  // chose, and these three are the labels they chose (PRODUCT §6, `lib/identity.ts`).
   const people = [
-    { id: uid("acc"), name: "Mira Okonjo", wallet: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU" },
-    { id: uid("acc"), name: "Dele Achebe", wallet: "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM" },
-    { id: uid("acc"), name: "Sana Iqbal", wallet: "3xJjKzCkFbLmMkUzLhNcz4eZQ2RZk1oRnY5aQf6zXy7b" },
+    { id: uid("acc"), name: "mira-okonjo", wallet: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU" },
+    { id: uid("acc"), name: "dele-achebe", wallet: "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM" },
+    { id: uid("acc"), name: "sana-iqbal", wallet: "3xJjKzCkFbLmMkUzLhNcz4eZQ2RZk1oRnY5aQf6zXy7b" },
   ];
   for (const p of people) {
     await execute("INSERT INTO accounts (id, display_name, created_at) VALUES ($1,$2,$3)", [p.id, p.name, accountsCreatedAt]);
@@ -342,6 +345,13 @@ async function main() {
     body: string;
     stance: "bullish" | "bearish" | "neutral";
     days: number;
+    /**
+     * An explicit horizon, for a Take whose horizon has to land on a stored
+     * snapshot so the engine can read a value at it.
+     */
+    horizonAt?: string;
+    /** Publication date in days before now, for a Take outside the engagement plan. */
+    createdDaysAgo?: number;
     invalidations: string[];
     forecast?: { metric: string; operator: string; target?: number; quote_unit: string };
     parent?: string;
@@ -373,8 +383,13 @@ async function main() {
       }),
     );
     const plan = planByKey.get(args.takeKey);
-    const createdAt = plan ? isoDaysAgo(nowMs, plan.takeDaysAgo) : now;
-    const horizonAt = new Date(nowMs + args.days * 86_400_000).toISOString();
+    const createdAt =
+      args.createdDaysAgo !== undefined
+        ? isoDaysAgo(nowMs, args.createdDaysAgo)
+        : plan
+          ? isoDaysAgo(nowMs, plan.takeDaysAgo)
+          : now;
+    const horizonAt = args.horizonAt ?? new Date(nowMs + args.days * 86_400_000).toISOString();
     // A captured token's evidence is CoinGecko data whichever market the crypto
     // fallback used, and a pool claim is GeckoTerminal data. Neither is ever
     // attributed to the other provider.
@@ -424,6 +439,15 @@ async function main() {
     takeIdByKey.set(args.takeKey, id);
     return id;
   }
+
+  /**
+   * Noon UTC of a day that has a stored snapshot, which is where the backdated
+   * series puts every historical point (`buildBackdatedDemoSnapshots`). A record
+   * whose horizon lands anywhere else has no value at it, and the engine rightly
+   * calls that inconclusive rather than scoring the latest price.
+   */
+  const horizonNoon = (daysAgo: number) =>
+    new Date(Math.floor((nowMs - daysAgo * 86_400_000) / 86_400_000) * 86_400_000 + 12 * 3_600_000).toISOString();
 
   const nvdax = bySym.get("NVDAx");
   const nvdaon = bySym.get("NVDAon");
@@ -703,6 +727,66 @@ async function main() {
     }
   }
 
+  // ---- the record, with verdicts (page five) ------------------------------
+  // Three Takes whose horizons have already ended, so a person's record has
+  // something to show: one condition met, one missed, and one that declared no
+  // forecast and so cannot be scored at all. Their bodies cite no figure the
+  // seed could contradict. The verdicts are written by the real engine below,
+  // never typed in here, so what the profile prints is what `lib/evaluate.ts`
+  // read at the horizon.
+  await addTake({
+    takeKey: "record_met",
+    sym: "JUP",
+    createdDaysAgo: 26,
+    authorType: "human",
+    authorId: people[0].id,
+    title: "JUP stays inside the top eighty while the buyback runs",
+    body: `The buyback is the part of this protocol's argument that can be checked without trusting a revenue chart: fee revenue buys tokens, and the bid that creates is what holds a token in its ranking band through a month of noise. Price will move either way. Placement is the slower and more honest read of whether the buyback is absorbing supply at all, because it compares this token with everything else rather than with its own last print. The claim is that the band holds through the horizon, and my falsifier is a week spent outside it.`,
+    stance: "bullish",
+    days: -5,
+    horizonAt: horizonNoon(5),
+    forecast: { metric: "market_cap_rank", operator: "<=", target: 80, quote_unit: "rank" },
+    invalidations: ["A full week outside the top eighty by market cap"],
+    evidence: [
+      { claim: "The rank and the on-chain day were read from the stored snapshot", source: "market" },
+    ],
+  });
+
+  await addTake({
+    takeKey: "record_miss",
+    sym: "JUP",
+    createdDaysAgo: 24,
+    authorType: "human",
+    authorId: people[0].id,
+    title: "JUP climbs back inside the top sixty as the buyback keeps taking supply off the market",
+    body: `A claim about placement rather than about price, because placement is what a buyback can actually move: supply taken off a thin float changes a token's rank against everything else before it changes its price against itself. The argument is that the bid is large enough to lift this token a whole band, not merely to defend the one it sits in. New supply returning faster than the buyback absorbs it is the alternative reading of the same rows, and it is the one that would make this claim wrong.`,
+    stance: "bullish",
+    days: -3,
+    horizonAt: horizonNoon(3),
+    forecast: { metric: "market_cap_rank", operator: "<=", target: 60, quote_unit: "rank" },
+    invalidations: ["The token holds its place while new supply returns faster than the buyback absorbs it"],
+    evidence: [
+      { claim: "The rank and the on-chain day were read from the stored snapshot", source: "market" },
+    ],
+  });
+
+  await addTake({
+    takeKey: "record_unevaluable",
+    sym: "GOOGLx",
+    createdDaysAgo: 20,
+    authorType: "human",
+    authorId: people[0].id,
+    title: "The rotation into this wrapper is positioning, not a re-rating",
+    body: `The claim is about what the flow means rather than where the price goes. Holders moving into this wrapper are taking a position they would otherwise hold in the shares, so the move is about access rather than about the company: the wrapper is cheaper to hold, easier to move and available on a Sunday, and none of that is a statement about Alphabet. No threshold on a metric settles an argument about what a flow means, so this Take declares no numeric forecast and will not be scored. Being untestable is a different thing from being wrong, and a reader is entitled to hold that against it.`,
+    stance: "neutral",
+    days: -2,
+    horizonAt: horizonNoon(2),
+    invalidations: ["Evidence that the inflow came from new holders rather than existing share holders"],
+    evidence: [
+      { claim: "The wrapper's on-chain day and week moves were recorded at the capture", source: "market" },
+    ],
+  });
+
   if (proseProblems.length > 0) {
     console.error("\n✗ seeded Take prose contradicts its own snapshot:");
     for (const p of proseProblems) console.error(`  - ${p}`);
@@ -710,6 +794,18 @@ async function main() {
     console.error("\nFix the body (derive the number from the payload, or drop the claim) and re-run.");
     await closePool();
     process.exit(1);
+  }
+
+  // ---- score the record Takes, with the engine that scores every Take -------
+  // A verdict is not written by the seed. These three horizons have ended, so the
+  // engine reads its metric at the horizon and stores what it found; a demo whose
+  // profile showed a verdict the engine never produced would be the exact failure
+  // this page exists to prevent.
+  for (const key of ["record_met", "record_miss", "record_unevaluable"]) {
+    const id = takeIdByKey.get(key);
+    if (!id) continue;
+    const summary = await evaluateTake(id);
+    console.log(`  record ${key}: ${summary.result} (${summary.reason})`);
   }
 
   // ---- endorsements & challenges (spread over 30 days, causally ordered) -
