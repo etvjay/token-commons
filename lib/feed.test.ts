@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { Pool, type QueryResultRow } from "pg";
 import { DataType, newDb } from "pg-mem";
 import {
   buildTokenFeed,
@@ -20,6 +21,7 @@ import {
   type FeedQueryable,
 } from "./feed";
 import type { MarketView } from "./market";
+import { testDatabase } from "./test-database";
 import type { Token } from "./types";
 
 /**
@@ -1084,6 +1086,213 @@ function marketEntries(items: readonly FeedItem[]): Extract<FeedItem, { kind: "m
     (item): item is Extract<FeedItem, { kind: "market_update" }> => item.kind === "market_update",
   );
 }
+
+/**
+ * PostgreSQL harness for the two day-membership assertions pg-mem cannot make.
+ *
+ * pg-mem keeps an instant as a JS Date, so it cannot hold the microsecond-precision
+ * row this reads for: the day a row falls in is decided by a day window, and the
+ * defect it closes was a row that never matched its own millisecond-truncated stamp.
+ * These tests run when a database is configured and skip with a printed reason
+ * otherwise, like every other database-backed suite here.
+ */
+const TEST_DB = testDatabase("lib/feed.test.ts");
+
+interface PostgresFeedHarness {
+  deps: Partial<FeedDeps>;
+  insertSnapshot(args: {
+    id: string;
+    price: number;
+    /** Full-precision instant, microseconds included. */
+    observedAt: string;
+    retrievedAt: string;
+  }): Promise<void>;
+  close(): Promise<void>;
+}
+
+async function createPostgresFeedDb(): Promise<PostgresFeedHarness> {
+  const own = await TEST_DB.schema();
+  const pool = new Pool({ connectionString: own.url, max: 2 });
+  await pool.query(SCHEMA_SQL);
+  await pool.query(
+    `INSERT INTO tokens (id, network, address, symbol, name, coingecko_id, decimals, metadata_source, is_demo)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [
+      TOKEN_1.id,
+      TOKEN_1.network,
+      TOKEN_1.address,
+      TOKEN_1.symbol,
+      TOKEN_1.name,
+      TOKEN_1.coingecko_id,
+      TOKEN_1.decimals,
+      TOKEN_1.metadata_source,
+      TOKEN_1.is_demo,
+    ],
+  );
+
+  const db: FeedQueryable = {
+    async query<T extends QueryResultRow>(sql: string, params: unknown[] = []) {
+      const res = await pool.query(sql, params);
+      return { rows: res.rows as T[] };
+    },
+  };
+
+  return {
+    deps: {
+      db,
+      getToken: async (network, address) =>
+        [TOKEN_1, TOKEN_2].find((t) => t.network === network && t.address === address),
+      marketForToken: async () => STUB_MARKET,
+      now: () => FIXED_NOW,
+    },
+    async insertSnapshot(args) {
+      await pool.query(
+        `INSERT INTO market_snapshots (id, token_id, provider, payload_json, observed_at, retrieved_at, source_endpoint)
+         VALUES ($1,$2,$3,$4::jsonb,$5::timestamptz,$6::timestamptz,$7)`,
+        [
+          args.id,
+          TOKEN_1.id,
+          "CoinGecko",
+          JSON.stringify({ current_price: args.price }),
+          args.observedAt,
+          args.retrievedAt,
+          "/coins/markets",
+        ],
+      );
+    },
+    async close() {
+      await pool.end();
+      await own.drop();
+    },
+  };
+}
+
+test(
+  "a day whose boundary observation carries microseconds keeps its entry, drawn at that observation",
+  { skip: TEST_DB.skip },
+  async () => {
+    const h = await createPostgresFeedDb();
+    try {
+      await h.insertSnapshot({
+        id: "snap_prev_close",
+        price: 100,
+        observedAt: "2026-12-11T12:00:00.000000Z",
+        retrievedAt: "2026-12-11T12:00:01.000000Z",
+      });
+      await h.insertSnapshot({
+        id: "snap_um_open",
+        price: 104,
+        observedAt: "2026-12-12T09:00:00.000000Z",
+        retrievedAt: "2026-12-12T09:00:01.000000Z",
+      });
+      await h.insertSnapshot({
+        id: "snap_um_close",
+        price: 110,
+        observedAt: "2026-12-12T15:00:00.123456Z",
+        retrievedAt: "2026-12-12T15:00:02.654321Z",
+      });
+
+      const feed = await buildTokenFeed(TOKEN_1.network, TOKEN_1.address, "latest", {}, h.deps);
+      assert.ok(feed);
+
+      const market = marketEntries(feed.timeline);
+      assert.deepEqual(
+        market.map((entry) => entry.id),
+        ["market-day:2026-12-12", "market-day:2026-12-11"],
+        "the day exists: its boundary row is selected by the day window, not by stamp equality",
+      );
+
+      const day = market[0];
+      assert.equal(day.day.observations, 2);
+      assert.equal(day.day.first.snapshotId, "snap_um_open");
+      assert.equal(day.day.last.snapshotId, "snap_um_close", "the microsecond row is the day's close");
+      assert.equal(day.update.snapshotId, "snap_um_close", "`update` is the row the day draws");
+      assert.equal(day.day.last.priceUsd, 110);
+      assert.equal(
+        day.at,
+        "2026-12-12T15:00:00.123456Z",
+        "the entry sits at that observation, at the precision the stream orders by",
+      );
+      assert.equal(day.day.prior?.snapshotId, "snap_prev_close");
+      assert.equal(day.day.changePct, 10, "100 at the prior close to 110 at this one");
+    } finally {
+      await h.close();
+    }
+  },
+);
+
+test(
+  "no observation is counted in two days, and a row at midnight starts the day it opens",
+  { skip: TEST_DB.skip },
+  async () => {
+    const h = await createPostgresFeedDb();
+    try {
+      await h.insertSnapshot({
+        id: "snap_11_close",
+        price: 100,
+        observedAt: "2026-12-11T23:59:59.999999Z",
+        retrievedAt: "2026-12-11T23:59:59.999999Z",
+      });
+      await h.insertSnapshot({
+        id: "snap_12_midnight",
+        price: 101,
+        observedAt: "2026-12-12T00:00:00.000000Z",
+        retrievedAt: "2026-12-12T00:00:00.000000Z",
+      });
+      await h.insertSnapshot({
+        id: "snap_12_close",
+        price: 102,
+        observedAt: "2026-12-12T23:59:59.999999Z",
+        retrievedAt: "2026-12-12T23:59:59.999999Z",
+      });
+      await h.insertSnapshot({
+        id: "snap_13_open",
+        price: 103,
+        observedAt: "2026-12-13T00:00:00.000001Z",
+        retrievedAt: "2026-12-13T00:00:00.000001Z",
+      });
+
+      const feed = await buildTokenFeed(
+        TOKEN_1.network,
+        TOKEN_1.address,
+        "latest",
+        { limit: 25, kinds: ["market_update"] },
+        h.deps,
+      );
+      assert.ok(feed);
+
+      const market = marketEntries(feed.timeline);
+      assert.deepEqual(
+        market.map((entry) => entry.id),
+        ["market-day:2026-12-13", "market-day:2026-12-12", "market-day:2026-12-11"],
+      );
+
+      const byDay = new Map(market.map((entry) => [entry.day.day, entry.day]));
+      assert.equal(byDay.get("2026-12-11")?.observations, 1);
+      assert.equal(
+        byDay.get("2026-12-12")?.observations,
+        2,
+        "the midnight row belongs to the day it starts, counted once",
+      );
+      assert.equal(byDay.get("2026-12-13")?.observations, 1);
+      assert.equal(
+        market.reduce((total, entry) => total + entry.day.observations, 0),
+        4,
+        "four stored observations, four counted: a shared boundary row would make this five",
+      );
+
+      assert.equal(byDay.get("2026-12-11")?.last.snapshotId, "snap_11_close");
+      assert.equal(byDay.get("2026-12-12")?.first.snapshotId, "snap_12_midnight");
+      assert.equal(byDay.get("2026-12-12")?.last.snapshotId, "snap_12_close");
+      assert.equal(byDay.get("2026-12-13")?.first.snapshotId, "snap_13_open");
+      assert.equal(byDay.get("2026-12-13")?.prior?.snapshotId, "snap_12_close");
+      assert.equal(feed.counts.marketUpdates, 4);
+      assert.equal(feed.counts.marketDays, 3);
+    } finally {
+      await h.close();
+    }
+  },
+);
 
 test("a fixture close beside a provider read states no move, because it compares two records", async () => {
   const { db, deps } = await createFeedDb();
