@@ -2,7 +2,7 @@ import type { LandingTake } from "@/lib/landing";
 import { NOTIONAL_LABEL } from "@/lib/pool-view";
 
 /**
- * Claim — the Take card, the feed's only unit of argument.
+ * Claim: the Take card, the feed's only unit of argument.
  *
  * Anatomy from `card-system.html` B1: meta row (symbol · stance dot + word ·
  * horizon pill) → serif title → excerpt → predicate chips → footer (counts left,

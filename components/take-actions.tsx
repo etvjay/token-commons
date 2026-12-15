@@ -202,7 +202,7 @@ export function TakeActions({
             {tradePrompt.side === "buy"
               ? "Trade panel prefilled to Buy (optional spot swap)."
               : tradePrompt.side === "sell"
-                ? "Trade panel prefilled to Sell (optional spot swap out — requires holding the token)."
+                ? "Trade panel prefilled to Sell (optional spot swap out, which requires holding the token)."
                 : "Trade panel opened with no side selected for this neutral Take."}
           </span>
           <button
@@ -227,7 +227,7 @@ export function TakeActions({
           value={comment}
           onChange={(e) => setComment(e.target.value.slice(0, 4000))}
           rows={3}
-          placeholder="Where is the argument wrong? A challenge is a one-level objection — to fork it into your own Take, use Fork."
+          placeholder="Where is the argument wrong? A challenge is a one-level objection. To fork it into your own Take, use Fork."
           className="w-full resize-y rounded-md border border-ink-700 bg-ink-850 px-2.5 py-2 text-[13px] text-ink-100 outline-none placeholder:text-ink-500 focus:border-violet-500"
         />
         <div className="flex items-center justify-between gap-3">

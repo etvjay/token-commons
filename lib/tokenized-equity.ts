@@ -11,7 +11,7 @@ import type { AssetClass, Token } from "./types";
  *      on-chain clock, not on an equity session. Calling it a day's move in the
  *      equity would be a claim the data does not support, so every surface that
  *      prints one also says which window it measures and what the underlying does.
- *   2. Two issuers can wrap the same equity — NVDAx and NVDAon both wrap NVDA —
+ *   2. Two issuers can wrap the same equity (NVDAx and NVDAon both wrap NVDA),
  *      and they do not trade at the same price. The gap is a *wrapper basis*
  *      between two tokens, not a disagreement about the equity, and neither
  *      token is "the" share price. The app shows the basis instead of implying
@@ -69,8 +69,8 @@ export function marketHoursNote(
     `daily close here are measured on the on-chain clock (${ONCHAIN_DAY_CLOCK}), ` +
     `not on an equity session. ${underlying} shares only trade in US market hours, ` +
     `${US_MARKET_SESSION} on market days, and sit still while the token keeps ` +
-    `trading. The token price is not the share price — it can trade at a premium ` +
-    `or a discount to it.`
+    `trading. The token price is not the share price, and it can trade at a ` +
+    `premium or a discount to it.`
   );
 }
 
@@ -82,8 +82,8 @@ export const LIST_MARKET_HOURS_NOTE =
   `Tokenized stocks trade on-chain 24 hours a day, so a 24h change on one is ` +
   `measured on the on-chain clock (${ONCHAIN_DAY_CLOCK}), not on an equity ` +
   `session: the shares they wrap only trade in US market hours, ${US_MARKET_SESSION} ` +
-  `on market days. A token price is not the share price — it can trade at a ` +
-  `premium or a discount to it.`;
+  `on market days. A token price is not the share price, and it can trade at ` +
+  `a premium or a discount to it.`;
 
 /** The same disclosure, short enough for one timeline row. */
 export function onchainCloseNote(
@@ -92,7 +92,7 @@ export function onchainCloseNote(
   if (!isTokenizedEquity(token)) return null;
   const underlying = underlyingOf(token);
   return (
-    `on-chain observation — ${token.symbol} trades 24 hours a day, while ${underlying} ` +
+    `on-chain observation: ${token.symbol} trades 24 hours a day, while ${underlying} ` +
     `shares only trade ${US_MARKET_SESSION} on market days`
   );
 }
@@ -109,7 +109,7 @@ export interface WrapperQuote {
 
 /**
  * How far `a` sits from `b`, in percent of `b`. Negative means `a` is cheaper.
- * Two observed prices in, one signed number out — never a provider estimate.
+ * Two observed prices in, one signed number out, never a provider estimate.
  */
 export function wrapperBasisPct(aPriceUsd: number, bPriceUsd: number): number | null {
   if (!Number.isFinite(aPriceUsd) || !Number.isFinite(bPriceUsd) || bPriceUsd <= 0) return null;
@@ -119,7 +119,7 @@ export function wrapperBasisPct(aPriceUsd: number, bPriceUsd: number): number | 
 /** Below this the two wrappers are described as level rather than above/below. */
 const LEVEL_BASIS_PCT = 0.005;
 
-/** `NVDAx trades 0.31% below NVDAon` — the direction is read off the sign. */
+/** `NVDAx trades 0.31% below NVDAon`: the direction is read off the sign. */
 export function wrapperBasisSentence(
   a: Pick<WrapperQuote, "symbol" | "priceUsd">,
   b: Pick<WrapperQuote, "symbol" | "priceUsd">,
@@ -142,7 +142,7 @@ export function wrapperBasisNote(
   const equity = underlying && underlying.trim().length > 0 ? `${underlying} shares` : "the same shares";
   return (
     `${a.symbol} and ${b.symbol} both wrap ${equity}. The gap between them is a wrapper ` +
-    `basis — one issuer's token priced against the other's — not a difference in the ` +
+    `basis: one issuer's token priced against the other's, not a difference in the ` +
     `equity, and neither figure is the ${underlying?.trim() || "equity"} share price. ` +
     `Both trade on-chain 24 hours a day while the equity only trades ${US_MARKET_SESSION}.`
   );

@@ -57,7 +57,7 @@ export function ConvictionChart({ model }: { model: ConvictionChartModel }) {
           className="flex items-center justify-center rounded-lg border border-dashed border-ink-700 px-4 py-6 text-center text-[11.5px] text-ink-400"
           role="status"
         >
-          <p>Not enough history to draw this yet — {model.emptyReason ?? "no usable series"}.</p>
+          <p>Not enough history to draw this yet: {model.emptyReason ?? "no usable series"}.</p>
         </div>
         <Caption model={model} summary={summary} />
       </section>
@@ -471,7 +471,7 @@ function Caption({ model, summary }: { model: ConvictionChartModel; summary: str
       {model.engagement ? (
         <p className="text-[10.5px] text-ink-400">
           {model.engagement.mode === "rolling"
-            ? `Engagement is the number of events in the trailing ${ENGAGEMENT_ROLLING_DAYS} days, so it can fall — a quiet week is visible as a fall.`
+            ? `Engagement is the number of events in the trailing ${ENGAGEMENT_ROLLING_DAYS} days, so it can fall: a quiet week is visible as a fall.`
             : "Engagement is a running total from the first event, so it can only rise; the rolling seven-day line is the default for that reason."}
           {model.engagement.leadInDays > 0
             ? ` The line starts ${model.engagement.leadInDays} day${
@@ -482,11 +482,11 @@ function Caption({ model, summary }: { model: ConvictionChartModel; summary: str
       ) : null}
       {model.omitted.map((entry) => (
         <p key={entry.series} className="text-[10.5px] text-amber-400">
-          {entry.series} line not drawn — {entry.reason}.
+          {entry.series} line not drawn: {entry.reason}.
         </p>
       ))}
       <p className="text-[10.5px] text-ink-500">
-        {summary} Engagement is how many people wrote, endorsed, challenged, or forked — a count, not
+        {summary} Engagement is how many people wrote, endorsed, challenged, or forked, a count and not
         a score: popularity is not accuracy.
       </p>
       {model.price ? <DataAttribution source="market" /> : null}

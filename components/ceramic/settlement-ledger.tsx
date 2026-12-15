@@ -5,7 +5,7 @@ import { NOTIONAL_LABEL } from "@/lib/pool-view";
  * The settlement ledger: one posted entry, debits and credits against the pot.
  *
  * Every amount on this surface is a notional one, so the sentence that says so
- * is part of the component rather than the page around it — a caller cannot
+ * is part of the component rather than the page around it, so a caller cannot
  * print a pot without the reader being told no funds are held or transferred.
  *
  * When the figures are an illustration of the policy rather than a settlement

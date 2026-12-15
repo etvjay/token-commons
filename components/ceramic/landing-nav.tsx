@@ -32,6 +32,7 @@ export function LandingNav() {
           Token Commons
         </a>
         <div className="cj-navlinks">
+          <a href="#product">What it is</a>
           <a href="#universes">The cards</a>
           <a href="#feed">The feed</a>
           <a href="#basis">One share, two prices</a>

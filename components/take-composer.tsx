@@ -241,7 +241,7 @@ export function TakeComposer({
             </span>
           ) : (
             <span className="text-[12.5px] text-ink-300">
-              Not signed in. Signing proves you control the wallet — it does not move funds.
+              Not signed in. Signing proves you control the wallet; it does not move funds.
             </span>
           )}
         </div>
@@ -271,7 +271,7 @@ export function TakeComposer({
             >
               {tokens.map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.symbol} — {t.name}
+                  {t.symbol} · {t.name}
                 </option>
               ))}
             </select>
@@ -312,7 +312,7 @@ export function TakeComposer({
 
         <Field
           label={`Thesis (${body.trim().length} chars)`}
-          hint="min 40 characters — this is the argument, not a headline"
+          hint="min 40 characters: this is the argument, not a headline"
         >
           <textarea
             value={body}
@@ -389,13 +389,13 @@ export function TakeComposer({
           </div>
         ) : (
           <p className="text-[11.5px] text-ink-500">
-            Without a numeric forecast this Take can be read, challenged and forked — but it cannot be
+            Without a numeric forecast this Take can be read, challenged and forked, but it cannot be
             scored as right or wrong. It will be recorded as <span className="text-ink-300">not evaluable</span>,
             never as a guessed pass.
           </p>
         )}
 
-        <Field label="Invalidation conditions" hint="one per line, at least 1 and up to 6 — required">
+        <Field label="Invalidation conditions" hint="one per line, at least 1 and up to 6, required">
           <textarea
             value={invalidations}
             onChange={(e) => setInvalidations(e.target.value)}
@@ -405,7 +405,7 @@ export function TakeComposer({
           />
         </Field>
 
-        <Field label="Evidence claims" hint="one per line, up to 8 — attached to a stored CoinGecko snapshot">
+        <Field label="Evidence claims" hint="one per line, up to 8, attached to a stored CoinGecko snapshot">
           <textarea
             value={evidence}
             onChange={(e) => setEvidence(e.target.value)}
@@ -425,7 +425,7 @@ export function TakeComposer({
 
         {parentTakeId ? (
           <p className="rounded-md border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-[12px] text-violet-300">
-            This will be published as a fork. It gets its own baseline, horizon and evaluation — it does
+            This will be published as a fork. It gets its own baseline, horizon and evaluation, and it does
             not inherit the parent&rsquo;s outcome.
           </p>
         ) : null}

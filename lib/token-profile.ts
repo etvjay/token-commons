@@ -198,7 +198,7 @@ export function formatProfileUsd(v: number | null | undefined): string {
 export function formatProfileDate(iso: string | null | undefined): string {
   if (!iso || !iso.trim()) return NOT_PUBLISHED_LABEL;
   const formatted = isoDate(iso);
-  return formatted === "—" ? NOT_PUBLISHED_LABEL : formatted;
+  return formatted === "–" ? NOT_PUBLISHED_LABEL : formatted;
 }
 
 export function formatProfileSupply(v: number | null | undefined): string {

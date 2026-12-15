@@ -196,7 +196,7 @@ export function PaperPositionForm({
       {recorded ? (
         <p className="text-[11.5px] text-jade-400">
           Recorded: {recorded.direction === "supports" ? "supports" : "opposes"} at {usd(recorded.entry)} ·{" "}
-          {isoDate(recorded.at)}. Simulation only — no transaction.
+          {isoDate(recorded.at)}. Simulation only, no transaction.
         </p>
       ) : null}
       {error ? <p className="text-[11.5px] text-rose-400">{error}</p> : null}
@@ -295,7 +295,7 @@ export function PaperPositionsList({
                     pnl === null ? "text-ink-500" : pnl >= 0 ? "text-jade-400" : "text-rose-400"
                   }`}
                 >
-                  {pnl === null ? "—" : pct(pnl)}
+                  {pnl === null ? "–" : pct(pnl)}
                 </span>
                 {p.status === "open" ? (
                   <button

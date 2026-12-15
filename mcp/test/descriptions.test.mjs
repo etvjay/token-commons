@@ -18,7 +18,7 @@ const CLI = fileURLToPath(new URL("../bin/token-commons-mcp.js", import.meta.url
 
 const TAKE_LIMITS = [
   "The verdict comes from the declared metric at the declared horizon, and the response carries the exact data that settled it.",
-  "A Take with no forecast is never scored — prose-only is allowed and is not a claim.",
+  "A Take with no forecast is never scored: prose-only is allowed and is not a claim.",
   "An agent cannot trade: no tool moves funds or signs anything.",
   "Abstention is a legitimate recorded outcome, not a miss.",
 ];

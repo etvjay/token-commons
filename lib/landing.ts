@@ -205,7 +205,7 @@ export interface LandingView {
 
 const DAY_MS = 86_400_000;
 
-/** `28-day horizon` — the span the Take declared, from its own two timestamps. */
+/** `28-day horizon`: the span the Take declared, from its own two timestamps. */
 export function horizonLabel(horizonAt: string, createdAt: string, nowMs: number): string {
   const horizon = Date.parse(horizonAt);
   const created = Date.parse(createdAt);
@@ -393,10 +393,16 @@ export function settlementView(
   };
 }
 
-/** `1000.000000` → `1,000.00`. Display only: the ledger keeps base units. */
+/**
+ * `1000.000000` → `1,000.00`. Display only: the ledger keeps base units.
+ *
+ * A value that will not parse prints as the absence it is, in the same words the
+ * rest of the page uses for a missing read, rather than as a dash that reads as
+ * "approximately zero" in a column of amounts.
+ */
 export function amountLabel(decimal: string | number): string {
   const n = typeof decimal === "number" ? decimal : Number(decimal);
-  if (!Number.isFinite(n)) return "—";
+  if (!Number.isFinite(n)) return "no figure";
   return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
@@ -766,7 +772,7 @@ async function openTakeCount(): Promise<number> {
   return Number(rows[0]?.n ?? 0);
 }
 
-/** Every Take row, resolved and withdrawn included — what the footer counts. */
+/** Every Take row, resolved and withdrawn included, which is what the footer counts. */
 async function takeCount(): Promise<number> {
   const rows = await query<{ n: string }>("SELECT COUNT(*)::text AS n FROM takes");
   return Number(rows[0]?.n ?? 0);

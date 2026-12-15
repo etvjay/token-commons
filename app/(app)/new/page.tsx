@@ -53,8 +53,8 @@ export default async function NewTakePage({
         </h1>
         <p className="max-w-2xl text-[13px] leading-relaxed text-ink-400">
           {revision
-            ? "This publishes a new Take that restates the version below. The version you are revising stays published exactly as it was, marked superseded — nothing is edited in place, and this revision gets its own baseline snapshot, horizon and evaluation."
-            : "A Take is permanent once published. State a stance, a horizon, and the conditions that would prove you wrong. It will be scored against its own declared forecast when the horizon ends — and never edited after publication."}
+            ? "This publishes a new Take that restates the version below. The version you are revising stays published exactly as it was, marked superseded. Nothing is edited in place, and this revision gets its own baseline snapshot, horizon and evaluation."
+            : "A Take is permanent once published. State a stance, a horizon, and the conditions that would prove you wrong. It will be scored against its own declared forecast when the horizon ends, and never edited after publication."}
         </p>
         {revision ? (
           <Link

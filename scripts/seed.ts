@@ -513,7 +513,7 @@ async function main() {
         nvdaxQuote.priceUsd,
       )} against ${formatSeedPrice(nvdaonQuote.priceUsd)}. Both tokens claim NVDA, so the ${basisMagnitude?.toFixed(
         2,
-      )}% gap is not a disagreement about the equity. It is a wrapper basis — two issuers, two custody arrangements, two redemption paths, and two pools a seller has to reach. I am not claiming which wrapper is right and I am not calling either one the share price. I am claiming the basis is the fact on this page you can measure, and that a month of it is worth more than a session of anyone's direction. My falsifier: a month in which the two trade inside five basis points of each other every day.`,
+      )}% gap is not a disagreement about the equity. It is a wrapper basis: two issuers, two custody arrangements, two redemption paths, and two pools a seller has to reach. I am not claiming which wrapper is right and I am not calling either one the share price. I am claiming the basis is the fact on this page you can measure, and that a month of it is worth more than a session of anyone's direction. My falsifier: a month in which the two trade inside five basis points of each other every day.`,
       stance: "neutral",
       days: 30,
       invalidations: ["Thirty consecutive days inside five basis points of each other"],
@@ -568,7 +568,7 @@ async function main() {
     body: `TSLAx trades at ${formatSeedPrice(px("TSLAx"))}, ${movePhrase("TSLAx", "24h")} on the day against ${movePhrase(
       "TSLAx",
       "7d",
-    )} on the week. Those are two windows of different length over one series, so their disagreement is not evidence about two drivers — but it is evidence about what the token is doing now. I am not calling a reversal. The narrower claim is that the last on-chain day recovered part of the week's move without the week turning, and that the next equity session decides whether that holds. My falsifier is the next on-chain day giving the recovery back.`,
+    )} on the week. Those are two windows of different length over one series, so their disagreement is not evidence about two drivers, but it is evidence about what the token is doing now. I am not calling a reversal. The narrower claim is that the last on-chain day recovered part of the week's move without the week turning, and that the next equity session decides whether that holds. My falsifier is the next on-chain day giving the recovery back.`,
     stance: "bullish",
     days: 21,
     forecast: {
@@ -648,7 +648,7 @@ async function main() {
       body: `Jupiter trades at ${formatSeedPrice(px("JUP"))}, ${movePhrase("JUP", "24h")} on the day and ${movePhrase(
         "JUP",
         "7d",
-      )} on the week. No session gates this print: there are no shares underneath it that stop trading at 16:00 ET, so its 24h move is a 24h move in the only sense the word has. That is the whole reason to keep one crypto token beside six wrappers — it is the control. When the wrappers and this token disagree, the disagreement separates what the market did from what a clock did. My falsifier is a week in which this token prints the same session-shaped gap the stock tokens print.`,
+      )} on the week. No session gates this print: there are no shares underneath it that stop trading at 16:00 ET, so its 24h move is a 24h move in the only sense the word has. That is the whole reason to keep one crypto token beside six wrappers: it is the control. When the wrappers and this token disagree, the disagreement separates what the market did from what a clock did. My falsifier is a week in which this token prints the same session-shaped gap the stock tokens print.`,
       stance: "bullish",
       days: 21,
       forecast: {
@@ -786,7 +786,7 @@ async function main() {
       snapshotId: t.snapId,
       asOf: t.retrievedAt,
     });
-    console.log(`  agent ${t.sym}: ${r.status}${r.reason ? ` — ${r.reason.slice(0, 70)}` : ""}`);
+    console.log(`  agent ${t.sym}: ${r.status}${r.reason ? `: ${r.reason.slice(0, 70)}` : ""}`);
   }
 
   const counts = await queryOne<{

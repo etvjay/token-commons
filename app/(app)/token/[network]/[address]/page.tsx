@@ -125,7 +125,7 @@ export default async function TokenPage({
                 {/* A tokenized stock's move is measured on the on-chain clock,
                     so the label says so rather than implying an equity session. */}
                 {m.change24hPct == null
-                  ? "—"
+                  ? "–"
                   : `${pct(m.change24hPct)} · ${dailyChangeLabel(token, "24h")}`}
                 {m.change7dPct != null
                   ? `  ·  ${pct(m.change7dPct)} · ${dailyChangeLabel(token, "7d")}`
@@ -166,7 +166,7 @@ export default async function TokenPage({
           <div className="flex flex-wrap items-start justify-between gap-2">
             {/* The market figures above carry their attribution inside the note;
                 the header's deepest-pool figure is GeckoTerminal data, so it
-                carries the on-chain line — but only when a pool figure is shown. */}
+                carries the on-chain line, but only when a pool figure is shown. */}
             <div className="flex flex-col gap-1">
               <FreshnessNote
                 freshness={m.freshness}
@@ -183,12 +183,12 @@ export default async function TokenPage({
             {series.source === "stored" ? (
               <span className="text-[11px] text-ink-500">
                 7d series from stored CoinGecko observations
-                {series.observedFrom ? ` from ${series.observedFrom.slice(0, 10)}` : ""} — live refresh
+                {series.observedFrom ? ` from ${series.observedFrom.slice(0, 10)}` : ""}. Live refresh
                 failed
               </span>
             ) : series.error ? (
               <span className="text-[11px] text-amber-400">
-                chart unavailable — {series.error.slice(0, 60)}
+                chart unavailable: {series.error.slice(0, 60)}
               </span>
             ) : null}
           </div>

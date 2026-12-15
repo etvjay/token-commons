@@ -194,7 +194,7 @@ export function TokenSearch() {
             {payload && payload.droppedUnresolved > 0
               ? `${payload.droppedUnresolved} CoinGecko match${
                   payload.droppedUnresolved === 1 ? "" : "es"
-                } hidden — no Solana mint to open. `
+                } hidden, with no Solana mint to open. `
               : ""}
             Identity only. Prices load on the token page with their retrieval time.
           </div>

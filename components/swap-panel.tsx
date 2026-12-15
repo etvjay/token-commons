@@ -318,7 +318,7 @@ export function SwapPanel({
         session = await signInWithWallet();
       }
       if (!session.signedIn || !session.walletAddress) {
-        setBuildError("Sign in with the wallet you will trade from — the trade record is tied to it.");
+        setBuildError("Sign in with the wallet you will trade from, because the trade record is tied to it.");
         return;
       }
       const res = await fetch("/api/trades/build", {
@@ -381,7 +381,7 @@ export function SwapPanel({
         signed = await provider.signTransaction(unsigned);
       } catch (err) {
         setSignError(
-          `Signature rejected in the wallet — nothing was broadcast. ${
+          `Signature rejected in the wallet. Nothing was broadcast. ${
             err instanceof Error ? err.message : ""
           }`.trim(),
         );
@@ -425,7 +425,7 @@ export function SwapPanel({
           signature: null,
           slot: null,
           error:
-            "This transaction was signed and sent, but its confirmation could not be read. Check the explorer before trying again — signing a second time could send a second swap.",
+            "This transaction was signed and sent, but its confirmation could not be read. Check the explorer before trying again: signing a second time could send a second swap.",
           explorer: null,
           tradeIntentId: null,
           note: null,
@@ -506,7 +506,7 @@ export function SwapPanel({
       </div>
 
       <p className="text-[11.5px] leading-relaxed text-ink-500">
-        A spot swap on Solana devnet against a live pool. Test tokens only — no real funds move. Buy
+        A spot swap on Solana devnet against a live pool. Test tokens only, so no real funds move. Buy
         and Sell are spot swaps only (selling requires holding the token; no borrow, leverage, or
         liquidation), and no wallet is ever signed on your behalf.
         {pool ? (
@@ -517,7 +517,7 @@ export function SwapPanel({
             {demoTradeSymbol && !isSameAsset(demoTradeSymbol, pool.token.symbol) ? (
               <>
                 {" "}
-                — not <span className="text-ink-300">{demoTradeSymbol}</span>
+                and not <span className="text-ink-300">{demoTradeSymbol}</span>
               </>
             ) : null}
             .
@@ -599,7 +599,7 @@ export function SwapPanel({
                 className="tnum w-full bg-transparent text-[16px] text-ink-50 outline-none placeholder:text-ink-500 disabled:opacity-50"
                 aria-label="Amount to spend"
               />
-              <span className="text-[12px] font-medium text-ink-300">{inputLeg?.symbol ?? "—"}</span>
+              <span className="text-[12px] font-medium text-ink-300">{inputLeg?.symbol ?? "–"}</span>
             </div>
             {amountProblem ? <span className="text-[11.5px] text-rose-400">{amountProblem}</span> : null}
             <div className="flex items-center gap-2 text-[11px] text-ink-500">
@@ -630,22 +630,22 @@ export function SwapPanel({
                   ? "quoting…"
                   : quote
                     ? `${fmt(quote.outAmount, quote.outputDecimals)} ${outputLeg?.symbol}`
-                    : "—"
+                    : "–"
               }
               strong
             />
             <Row
               label={`Minimum received at ${(slippageBps / 100).toFixed(2)}% slippage`}
-              value={quote ? `${fmt(quote.minReceived, quote.outputDecimals)} ${outputLeg?.symbol}` : "—"}
+              value={quote ? `${fmt(quote.minReceived, quote.outputDecimals)} ${outputLeg?.symbol}` : "–"}
             />
             <Row
               label="Price impact"
-              value={quote ? `${quote.priceImpactPct.toFixed(2)}%` : "—"}
+              value={quote ? `${quote.priceImpactPct.toFixed(2)}%` : "–"}
               tone={quote && quote.priceImpactPct >= 5 ? "rose" : undefined}
             />
             <Row
               label="Pool fee (0.25%)"
-              value={quote ? `${fmt(quote.feeAmount, quote.inputDecimals)} ${inputLeg?.symbol}` : "—"}
+              value={quote ? `${fmt(quote.feeAmount, quote.inputDecimals)} ${inputLeg?.symbol}` : "–"}
             />
             <Row label="Route" value={`${POOL_VENUE_LABEL} · ${pool.cluster}`} />
           </div>
@@ -678,7 +678,7 @@ export function SwapPanel({
                 <div className="flex items-center gap-2">
                   <Badge tone="jade">simulated ok</Badge>
                   <span className="text-[11.5px] text-ink-400">
-                    Re-priced and simulated just now — sign to execute.
+                    Re-priced and simulated just now: sign to execute.
                   </span>
                 </div>
                 <div className="flex flex-col gap-1 text-[12px] text-ink-200">
@@ -719,7 +719,7 @@ export function SwapPanel({
               <div className="flex items-center gap-2">
                 <Badge tone="rose">simulation failed</Badge>
                 <span className="text-[11.5px] text-rose-300">
-                  Signing is blocked — this transaction would not succeed, and nothing was sent.
+                  Signing is blocked: this transaction would not succeed, and nothing was sent.
                 </span>
               </div>
               {built.simulation.error ? (

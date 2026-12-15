@@ -496,7 +496,7 @@ export function formatNewsSourceHealthNotes(rows: NewsSourceHealthRow[]): string
     (r) =>
       `News source health: ${r.provider} RSS unavailable${
         r.error_message ? ` (${r.error_message.slice(0, 80)})` : ""
-      } — remaining sources unaffected.`,
+      }. Remaining sources unaffected.`,
   );
 }
 

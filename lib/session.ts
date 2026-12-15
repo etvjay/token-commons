@@ -12,7 +12,7 @@ const MAX_AGE_S = 60 * 60 * 24 * 30;
 function secret(): string {
   const s = process.env.SESSION_SECRET;
   if (!s || s.length < 16) {
-    throw new Error("SESSION_SECRET must be set to 16+ chars — see .env.example");
+    throw new Error("SESSION_SECRET must be set to 16+ chars; see .env.example");
   }
   return s;
 }

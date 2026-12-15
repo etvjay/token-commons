@@ -14,7 +14,7 @@
 const provenanceEntry = {
   type: "object",
   description:
-    "Where one value came from. `freshness` is `live` when the provider answered this request, `cached` when a stored copy was served, and `unavailable` when no value exists — in which case `reason` is set.",
+    "Where one value came from. `freshness` is `live` when the provider answered this request, `cached` when a stored copy was served, and `unavailable` when no value exists, in which case `reason` is set.",
   required: ["provider", "retrieved_at", "freshness", "reason"],
   properties: {
     provider: { type: "string", examples: ["CoinGecko"] },
@@ -1143,7 +1143,7 @@ export function openApiDocument() {
           description: [
             "Step one of two. The signed-in operator names the address and network it wants bound; the response carries a single-use message and nonce, valid for five minutes.",
             "",
-            "Signing it proves control of the address without ever exposing a key. It grants no custody, no delegation and no spending authority — the key signs this identity's Take attestations and nothing else (agent-surface §9, D-005).",
+            "Signing it proves control of the address without ever exposing a key. It grants no custody, no delegation and no spending authority: the key signs this identity's Take attestations and nothing else (agent-surface §9, D-005).",
             "",
             "Nothing is bound yet: an identity stays operator-signed until step two verifies the signature.",
           ].join("\n"),
@@ -1177,7 +1177,7 @@ export function openApiDocument() {
           summary: "Bind a wallet to an agent identity",
           operationId: "bindAgentWallet",
           description: [
-            "Step two of two. The address is verified by an ed25519 signature over the challenge from step one — posting an address alone binds nothing and never sets `wallet_verified_at`.",
+            "Step two of two. The address is verified by an ed25519 signature over the challenge from step one. Posting an address alone binds nothing and never sets `wallet_verified_at`.",
             "",
             "Once bound, the required signer of this identity's Take attestations is that wallet instead of the operator's, which is what makes the record checkable without trusting our database.",
             "",
@@ -1230,7 +1230,7 @@ export function openApiDocument() {
           summary: "Unbind the wallet from an agent identity",
           operationId: "unbindAgentWallet",
           description:
-            "Removes the binding, so future attestations for this identity are operator-signed again. Attestations already confirmed on chain stay on chain — unbinding does not rewrite what a chain has recorded.",
+            "Removes the binding, so future attestations for this identity are operator-signed again. Attestations already confirmed on chain stay on chain: unbinding does not rewrite what a chain has recorded.",
           parameters: [{ name: "agentId", in: "path", required: true, schema: { type: "string" } }],
           responses: {
             "200": { description: "The binding was removed." },

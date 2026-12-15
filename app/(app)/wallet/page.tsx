@@ -28,7 +28,7 @@ import { DisclosureToggle, PayoutWalletPicker, WalletSignIn } from "@/components
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Wallet & activity — Token Commons",
+  title: "Wallet & activity · Token Commons",
 };
 
 const WSOL_MINT_ADDRESS = "So11111111111111111111111111111111111111112";
@@ -51,7 +51,7 @@ export default async function WalletPage() {
         <header className="mb-6">
           <h1 className="text-2xl font-semibold tracking-tight text-ink-50">Wallet &amp; activity</h1>
           <p className="mt-1.5 text-[13px] text-ink-400">
-            Your verified wallets, trade receipts, and contribution support — visible to you only.
+            Your verified wallets, trade receipts, and contribution support, visible to you only.
           </p>
         </header>
         <section className="rounded-lg border border-ink-700/60 bg-ink-900/40 p-5">
@@ -225,7 +225,7 @@ export default async function WalletPage() {
           </p>
         ) : null}
         <p className="mt-3 text-[11.5px] leading-relaxed text-ink-500">
-          Support is a direct payment to a contributor — not an endorsement. It never counts toward
+          Support is a direct payment to a contributor and not an endorsement. It never counts toward
           endorsement, ranking, or a Take&apos;s evaluation.
         </p>
       </section>
@@ -323,7 +323,7 @@ function PaymentRow({
   const amount =
     asset && asset.mint === payment.token_mint
       ? formatAtoms(payment.amount_atomic, asset.decimals)
-      : "—";
+      : "–";
 
   return (
     <li className="py-2.5">

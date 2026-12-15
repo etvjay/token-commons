@@ -538,7 +538,7 @@ export function TokenDiscussionRail({
           )}
 
           <div className="border-t border-ink-800 pt-2.5 text-[10.5px] text-ink-500">
-            Room · {tokenSymbol} ({tokenId}) — attributed claims, never verified verdicts.
+            Room · {tokenSymbol} ({tokenId}) · attributed claims, never verified verdicts.
           </div>
         </>
       )}

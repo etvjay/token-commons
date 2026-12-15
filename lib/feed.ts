@@ -118,7 +118,7 @@ export interface MarketDaySummary {
   observations: number;
   /** Earliest observation inside the window. */
   first: MarketUpdate;
-  /** Latest observation inside the window — the day's close, also `update`. */
+  /** Latest observation inside the window: the day's close, also `update`. */
   last: MarketUpdate;
   /** The previous UTC day's last observation, the move's basis. Null when that day had none. */
   prior: MarketUpdate | null;
@@ -258,7 +258,7 @@ export interface TokenFeedCounts {
   events: number;
   /** Market snapshots stored for this token, not the number of day entries. */
   marketUpdates: number;
-  /** Distinct UTC days with at least one snapshot — the timeline's market rows. */
+  /** Distinct UTC days with at least one snapshot: the timeline's market rows. */
   marketDays: number;
   /** Display metadata, explicitly not a truth score. */
   challenges: number;
@@ -378,7 +378,7 @@ function parseFeedKinds(raw: string[]): { ok: true; kinds: FeedItemKind[] } | { 
       if (!isFeedItemKind(kind)) {
         return {
           ok: false,
-          error: `unknown kind "${kind}" — valid kinds: ${FEED_ITEM_KINDS.join(", ")}`,
+          error: `unknown kind "${kind}"; valid kinds: ${FEED_ITEM_KINDS.join(", ")}`,
         };
       }
       if (!kinds.includes(kind)) kinds.push(kind);
@@ -643,7 +643,7 @@ function toMarketUpdate(snapshot: StoredSnapshot, now: number): MarketUpdate {
   };
 }
 
-/** Kinds whose rows are arguments — attributed claims, never capped per page. */
+/** Kinds whose rows are arguments: attributed claims, never capped per page. */
 const ARGUMENT_KINDS = ["take", "fork", "challenge"] as const satisfies readonly FeedItemKind[];
 
 /** The candidate groups a page is composed from, each fetched on its own budget. */

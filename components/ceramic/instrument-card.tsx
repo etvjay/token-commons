@@ -3,7 +3,7 @@ import type { SeriesPoint } from "@/lib/ceramic-chart";
 import { Spark } from "./spark";
 
 /**
- * Instrument — the figure card.
+ * Instrument: the figure card.
  *
  * Anatomy from `card-system.html` B2: symbol + the window label → price in serif
  * tabular with a mono `USD` qualifier → two signed deltas, each window named

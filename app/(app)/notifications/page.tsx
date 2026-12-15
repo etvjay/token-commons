@@ -13,7 +13,7 @@ import { WalletSignIn } from "@/components/wallet-settings";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Notifications — Token Commons",
+  title: "Notifications · Token Commons",
 };
 
 const KIND_LABEL: Record<NotificationKind, string> = {
@@ -37,14 +37,14 @@ export default async function NotificationsPage() {
         <header className="mb-6">
           <h1 className="text-2xl font-semibold tracking-tight text-ink-50">Notifications</h1>
           <p className="mt-1.5 text-[13px] text-ink-400">
-            Challenges, responses, and forks on your Takes — visible to you only.
+            Challenges, responses, and forks on your Takes, visible to you only.
           </p>
         </header>
         <section className="rounded-lg border border-ink-700/60 bg-ink-900/40 p-5">
           <h2 className="text-[14px] font-medium text-ink-100">Sign in to see your notifications</h2>
           <p className="mt-1.5 mb-4 max-w-xl text-[12.5px] leading-relaxed text-ink-400">
             A notification belongs to the account that owns the Take or challenge. Signing in with
-            the wallet that owns it is the only way to read it — there is no email or push copy.
+            the wallet that owns it is the only way to read it, since there is no email or push copy.
           </p>
           <WalletSignIn />
         </section>
@@ -75,7 +75,7 @@ export default async function NotificationsPage() {
         {items.length === 0 ? (
           <p className="text-[12.5px] leading-relaxed text-ink-400">
             No challenge, response, or fork has landed yet. When one does, it appears here and
-            in the header count — nothing is sent off-platform.
+            in the header count, and nothing is sent off-platform.
           </p>
         ) : (
           <ul className="divide-y divide-ink-800/80">

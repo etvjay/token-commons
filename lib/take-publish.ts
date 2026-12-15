@@ -241,7 +241,7 @@ export async function publishTake(args: PublishTakeArgs): Promise<TakePublishRes
     return failure(
       503,
       "market_unavailable",
-      "market data unavailable — a Take needs a baseline snapshot to be evaluable",
+      "market data unavailable: a Take needs a baseline snapshot to be evaluable",
     );
   }
 

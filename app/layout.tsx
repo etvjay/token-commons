@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Token Commons — market theses, permanently on record",
+  title: "Token Commons: market theses, permanently on record",
   description:
-    "A Solana market intelligence network. Every Take is an attributable, evidence-linked thesis with a declared horizon — and it is scored when that horizon ends.",
+    "A Solana market network where each token carries a living feed of Takes. Every Take is an attributable, evidence-linked thesis with a declared horizon, and it is scored when that horizon ends.",
 };
 
 /**

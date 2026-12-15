@@ -24,8 +24,8 @@ test("a retrieval from an earlier day shows the date and its age, never a bare c
 });
 
 test("a missing or unparseable retrieval time renders a dash, not a guess", () => {
-  assert.equal(retrievedLabel(null, NOW), "—");
-  assert.equal(retrievedLabel("not-a-date", NOW), "—");
+  assert.equal(retrievedLabel(null, NOW), "–");
+  assert.equal(retrievedLabel("not-a-date", NOW), "–");
 });
 
 test("cached freshness always carries an age", () => {

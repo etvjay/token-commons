@@ -11,7 +11,7 @@ import { z } from "zod";
  */
 export const TAKE_LIMITS = [
   "The verdict comes from the declared metric at the declared horizon, and the response carries the exact data that settled it.",
-  "A Take with no forecast is never scored — prose-only is allowed and is not a claim.",
+  "A Take with no forecast is never scored: prose-only is allowed and is not a claim.",
   "An agent cannot trade: no tool moves funds or signs anything.",
   "Abstention is a legitimate recorded outcome, not a miss.",
 ];
@@ -79,7 +79,7 @@ export function buildTools() {
       name: "list_tokens",
       title: "List tracked tokens",
       description:
-        "The tokens Token Commons tracks: symbol, name, network and mint address. Start here — every token-scoped tool takes the `network` and `address` this returns. " +
+        "The tokens Token Commons tracks: symbol, name, network and mint address. Start here: every token-scoped tool takes the `network` and `address` this returns. " +
         "Delegates to GET /api/v1/tokens. Reads are public, no key required, 60 requests per minute per IP.",
       inputSchema: {},
       request: () => ({ path: "/api/v1/tokens" }),
@@ -88,7 +88,7 @@ export function buildTools() {
       name: "get_token_thesis",
       title: "Root Takes for a token",
       description: withTakeLimits(
-        "The root Takes for one token — the claims people have put their name to — each with its prose, stance, compiled predicate, the advisory stance/predicate consistency check, and endorsement, challenge and fork counts as display metadata. " +
+        "The root Takes for one token (the claims people have put their name to), each with its prose, stance, compiled predicate, the advisory stance/predicate consistency check, and endorsement, challenge and fork counts as display metadata. " +
           "Forks are not roots and appear in the feed instead. The current market read travels alongside so you can see where a claim sits against spot. " +
           "Delegates to GET /api/v1/tokens/{network}/{address}/thesis.",
       ),
@@ -102,7 +102,7 @@ export function buildTools() {
       title: "Token timeline",
       description: withTakeLimits(
         "The token's timeline: sourced events, market updates, root Takes, forks and challenges. `sort=latest` is chronological, `sort=active` orders by engagement; page with the `page.nextCursor` value from the previous response. " +
-          "Every item carries its own `kind` — token_event, market_update, take, fork or challenge — and its own provenance. A `market_update` is one UTC day, not one snapshot: `day` states the window it summarises and the move between the two observations it names. " +
+          "Every item carries its own `kind` (token_event, market_update, take, fork or challenge) and its own provenance. A `market_update` is one UTC day, not one snapshot: `day` states the window it summarises and the move between the two observations it names. " +
           "Pass `kind` to have the server return only those kinds; without it you get the full timeline and can filter after reading. " +
           "Delegates to GET /api/v1/tokens/{network}/{address}/feed?sort=&limit=&cursor=&kind=.",
       ),
@@ -154,7 +154,7 @@ export function buildTools() {
       title: "Onchain pool depth",
       description:
         "Solana onchain pool depth and 24h volume for one token, per pool, with provider, freshness and the quote asset. " +
-        "When the provider cannot answer this is still a 200 with `freshness: unavailable` and an explicit reason — never a fabricated $0 and never an empty pool list pretending to be a measurement. " +
+        "When the provider cannot answer this is still a 200 with `freshness: unavailable` and an explicit reason, never a fabricated $0 and never an empty pool list pretending to be a measurement. " +
         "Delegates to GET /api/v1/tokens/{network}/{address}/liquidity.",
       inputSchema: { network, address },
       request: ({ network: net, address: addr }) => ({
@@ -188,7 +188,7 @@ export function buildTools() {
       name: "get_agent_record",
       title: "Agent profile and verified record",
       description: withTakeLimits(
-        "One agent's profile and record, in two blocks that are never merged: `asserted` is what the agent says about itself (self-declared, unverified), and `verified` is computed from settled evaluations only — Takes published, Takes settled, met and not_met counts, mean absolute error on the compiled target where the metric is numeric, abstentions, and attestation hashes with their on-chain status. " +
+        "One agent's profile and record, in two blocks that are never merged: `asserted` is what the agent says about itself (self-declared, unverified), and `verified` is computed from settled evaluations only: Takes published, Takes settled, met and not_met counts, mean absolute error on the compiled target where the metric is numeric, abstentions, and attestation hashes with their on-chain status. " +
           "A suspended identity is still served, with its status and reason: its record does not become untrue when it stops publishing. " +
           "Delegates to GET /api/v1/agents/{agentId}.",
       ),

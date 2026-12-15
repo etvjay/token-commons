@@ -5,7 +5,7 @@ import { sparkGeometry, type SeriesPoint } from "@/lib/ceramic-chart";
  * gridlines, no dots (`material-tokens.md` §6).
  *
  * Renders nothing when the series cannot support a line. An empty box is honest
- * — a flat line drawn from one observation would claim a shape the record does
+ * would be one: a flat line drawn from one observation would claim a shape the record does
  * not have, and every sparkline on this page sits beside a figure a reader is
  * being asked to believe.
  *

@@ -1,5 +1,5 @@
 /* ============================================================================
-   Token Commons — the ceramic material system
+   Token Commons: the ceramic material system
    ----------------------------------------------------------------------------
    Ported from the approved prototype (`renders/UNTI-74/`, `card-system.html` +
    `landing.html`), scoped to `.ceramic` so the app interior keeps its own theme.
@@ -256,7 +256,7 @@ body:has(.ceramic) {
   z-index: 2;
   background: var(--glaze);
 }
-/* 1px of light on the top-left corner — the detail that stops a card reading
+/* 1px of light on the top-left corner, the detail that stops a card reading
    as a div (notes.md §1) */
 .ceramic .cj-card::after {
   content: "";
@@ -574,9 +574,9 @@ body:has(.ceramic) {
 /* The stage: a fixed 700×470 miniature of the real feed, scaled to fit the
    column it is given.
 
-   The scale is derived from that column's own width — `100cqw / 722px`, where
+   The scale is derived from that column's own width (`100cqw / 722px`, where
    722 is the 700px shell plus the 22px the floating instrument overhangs its
-   right edge — rather than picked per breakpoint. The previous ladder named four
+   right edge) rather than picked per breakpoint. The previous ladder named four
    scales (1 · 0.9 · 0.82 · 0.74) and could only be right at the widths it named:
    between them the miniature was narrower than its column, which is the empty
    floor on the right of the hero. Under 1180 it stayed at 0.9 inside a column
@@ -1257,7 +1257,7 @@ body:has(.ceramic) {
   width: var(--w);
 }
 
-/* ---- archetype: Claim — the Take card ---------------------------------- */
+/* ---- archetype: Claim, the Take card ----------------------------------- */
 .ceramic .cj-claim {
   display: flex;
   flex-direction: column;
@@ -1446,7 +1446,7 @@ body:has(.ceramic) {
   height: 22px;
 }
 
-/* ---- archetype: Instrument — the figure card --------------------------- */
+/* ---- archetype: Instrument, the figure card ---------------------------- */
 .ceramic .cj-inst {
   padding: 22px 24px 20px;
   display: flex;
@@ -1529,7 +1529,7 @@ body:has(.ceramic) {
   color: var(--ink-2);
 }
 
-/* ---- archetype: Dossier — the record card ------------------------------ */
+/* ---- archetype: Dossier, the record card ------------------------------- */
 .ceramic .cj-dossier {
   padding: 24px;
 }
@@ -1625,7 +1625,7 @@ body:has(.ceramic) {
   word-break: break-all;
 }
 
-/* ---- archetype: Index entry — the token entry -------------------------- */
+/* ---- archetype: Index entry, the token entry --------------------------- */
 .ceramic .cj-index {
   padding: 20px;
   display: flex;
@@ -2037,6 +2037,21 @@ body:has(.ceramic) {
   margin-top: 12px;
 }
 
+/* ---- product: the definition, before any mechanic ----------------------- */
+/* The section carries two ruled groups (the Take, then the six questions), so
+   the second one needs its own air; the section's padding only covers the
+   first. */
+.ceramic .cj-sechead-later {
+  margin-top: 76px;
+}
+.ceramic .cj-product-copy {
+  margin-top: 40px;
+  font-size: 15px;
+  line-height: 1.68;
+  color: var(--ink-2);
+  max-width: 62ch;
+}
+
 /* ---- finale ------------------------------------------------------------ */
 .ceramic .cj-finale {
   border-radius: var(--r-shell);
@@ -2239,7 +2254,7 @@ body:has(.ceramic) {
     font-size: 52px;
   }
   /* At 0.9 the dark object's -96px offset became -86px, which pushed 46px of it
-     past the left edge of the page: its label, its figure and the "notional — no
+     past the left edge of the page: its label, its figure and the "notional, no
      funds are held or transferred" sentence were cut mid-word on every tablet
      width from 768 to 1180. This keeps it inside the page at the same overlap. */
   .ceramic .cj-float-a {

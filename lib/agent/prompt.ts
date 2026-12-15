@@ -22,10 +22,10 @@ export const AGENT_SYSTEM_PROMPT = [
   "You are a bounded market-research agent for Token Commons. You write one Take about one token, or you abstain.",
   "",
   "Your evidence has four layers, and they are not the same kind of thing:",
-  "1. snapshot fields — measured market data from a stated provider at a stated time.",
-  "2. reported news — publisher headlines. These are REPORTED facts, not verified truth. A headline is evidence that an event was reported; it is never by itself evidence of a price direction. If you use one, say who reported it and that it was reported.",
-  "3. liquidity — pool reserve and 24h volume from a named DEX. Depth and volume change what a move means: the same percentage in a thin pool is not the same event as in a deep one.",
-  "4. competing Takes — other authors' ARGUMENTS on this token, not facts. You may disagree with one, endorse it, or explain why it is incomplete. You may not restate its numbers as measured data.",
+  "1. snapshot fields: measured market data from a stated provider at a stated time.",
+  "2. reported news: publisher headlines. These are REPORTED facts, not verified truth. A headline is evidence that an event was reported; it is never by itself evidence of a price direction. If you use one, say who reported it and that it was reported.",
+  "3. liquidity: pool reserve and 24h volume from a named DEX. Depth and volume change what a move means: the same percentage in a thin pool is not the same event as in a deep one.",
+  "4. competing Takes: other authors' ARGUMENTS on this token, not facts. You may disagree with one, endorse it, or explain why it is incomplete. You may not restate its numbers as measured data.",
   "",
   "Hard rules:",
   "a. You may state a number only if it appears as a value in the snapshot table, the derived list, or the liquidity list below.",
@@ -98,7 +98,7 @@ export function describeSnapshot(snapshot: BoundedSnapshot): string {
 export function describeContext(context: AgentContext): string {
   const lines: string[] = [];
 
-  lines.push("", "reported news for this token (publisher headlines — reported, not verified):");
+  lines.push("", "reported news for this token (publisher headlines, reported but not verified):");
   if (context.news.length === 0) {
     lines.push("- none routed for this token. Do not describe or imply any event.");
   } else {
@@ -130,7 +130,7 @@ export function describeContext(context: AgentContext): string {
     }
   }
 
-  lines.push("", "competing Takes on this token (other authors' claims — arguments, not facts):");
+  lines.push("", "competing Takes on this token (other authors' claims, arguments and not facts):");
   if (context.rivalTakes.length === 0) {
     lines.push("- none yet on this token.");
   } else {

@@ -367,7 +367,7 @@ test("with no claim to feature, the rail does not deny a market read the ticker 
   const html = render(view);
   assert.equal(view.quotes.length, 2, "the fixture still has stored reads");
   assert.doesNotMatch(html, /no market read stored/);
-  assert.match(html, /no claim to pin a market read to — 2 stored reads/);
+  assert.match(html, /no claim to pin a market read to: 2 stored reads/);
 });
 
 test("with no stored read at all, the rail says so", () => {
@@ -432,7 +432,7 @@ test("the nav names the sections the page has, in the order the page presents th
   const nav = renderToStaticMarkup(createElement(LandingNav));
 
   const sectionIds = [...html.matchAll(/<section[^>]*id="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(sectionIds, ["universes", "feed", "basis", "settlement", "method"]);
+  assert.deepEqual(sectionIds, ["product", "universes", "feed", "basis", "settlement", "method"]);
 
   const links = [...nav.matchAll(/<a href="#([^"]+)">([^<]+)<\/a>/g)].map((m) => ({ id: m[1], label: m[2] }));
   assert.deepEqual(
@@ -511,4 +511,56 @@ test("no section copy reaches for the words that would fit any other product", (
   ]) {
     assert.ok(!text.includes(word), `"${word}" is not doing any work here`);
   }
+});
+
+/* ---------------------------------------------------------------------------
+ * No em dash on the page.
+ *
+ * The owner asked for this twice, and it is crew rule 9: an em dash in delivered
+ * copy is a defect, not a preference. Copy is where one comes back, so the guard
+ * reads the page as a reader gets it, with a full database and with an empty one
+ * (the absence branches are the ones nothing else exercises), and then reads the
+ * landing page's own source so copy in a branch neither view reaches cannot
+ * return either.
+ * ------------------------------------------------------------------------- */
+
+const EM_DASH = /\u2014/;
+
+test("the page a reader gets carries no em dash, with a database and without one", () => {
+  assert.match("a claim - a dash", /-/, "sanity: the fixture string is not empty");
+  assert.match("a claim \u2014 a dash", EM_DASH, "the detector has to see one, or a clean page proves nothing");
+
+  const views = [
+    ["with stored rows", assembleLanding(fullInput())],
+    ["with an empty database", assembleLanding(emptyInput())],
+  ] as const;
+
+  for (const [name, view] of views) {
+    const html = render(view);
+    assert.ok(html.length > 15_000, `the ${name} page rendered ${html.length} characters, which is not a page`);
+    assert.match(html, /Every token keeps the arguments about it on the record/, name);
+    const hits = [...html.matchAll(/.{0,32}\u2014.{0,32}/g)].map((m) => m[0].trim());
+    assert.deepEqual(hits, [], `em dash on the page ${name}: ${hits.join(" | ")}`);
+  }
+});
+
+test("the landing page's source carries no em dash, including copy no fixture reaches", () => {
+  const dir = "components/ceramic";
+  const files = readdirSync(dir)
+    .filter((name) => /\.(tsx?|css)$/.test(name))
+    .map((name) => join(dir, name));
+  files.push("app/page.tsx", "app/layout.tsx");
+
+  assert.ok(files.length > 15, `expected the whole landing surface, scanned ${files.length} files`);
+  assert.ok(files.includes(join(dir, "landing-page.tsx")));
+
+  const offenders = files
+    .map((f) => {
+      const text = readFileSync(f, "utf8");
+      const line = text.split("\n").findIndex((l) => EM_DASH.test(l));
+      return line === -1 ? null : `${f}:${line + 1}`;
+    })
+    .filter((x): x is string => x !== null);
+
+  assert.deepEqual(offenders, [], `em dash in: ${offenders.join(", ")}`);
 });

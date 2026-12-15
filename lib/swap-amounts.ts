@@ -41,7 +41,7 @@ export function parseDecimalToAtoms(input: string, decimals: number): bigint | n
  */
 export function formatAtoms(atoms: bigint | string, decimals: number, maxFractionDigits = 6): string {
   const value = typeof atoms === "string" ? BigInt(atoms) : atoms;
-  if (!Number.isInteger(decimals) || decimals < 0) return "—";
+  if (!Number.isInteger(decimals) || decimals < 0) return "–";
   const negative = value < 0n;
   const digits = (negative ? -value : value).toString().padStart(decimals + 1, "0");
   const whole = digits.slice(0, digits.length - decimals);

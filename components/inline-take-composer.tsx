@@ -210,7 +210,7 @@ export function InlineTakeComposer({
       {parentTake ? (
         <p className="rounded-md border border-violet-500/25 bg-violet-500/5 px-3 py-2 text-[12px] text-ink-300">
           Forking <span className="font-medium text-ink-100">&ldquo;{parentTake.title}&rdquo;</span>.
-          A fork publishes a new independent Take with its own author, baseline, and evaluation — the
+          A fork publishes a new independent Take with its own author, baseline, and evaluation, and the
           parent stays untouched.
         </p>
       ) : null}

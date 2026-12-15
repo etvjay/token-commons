@@ -1,7 +1,7 @@
 /** Display helpers. Every one of these degrades honestly on bad input. */
 
 export function usd(v: number | null | undefined): string {
-  if (v === null || v === undefined || Number.isNaN(v)) return "—";
+  if (v === null || v === undefined || Number.isNaN(v)) return "–";
   const abs = Math.abs(v);
   if (abs >= 1_000_000_000) return `$${(v / 1_000_000_000).toFixed(2)}B`;
   if (abs >= 1_000_000) return `$${(v / 1_000_000).toFixed(2)}M`;
@@ -13,13 +13,13 @@ export function usd(v: number | null | undefined): string {
 }
 
 export function pct(v: number | null | undefined): string {
-  if (v === null || v === undefined || Number.isNaN(v)) return "—";
+  if (v === null || v === undefined || Number.isNaN(v)) return "–";
   const s = v >= 0 ? "+" : "";
   return `${s}${v.toFixed(2)}%`;
 }
 
 export function compact(n: number | null | undefined): string {
-  if (n === null || n === undefined || Number.isNaN(n)) return "—";
+  if (n === null || n === undefined || Number.isNaN(n)) return "–";
   if (Math.abs(n) >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(2)}B`;
   if (Math.abs(n) >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
   if (Math.abs(n) >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
@@ -27,16 +27,16 @@ export function compact(n: number | null | undefined): string {
 }
 
 export function abbreviateAddr(a: string): string {
-  if (!a || a.length < 10) return a || "—";
+  if (!a || a.length < 10) return a || "–";
   return `${a.slice(0, 4)}…${a.slice(-4)}`;
 }
 
 export const shortAddr = abbreviateAddr;
 
 export function relativeTime(iso: string | null | undefined, nowMs: number = Date.now()): string {
-  if (!iso) return "—";
+  if (!iso) return "–";
   const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return "—";
+  if (Number.isNaN(then)) return "–";
   const diff = nowMs - then;
   const future = diff < 0;
   const abs = Math.abs(diff);
@@ -56,7 +56,7 @@ export function relativeTime(iso: string | null | undefined, nowMs: number = Dat
 
 export function countdown(iso: string): string {
   const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return "—";
+  if (Number.isNaN(then)) return "–";
   const diff = then - Date.now();
   if (diff <= 0) return "elapsed";
   const h = Math.floor(diff / 3_600_000);
@@ -66,9 +66,9 @@ export function countdown(iso: string): string {
 }
 
 export function isoDate(iso: string | null | undefined): string {
-  if (!iso) return "—";
+  if (!iso) return "–";
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "—";
+  if (Number.isNaN(d.getTime())) return "–";
   return d.toISOString().replace("T", " ").slice(0, 16) + " UTC";
 }
 
@@ -81,9 +81,9 @@ export function isoDate(iso: string | null | undefined): string {
  * added whenever the snapshot was not retrieved today (UTC).
  */
 export function retrievedLabel(iso: string | null | undefined, nowMs: number = Date.now()): string {
-  if (!iso) return "—";
+  if (!iso) return "–";
   const then = new Date(iso);
-  if (Number.isNaN(then.getTime())) return "—";
+  if (Number.isNaN(then.getTime())) return "–";
   const now = new Date(nowMs);
   const sameDay = then.toISOString().slice(0, 10) === now.toISOString().slice(0, 10);
   const clock = then.toISOString().slice(11, 19);
@@ -107,7 +107,7 @@ export function freshnessCaption(
   if (freshness === "unavailable") return "no market data";
   if (freshness === "live") return "live";
   const age = relativeTime(retrievedAt, nowMs);
-  return age === "—" ? "cached" : `cached · ${age}`;
+  return age === "–" ? "cached" : `cached · ${age}`;
 }
 
 /**
