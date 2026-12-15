@@ -204,12 +204,12 @@ function plural(n: number, one: string, many = `${one}s`): string {
 }
 
 /**
- * "7 market instruments are stored: 6 tokenized equities and 1 crypto token,
- * plus 1 devnet test token that exists so the swap widget has a pool."
+ * "7 market instruments are stored: 6 tokenized equities and 1 crypto token
+ * (plus 1 devnet test token that exists so the swap widget has a pool)."
  *
- * One sentence, and every clause is one of the counts above. The devnet clause is
- * the disclosure that makes excluding the test token a rule rather than an
- * omission.
+ * One clause set, and every part of it is one of the counts above. The devnet
+ * clause sits in parentheses because it is a disclosure that the total is
+ * deliberate, and a reader who skips it still has a sentence that adds up.
  */
 export function instrumentSentence(c: InstrumentCounts | null): string {
   if (!c) return "The stored instrument count could not be read";
@@ -223,7 +223,7 @@ export function instrumentSentence(c: InstrumentCounts | null): string {
   const devnet =
     c.devnet === 0
       ? ""
-      : `, plus ${c.devnet} devnet test ${plural(c.devnet, "token")} that ${c.devnet === 1 ? "exists" : "exist"} so the swap widget has a pool`;
+      : ` (plus ${c.devnet} devnet test ${plural(c.devnet, "token")} that ${c.devnet === 1 ? "exists" : "exist"} so the swap widget has a pool)`;
   const unreadable =
     c.unreadable === 0
       ? ""

@@ -106,8 +106,12 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                 breakdown and the Take ratio are the definitions the rest of the
                 site prints. The sentence this replaced counted eight stored rows
                 and then named seven of them. */}
+            {/* One sentence, and every figure in it is a count from
+                `lib/counts.ts` or the pool policy's own constant. The sentence
+                this replaced counted eight stored rows and then named seven of
+                them, and its two clauses could not both be true. */}
             <p className="cj-hero-facts">
-              {instrumentSentence(view.facts.instruments)}. {takeSentence(view.facts.takes)}. A
+              {instrumentSentence(view.facts.instruments)}; {takeSentence(view.facts.takes)}; and a
               settlement takes {view.facts.rakePct}% of the notional losing side into a named ledger
               account, after a {view.facts.disputeWindowHours} h window in which a verdict can be
               corrected.
@@ -266,7 +270,7 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                 read {capturedLabel}.
               </p>
 
-              {view.takeTotal > 0 ? (
+              {(view.takes?.onRecord ?? 0) > 0 ? (
                 <p className="cj-feed-more">
                   <a className="cj-btn cj-btn-ghost" href="/feed">
                     Open the full feed <span style={{ opacity: 0.6 }}>→</span>

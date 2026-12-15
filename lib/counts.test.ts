@@ -94,7 +94,7 @@ test("the sentence that excludes the test token says so, in the same sentence", 
   const sentence = instrumentSentence(counts);
   assert.match(sentence, /^1 market instrument is stored: 1 tokenized equity/);
   assert.doesNotMatch(sentence, /0 crypto/);
-  assert.match(sentence, /plus 1 devnet test token that exists so the swap widget has a pool/);
+  assert.match(sentence, /\(plus 1 devnet test token that exists so the swap widget has a pool\)/);
   assert.equal(devnetNote(counts)?.split(".")[0], "1 devnet test token is stored so the swap widget has a pool");
   assert.doesNotMatch(sentence, EM_DASH);
   assert.doesNotMatch(sentence, SHORT);
