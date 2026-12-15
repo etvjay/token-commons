@@ -17,6 +17,8 @@
  *     sentence at all, which is a decision made by the caller, not here.
  */
 
+import { isoDate } from "./format";
+
 export const MAX_BRIEF_SENTENCES = 3;
 export const MAX_BRIEF_CHARS = 700;
 
@@ -52,12 +54,42 @@ export interface BriefMarketRead {
   retrievedAt: string | null;
 }
 
+/**
+ * A stored read older than this is not offered to the model at all. A brief
+ * covers the last day, and a price from twelve hours ago printed beside it
+ * would read as current, which is the substitution the freshness rules exist to
+ * prevent.
+ */
+export const MARKET_READ_MAX_AGE_MINUTES = 90;
+
+/**
+ * Whether a stored read is recent enough to print beside a brief.
+ *
+ * Pure so the rule is tested without a database: a read older than the ceiling
+ * is simply not offered, and a brief then rests on its news items alone.
+ */
+export function marketReadAgeOk(
+  retrievedAt: string | null,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!retrievedAt) return false;
+  const ms = Date.parse(retrievedAt);
+  if (!Number.isFinite(ms)) return false;
+  const age = nowMs - ms;
+  return age >= -60_000 && age <= MARKET_READ_MAX_AGE_MINUTES * 60_000;
+}
+
+function formatPrice(price: number): string {
+  if (price >= 1) return price.toFixed(2);
+  return Number(price.toPrecision(4)).toString();
+}
+
 /** The market block is offered as one citable sentence, never as free context. */
 export function marketSourceText(read: BriefMarketRead): string {
   const parts = [`${read.symbol} on-chain market read`];
-  if (read.priceUsd !== null) parts.push(`price ${read.priceUsd} USD`);
-  if (read.change24hPct !== null) parts.push(`24h change ${read.change24hPct}%`);
-  if (read.retrievedAt) parts.push(`read at ${read.retrievedAt}`);
+  if (read.priceUsd !== null) parts.push(`price ${formatPrice(read.priceUsd)} USD`);
+  if (read.change24hPct !== null) parts.push(`24h change ${read.change24hPct.toFixed(2)}%`);
+  if (read.retrievedAt) parts.push(`read at ${isoDate(read.retrievedAt)}`);
   return `${parts.join(", ")}.`;
 }
 

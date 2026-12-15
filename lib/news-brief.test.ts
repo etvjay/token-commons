@@ -14,8 +14,10 @@ import assert from "node:assert/strict";
 import {
   BRIEF_LABEL,
   MAX_BRIEF_SENTENCES,
+  MARKET_READ_MAX_AGE_MINUTES,
   MARKET_SOURCE_ID,
   buildBriefPrompt,
+  marketReadAgeOk,
   marketSourceText,
   normalizeBriefPunctuation,
   verifyBriefOutput,
@@ -170,6 +172,32 @@ test("the prompt carries the ids, the window and the no-invention rules", () => 
   assert.match(system, /copied exactly as given/);
   assert.equal(renderedEmDashes(system), 0);
   assert.equal(renderedEmDashes(prompt), 0);
+});
+
+test("the market sentence is rounded and dated, never a raw float", () => {
+  const text = marketSourceText({
+    symbol: "NVDAx",
+    priceUsd: 121.00927240284612,
+    change24hPct: -2.54417,
+    retrievedAt: "2026-12-15T14:00:00.000Z",
+  });
+  assert.equal(
+    text,
+    "NVDAx on-chain market read, price 121.01 USD, 24h change -2.54%, read at 2026-12-15 14:00 UTC.",
+  );
+  assert.doesNotMatch(text, /\d{6,}/, "no long float survives into the prompt");
+});
+
+test("a stored read older than the ceiling is not offered to the model", () => {
+  const now = Date.parse("2026-12-15T15:00:00Z");
+  assert.equal(marketReadAgeOk("2026-12-15T14:30:00Z", now), true);
+  assert.equal(
+    marketReadAgeOk(new Date(now - (MARKET_READ_MAX_AGE_MINUTES + 1) * 60_000).toISOString(), now),
+    false,
+    "twelve-hour-old prices must not be printed beside today's news",
+  );
+  assert.equal(marketReadAgeOk(null, now), false);
+  assert.equal(marketReadAgeOk("not a date", now), false);
 });
 
 test("the label says what a brief is, plainly", () => {

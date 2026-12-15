@@ -5,6 +5,7 @@ import { resolveCoinGeckoConfig, buildCoinGeckoHeaders } from "./coingecko";
 import {
   buildBriefPrompt,
   marketSourceText,
+  marketReadAgeOk,
   verifyBriefOutput,
   MARKET_SOURCE_ID,
   type BriefMarketRead,
@@ -128,15 +129,28 @@ export function normalizeProviderNews(raw: unknown, provider = "CoinGecko"): Pro
     if (!title || !url) continue;
     if (!/^https?:\/\//i.test(url)) continue;
 
+    // `source_name` is the outlet in the live payload; `author` is the person.
+    // Credit the outlet when there is one, and the person when there is not.
     const publisher =
+      (typeof row.source_name === "string" && row.source_name.trim()) ||
       (typeof row.news_site === "string" && row.news_site.trim()) ||
-      (typeof row.author === "string" && row.author.trim()) ||
       (typeof row.source === "string" && row.source.trim()) ||
+      (typeof row.author === "string" && row.author.trim()) ||
       provider;
 
+    // The live endpoint sends `posted_at`; older shapes and mirrors send
+    // `published_at`. Both are read, and neither is guessed at.
+    const rawPublished =
+      typeof row.posted_at === "string"
+        ? row.posted_at
+        : typeof row.published_at === "string"
+          ? row.published_at
+          : typeof row.publishedAt === "string"
+            ? row.publishedAt
+            : null;
     const publishedAt =
-      typeof row.published_at === "string" && Number.isFinite(Date.parse(row.published_at))
-        ? new Date(row.published_at).toISOString()
+      rawPublished && Number.isFinite(Date.parse(rawPublished))
+        ? new Date(rawPublished).toISOString()
         : null;
 
     const providerId = typeof row.id === "string" || typeof row.id === "number" ? String(row.id) : "";
@@ -171,20 +185,45 @@ function hashUrl(url: string): string {
   return createHash("sha256").update(url.trim(), "utf8").digest("hex").slice(0, 32);
 }
 
+/**
+ * How many pages of the feed one run reads.
+ *
+ * The endpoint returns ten items a page with no date filter, so one page is
+ * less than a day of news and a token can sit on page two while its headline is
+ * still inside the window. Three pages covers a day at this cadence; the loop
+ * stops early on an empty page, and the seen-set makes overlapping pages
+ * harmless.
+ */
+export const NEWS_PAGES_PER_RUN = 3;
+
 export async function fetchProviderNews(
   env: Record<string, string | undefined> = process.env,
+  pages: number = NEWS_PAGES_PER_RUN,
 ): Promise<ProviderNewsItem[]> {
   const config = resolveCoinGeckoConfig(env);
-  const res = await fetch(`${config.baseUrl}/news`, {
-    headers: buildCoinGeckoHeaders(config, env),
-    cache: "no-store",
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(`provider news ${res.status}${body ? `: ${body.slice(0, 160)}` : ""}`);
+  const out: ProviderNewsItem[] = [];
+  const seen = new Set<string>();
+
+  for (let page = 1; page <= Math.max(1, pages); page++) {
+    const res = await fetch(`${config.baseUrl}/news${page === 1 ? "" : `?page=${page}`}`, {
+      headers: buildCoinGeckoHeaders(config, env),
+      cache: "no-store",
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new Error(`provider news ${res.status}${body ? `: ${body.slice(0, 160)}` : ""}`);
+    }
+    const items = normalizeProviderNews(await res.json());
+    if (items.length === 0) break;
+    for (const item of items) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      out.push(item);
+    }
   }
-  return normalizeProviderNews(await res.json());
+
+  return out;
 }
 
 /* ---------------------------------------------------------------- postgres */
@@ -653,10 +692,14 @@ function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** The stored read a brief may cite, or null when the token has no snapshot. */
+/**
+ * The stored read a brief may cite, or null when the token has no snapshot or
+ * the snapshot is older than the window it would be printed in.
+ */
 export async function marketReadForToken(token: Token): Promise<BriefMarketRead | null> {
   const snapshot = await latestSnapshotForToken(token.id);
   if (!snapshot) return null;
+  if (!marketReadAgeOk(snapshot.retrieved_at ?? null)) return null;
   const payload =
     typeof snapshot.payload_json === "string"
       ? (JSON.parse(snapshot.payload_json) as Record<string, unknown>)

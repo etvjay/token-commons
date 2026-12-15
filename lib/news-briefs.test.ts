@@ -356,6 +356,27 @@ test("the provider payload is normalised with a stable id either way", () => {
   assert.equal(items[1].publisher, "A Reporter");
 });
 
+test("the live payload shape is read: posted_at, source_name, no id, no body", () => {
+  // Captured from the provider's /news on 15 Dec 2026, verbatim keys.
+  const items = normalizeProviderNews([
+    {
+      title: "NVIDIA saw a short-term plunge, falling nearly 3% and currently trading near $178.",
+      url: "https://lookonchain.com/feeds/86042",
+      image: "https://assets.coingecko.com/articles/images/109046790/large/data.?1797349323",
+      author: "Lookonchain",
+      posted_at: "2026-12-15T15:42:03Z",
+      type: "news",
+      source_name: "Lookonchain",
+      related_coin_ids: [],
+    },
+  ]);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].publisher, "Lookonchain");
+  assert.equal(items[0].publishedAt, "2026-12-15T15:42:03.000Z");
+  assert.match(items[0].id, /^news_[0-9a-f]{32}$/);
+  assert.equal(items[0].body, "", "the provider sends no article body, so none is invented");
+});
+
 test("the same URL yields the same id on a second read", () => {
   const raw = [{ title: "Same story", url: "https://example.com/same" }];
   assert.deepEqual(normalizeProviderNews(raw), normalizeProviderNews(raw));
