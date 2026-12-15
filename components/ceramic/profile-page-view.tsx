@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ReportControl, type ReportReasonOption } from "@/components/report-dialog";
 import { NOTIONAL_LABEL } from "@/lib/pool-view";
 import {
   endorsementSentence,
@@ -24,7 +25,13 @@ import { ProfileHandleEditor } from "./profile-handle-editor";
  * subject would make the public view unverifiable by the person it describes.
  */
 
-export function ProfilePageBody({ view }: { view: ProfileView }) {
+export function ProfilePageBody({
+  view,
+  reportReasons = [],
+}: {
+  view: ProfileView;
+  reportReasons?: ReportReasonOption[];
+}) {
   const nothingPublished = view.counts.published === 0 && view.agentTakeCount === 0;
 
   return (
@@ -54,6 +61,18 @@ export function ProfilePageBody({ view }: { view: ProfileView }) {
           counted {isoDate(view.countedAt)}
         </p>
         {view.isOwner ? <span className="cja-attr">this is your page</span> : null}
+        {!view.isOwner && reportReasons.length > 0 ? (
+          <div className="cjtk-report-row">
+            <ReportControl
+              targetType="account"
+              targetId={view.accountId}
+              targetLabel="this account"
+              reasons={reportReasons}
+              signedIn
+              compact
+            />
+          </div>
+        ) : null}
       </div>
 
       {view.accountSuspended ? (
@@ -193,6 +212,31 @@ function chipClass(tone: ProfileTakeView["outcome"]["tone"]): string {
 export function TakeRow({ take }: { take: ProfileTakeView }) {
   const outcome = take.outcome;
   const scored = outcome.observed !== null;
+
+  // A hidden Take stays on the profile. Its title, body and verdict are not
+  // printed; the record says what happened to it and why, and links nowhere
+  // that would show the content back.
+  if (take.hidden) {
+    return (
+      <li className="cjp-take cjp-take-hidden">
+        <div className="cjp-take-top">
+          <span className="cjp-sym">{take.symbol}</span>
+          <span className="cjp-take-title">A Take hidden by a moderator</span>
+          <span className="cjp-chip cjp-chip-absent">hidden</span>
+        </div>
+        <p className="cjp-take-meta cja-mono">
+          published {take.publishedLabel}
+          <span className="cja-dot">·</span>
+          hidden on the record: {take.hidden.reason}
+        </p>
+        <p className="cjp-take-foot cja-mono">
+          The row is kept. Nothing was deleted, the decision can be reversed, and the Take still
+          counts on this profile.
+        </p>
+      </li>
+    );
+  }
+
   return (
     <li className="cjp-take">
       <div className="cjp-take-top">

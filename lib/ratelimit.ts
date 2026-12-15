@@ -141,6 +141,13 @@ export const RATE_LIMITS = {
   /** Registrations and key issuances are rare acts; ten an hour is generous. */
   agentRegisterPerAccount: 10,
   agentKeyIssuePerAccount: 10,
+  /**
+   * Reports. A reader who spots ten abusive items in an hour is diligent; a
+   * script that files hundreds is what this stops. One report per item is
+   * already a constraint, so this only bounds the breadth of a flood.
+   */
+  reportPerAccount: 10,
+  reportGlobal: 120,
 } as const;
 
 /** One process-wide limiter; routes add their own keys. */

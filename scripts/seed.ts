@@ -114,7 +114,7 @@ async function main() {
   }
 
   // Fresh demo: clear the tables this script owns, keep the schema.
-  await execute("TRUNCATE take_event_links, take_evidence, take_endorsements, take_challenges, take_evaluations, support_intents, paper_positions, trade_receipts, trade_intents, agent_runs, takes, market_snapshots, token_profiles, pool_snapshots, token_events, tokens, agents, wallet_identities, accounts RESTART IDENTITY CASCADE");
+  await execute("TRUNCATE challenge_responses, moderation_hides, reports, take_event_links, take_evidence, take_endorsements, take_challenges, take_evaluations, support_intents, paper_positions, trade_receipts, trade_intents, agent_runs, takes, market_snapshots, token_profiles, pool_snapshots, token_events, tokens, agents, wallet_identities, accounts RESTART IDENTITY CASCADE");
 
   const nowMs = Date.now();
   const now = new Date(nowMs).toISOString();
@@ -309,6 +309,9 @@ async function main() {
   // ---- takes ------------------------------------------------------------
   const planByKey = new Map(DEMO_ENGAGEMENT_PLAN.map((p) => [p.takeKey, p]));
   const takeIdByKey = new Map<string, string>();
+  const takeAuthorByKey = new Map<string, { type: "human" | "agent"; id: string }>();
+  /** Challenges written below, kept so the demo can answer and report them. */
+  const seededChallenges: { id: string; takeId: string; takeKey: string }[] = [];
 
   // Every seeded Take body is checked against the snapshot it cites before it is
   // written: a hardcoded price or a movement the data contradicts fails the seed
@@ -424,6 +427,7 @@ async function main() {
       }),
     });
     takeIdByKey.set(args.takeKey, id);
+    takeAuthorByKey.set(args.takeKey, { type: args.authorType, id: args.authorId });
     return id;
   }
 
@@ -812,10 +816,11 @@ async function main() {
     for (const c of plan.challenges) {
       const person = people[c.personIndex];
       if (!person) continue;
+      const challengeId = uid("chal");
       await execute(
         "INSERT INTO take_challenges (id, take_id, author_type, author_id, body, evidence_refs_json, is_demo, created_at) VALUES ($1,$2,'human',$3,$4,$5::jsonb,true,$6)",
         [
-          uid("chal"),
+          challengeId,
           takeId,
           person.id,
           c.body,
@@ -823,8 +828,71 @@ async function main() {
           isoDaysAgo(nowMs, c.daysAgo, c.offsetHours ?? 0),
         ],
       );
+      seededChallenges.push({ id: challengeId, takeId, takeKey: plan.takeKey });
     }
   }
+
+  // ---- the demo's own record: one answered challenge, reports, a takedown ----
+  // The seeded record has to show the states this product is about, not only the
+  // happy path: an objection that the author answered once (and nobody else can),
+  // a queue with real reports behind it, and one item hidden by a moderator with
+  // the reason kept and the row intact.
+  const answered = seededChallenges.find((c) => c.takeKey === "nvdax_lag");
+  const answeredAuthor = takeAuthorByKey.get("nvdax_lag");
+  if (answered && answeredAuthor?.type === "human") {
+    await execute(
+      `INSERT INTO challenge_responses (id, challenge_id, take_id, responder_account_id, body, created_at, is_demo)
+       VALUES ($1,$2,$3,$4,$5,$6,true)`,
+      [
+        uid("cr"),
+        answered.id,
+        answered.takeId,
+        answeredAuthor.id,
+        "The objection is right that the page holds no equity session series, and that is exactly what I am not claiming. The claim is narrower: the token prints at hours when the shares cannot, which the on-chain timestamps show on their own. A comparison of the two prices would need the series you name, and until it exists I am not making that comparison. The falsifier stands: a session series that lines the token up with the shares within the interval I declared.",
+        isoDaysAgo(nowMs, 20, 7),
+      ],
+    );
+  }
+
+  const moderator = people[0];
+  await execute("UPDATE accounts SET role = 'moderator' WHERE id = $1", [moderator.id]);
+
+  const reportedTakeKey = "crclx_quiet";
+  const reportedTakeId = takeIdByKey.get(reportedTakeKey);
+  const reportable = seededChallenges.find((c) => c.takeKey === "jup_bull");
+  if (reportable) {
+    await execute(
+      `INSERT INTO reports (id, target_type, target_id, reporter_account_id, reason, detail, created_at)
+       VALUES ($1,'challenge',$2,$3,'spam','Reads as a repeated objection with no evidence attached.',$4)`,
+      [uid("rep"), reportable.id, people[1].id, isoDaysAgo(nowMs, 2, 3)],
+    );
+    await execute(
+      `INSERT INTO reports (id, target_type, target_id, reporter_account_id, reason, detail, created_at)
+       VALUES ($1,'challenge',$2,$3,'market_manipulation','Posted right before a round of buy-side chatter on the same token.',$4)`,
+      [uid("rep"), reportable.id, people[2].id, isoDaysAgo(nowMs, 1, 6)],
+    );
+  }
+  if (reportedTakeId) {
+    await execute(
+      `INSERT INTO reports (id, target_type, target_id, reporter_account_id, reason, detail, created_at)
+       VALUES ($1,'take',$2,$3,'market_manipulation','Confuses a missing capture with a property of the issuer.',$4)`,
+      [uid("rep"), reportedTakeId, people[2].id, isoDaysAgo(nowMs, 1, 9)],
+    );
+    await execute(
+      `INSERT INTO moderation_hides (id, target_type, target_id, moderator_account_id, reason, hidden_at)
+       VALUES ($1,'take',$2,$3,$4,$5)`,
+      [
+        uid("hid"),
+        reportedTakeId,
+        moderator.id,
+        "Hidden pending review: the argument asserts depth it never captured. Kept in the record so the author can revise it.",
+        isoDaysAgo(nowMs, 0, -10),
+      ],
+    );
+  }
+  console.log(
+    `  ${seededChallenges.length} challenge(s) seeded, 1 answered once, 3 report(s), ${reportedTakeId ? "1 takedown" : "0 takedowns"}`,
+  );
 
   // ---- sourced token events ---------------------------------------------
   // Only integrated sources are queried (Solana RPC + CoinGecko status

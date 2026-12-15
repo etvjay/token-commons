@@ -4,6 +4,7 @@ import { listLinkedEventsForTake } from "@/lib/event-links";
 import { getEvaluation, getTake, listEvidence } from "@/lib/repo";
 import { API_ERROR_CODES, internalError, jsonError } from "@/lib/api/errors";
 import { v1ReadGuard } from "@/lib/api/read-limit";
+import { liveHideFor } from "@/lib/moderation";
 import { takeDetailPayload } from "@/lib/api/v1";
 
 export const dynamic = "force-dynamic";
@@ -33,6 +34,18 @@ export async function GET(
         code: API_ERROR_CODES.unknownTake,
         error: "unknown take",
         detail: `no Take with id ${takeId}`,
+        source: "take",
+      });
+    }
+
+    // A hidden Take is still a row with an author and a reason. The public read
+    // surface says so instead of vanishing it: 410 with the reason, no content.
+    const hide = await liveHideFor("take", take.id);
+    if (hide) {
+      return jsonError(410, {
+        code: API_ERROR_CODES.hidden,
+        error: "this Take was hidden by a moderator",
+        detail: `hidden at ${hide.hiddenAt}: ${hide.reason}`,
         source: "take",
       });
     }

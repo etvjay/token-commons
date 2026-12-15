@@ -201,6 +201,8 @@ export interface ChallengeResponse {
   respondedAt: string;
   editedAt: string | null;
   edited: boolean;
+  /** The account that answered, and the name it is shown under. */
+  responder: { accountId: string | null; name: string | null };
 }
 
 export interface Challenge {
@@ -212,11 +214,10 @@ export interface Challenge {
   evidence_refs_json: string | null;
   /** Parsed challenge evidence references returned on every read model (#17). */
   evidenceRefs?: ChallengeEvidenceRef[];
-  response_body: string | null;
-  responded_at: string | null;
-  response_edited_at?: string | null;
   /** Structured one-level author response for discussion rails (#16). */
   response?: ChallengeResponse | null;
+  /** A live moderator hide for this challenge, if it has one. */
+  hidden?: { reason: string; hiddenAt: string } | null;
   is_demo?: boolean;
   created_at: string;
 }
@@ -256,23 +257,33 @@ export function parseChallengeEvidenceRefs(raw: unknown): ChallengeEvidenceRef[]
   return out;
 }
 
+function toIsoMaybe(v: Date | string | null | undefined): string | null {
+  if (v === null || v === undefined) return null;
+  return v instanceof Date ? v.toISOString() : v;
+}
+
+/**
+ * Build the one response attached to a challenge.
+ *
+ * Reads the columns a challenge read aliases from `challenge_responses`
+ * (`resp_*`), so every surface that shows an answer also knows who gave it. A
+ * response row without a body or a time is not a response and returns null.
+ */
 export function buildChallengeResponse(row: {
-  response_body: string | null;
-  responded_at: Date | string | null;
-  response_edited_at?: Date | string | null;
+  resp_body: string | null;
+  resp_created_at: Date | string | null;
+  resp_edited_at?: Date | string | null;
+  resp_account_id?: string | null;
+  resp_name?: string | null;
 }): ChallengeResponse | null {
-  if (!row.response_body || !row.responded_at) return null;
-  const respondedAt =
-    row.responded_at instanceof Date ? row.responded_at.toISOString() : row.responded_at;
-  const editedAt =
-    row.response_edited_at instanceof Date
-      ? row.response_edited_at.toISOString()
-      : (row.response_edited_at ?? null);
+  if (!row.resp_body || !row.resp_created_at) return null;
+  const editedAt = toIsoMaybe(row.resp_edited_at);
   return {
-    body: row.response_body,
-    respondedAt,
+    body: row.resp_body,
+    respondedAt: toIsoMaybe(row.resp_created_at)!,
     editedAt,
     edited: editedAt !== null,
+    responder: { accountId: row.resp_account_id ?? null, name: row.resp_name ?? null },
   };
 }
 

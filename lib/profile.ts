@@ -96,6 +96,12 @@ export interface ProfileTakeRow {
   potNotional: number | null;
   /** Who wrote it, when the author is an agent rather than the account. */
   agentName: string | null;
+  /**
+   * A live moderator hide. The profile keeps the item on the record and says it
+   * was hidden: a profile that quietly loses a Take pretends the argument never
+   * happened, which is worse than showing a reversible takedown.
+   */
+  hidden: { reason: string; hiddenAt: string } | null;
 }
 
 export interface ProfileChallengeRow {
@@ -315,6 +321,8 @@ export interface ProfileTakeView {
   challenges: number;
   forks: number;
   pot: { figure: PoolFigure; deposits: number } | null;
+  /** Set when a moderator hid this Take; the row then prints no content. */
+  hidden: { reason: string; hiddenAt: string } | null;
 }
 
 export interface ProfileChallengeView {
@@ -578,6 +586,7 @@ function takeView(
       row.potNotional !== null && row.potNotional > 0
         ? { figure: poolFigure(row.potNotional), deposits: row.depositCount }
         : null,
+    hidden: row.hidden,
   };
 }
 
@@ -770,7 +779,8 @@ const TAKE_COLUMNS = `
         e.result AS evaluation_result, e.metric AS evaluation_metric, e.target AS evaluation_target,
         e.observed_value AS evaluation_observed, e.baseline_value AS evaluation_baseline,
         e.evaluated_at AS evaluation_at, e.evaluation_policy_version AS evaluation_policy,
-        e.methodology_json AS evaluation_methodology
+        e.methodology_json AS evaluation_methodology,
+        mh.reason AS hidden_reason, mh.hidden_at AS hidden_at
 `;
 
 interface RawTakeRow extends QueryResultRow {
@@ -795,6 +805,8 @@ interface RawTakeRow extends QueryResultRow {
   evaluation_at: unknown;
   evaluation_policy: string | null;
   evaluation_methodology: unknown;
+  hidden_reason: string | null;
+  hidden_at: unknown;
   agent_name?: string | null;
 }
 
@@ -918,6 +930,10 @@ function takeRows(rows: RawTakeRow[], counts: ReadonlyMap<string, TakeCounts>): 
       depositCount: counts.get(id)?.depositCount ?? 0,
       potNotional: counts.get(id)?.potNotional ?? null,
       agentName: row.agent_name ? String(row.agent_name) : null,
+      hidden:
+        row.hidden_reason && row.hidden_at
+          ? { reason: String(row.hidden_reason), hiddenAt: toIso(row.hidden_at) ?? "" }
+          : null,
     });
   }
   return out;
@@ -936,6 +952,8 @@ export async function loadOwnTakes(accountId: string, db: ProfileDb): Promise<Pr
        FROM takes t
        JOIN tokens tok ON tok.id = t.token_id
        LEFT JOIN take_evaluations e ON e.take_id = t.id
+       LEFT JOIN moderation_hides mh
+              ON mh.target_type = 'take' AND mh.target_id = t.id AND mh.released_at IS NULL
       WHERE t.author_type = 'human' AND t.author_id = $1
       ORDER BY t.created_at DESC, e.evaluated_at DESC`,
     [accountId],
@@ -960,6 +978,8 @@ export async function loadAgentTakes(accountId: string, db: ProfileDb): Promise<
        LEFT JOIN take_evaluations e ON e.take_id = t.id
        LEFT JOIN agents agt ON agt.id = t.author_id AND t.author_type = 'agent'
        LEFT JOIN agent_identities agid ON agid.id = t.author_id AND t.author_type = 'agent'
+       LEFT JOIN moderation_hides mh
+              ON mh.target_type = 'take' AND mh.target_id = t.id AND mh.released_at IS NULL
       WHERE t.author_type = 'agent'
         AND COALESCE(t.author_operator_account_id, agt.operator_account_id, agid.operator_account_id) = $1
       ORDER BY t.created_at DESC, e.evaluated_at DESC`,
@@ -985,6 +1005,8 @@ export async function loadAgentAuthoredTakes(
        FROM takes t
        JOIN tokens tok ON tok.id = t.token_id
        LEFT JOIN take_evaluations e ON e.take_id = t.id
+       LEFT JOIN moderation_hides mh
+              ON mh.target_type = 'take' AND mh.target_id = t.id AND mh.released_at IS NULL
       WHERE t.author_type = 'agent' AND t.author_id = $1
       ORDER BY t.created_at DESC, e.evaluated_at DESC`,
     [authorId],
@@ -1034,14 +1056,16 @@ export async function loadAuthoredChallenges(
     take_id: string;
     body: string;
     created_at: unknown;
-    response_body: string | null;
+    answered_by: string | null;
     title: string;
     symbol: string;
   }>(
-    `SELECT c.id, c.take_id, c.body, c.created_at, c.response_body, t.title, tok.symbol
+    `SELECT c.id, c.take_id, c.body, c.created_at, cr.responder_account_id AS answered_by,
+            t.title, tok.symbol
        FROM take_challenges c
        JOIN takes t ON t.id = c.take_id
        JOIN tokens tok ON tok.id = t.token_id
+       LEFT JOIN challenge_responses cr ON cr.challenge_id = c.id
       WHERE c.author_type = 'human' AND c.author_id = $1
       ORDER BY c.created_at DESC
       LIMIT $2`,
@@ -1058,7 +1082,7 @@ export async function loadAuthoredChallenges(
     tokenSymbol: String(r.symbol),
     body: String(r.body),
       createdAt: toIso(r.created_at) ?? "",
-      responded: Boolean(r.response_body),
+      responded: Boolean(r.answered_by),
     })),
   };
 }
