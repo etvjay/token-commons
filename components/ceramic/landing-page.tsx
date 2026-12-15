@@ -197,7 +197,7 @@ export function LandingPageBody({ view }: { view: LandingView }) {
             <div className="cj-sechead cj-sechead-later">
               <div className="cj-l">
                 <p className="cj-eyebrow">The questions</p>
-                <h2>Six questions that send a reader to five different sites.</h2>
+                <h2>Six questions, one token page.</h2>
                 <p className="cj-lede">
                   A price page, a social feed, a news search and a chart each answer one of these. Token
                   Commons is built so one token page answers all six, next to one another.
