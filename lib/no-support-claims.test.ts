@@ -68,7 +68,13 @@ test("no shipped page, doc or README mentions contribution support or a payout a
   for (const file of files) {
     const source = fs.readFileSync(file, "utf8");
     const lines = source.split("\n");
+    // A migration has to name what it drops. Its prose and its DROP statements are
+    // history, not a promise, so they are skipped; a migration that re-adds either
+    // object still trips, because CREATE and ALTER are not skipped.
+    const migration = file.includes(`${path.sep}migrations${path.sep}`);
     for (const [index, line] of lines.entries()) {
+      const trimmed = line.trim();
+      if (migration && (trimmed.startsWith("--") || /\bdrop\b/i.test(trimmed))) continue;
       for (const { label, pattern } of BANNED) {
         if (pattern.test(line)) {
           hits.push(`${path.relative(ROOT, file)}:${index + 1} says ${label}: ${line.trim().slice(0, 100)}`);
