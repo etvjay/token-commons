@@ -8,6 +8,9 @@ data/*.db
 data/*.db-journal
 .env
 .env.local
+# The database's TLS key pair. deploy/certs.sh creates it on the host; it must
+# never be committed, and .dockerignore also keeps it out of an image.
+certs/
 *.tsbuildinfo
 next-env.d.ts
 target/
