@@ -11,6 +11,7 @@ import {
   type SettlementStatus,
   type TakeLedger,
 } from "./pool-ledger";
+import { VAULT_ACCOUNT_ID, VAULT_LABEL } from "./vault";
 import type { EvaluationResult } from "./types";
 
 /**
@@ -82,6 +83,17 @@ export interface PoolPositionView {
 
 export const PROJECTION_DISCLAIMER = "projection · not a balance";
 
+/**
+ * The account a rake accrues to, named on the panel.
+ *
+ * The vault holds no funds: the words are the account's name and id, nothing more. A
+ * settlement view that said "withheld" left the reader unable to tell withheld from lost.
+ */
+export interface RakeDestination {
+  account: string;
+  label: string;
+}
+
 export interface PoolProjectionView {
   /** The side that would win, in this projection. */
   winningSide: PoolSide;
@@ -97,8 +109,10 @@ export interface PoolProjectionView {
   payout: PoolFigure;
   /** The viewer's stake on the other side, which the rake and the winners take. Null when they hold none. */
   forfeitedIfOtherSideLost: PoolFigure | null;
-  /** 20% of the losing side, kept by the platform. Symmetric. */
+  /** 20% of the losing side, credited to the vault. Symmetric. */
   rake: PoolFigure;
+  /** Where that rake would be credited. Named, not implied. */
+  rakeVault: RakeDestination;
   /** The ledger that produced these numbers, so the preview is auditable. */
   policy: string;
 }
@@ -141,6 +155,8 @@ export interface PoolSettlementView {
   pot: PoolFigure | null;
   swept: PoolFigure | null;
   rake: PoolFigure | null;
+  /** The account the rake was credited to. Null when no rake was taken. */
+  rakeVault: RakeDestination | null;
   payouts: PoolPayoutLineView[];
   payoutTotal: PoolFigure | null;
   refunds: PoolRefundLineView[];
@@ -254,6 +270,7 @@ export function takePoolView(input: TakePoolViewInput): TakePoolView {
           ? poolFigure(side === "yes" ? viewerNoUnits : viewerYesUnits)
           : null,
       rake: poolFigure(plan.rakeUnits),
+      rakeVault: { account: VAULT_ACCOUNT_ID, label: VAULT_LABEL },
       policy: plan.distribution.policy,
     });
   }
@@ -320,6 +337,7 @@ function settlementView(
       pot: null,
       swept: null,
       rake: null,
+      rakeVault: null,
       payouts: [],
       payoutTotal: null,
       refunds: [],
@@ -377,6 +395,12 @@ function settlementView(
     pot: distribution ? poolFigure(parseAmount(distribution.totals.pot) ?? 0) : poolFigure(potUnits),
     swept: row.swept_amount === null ? null : poolFigure(parseAmount(row.swept_amount) ?? 0),
     rake: row.rake_amount === null ? null : poolFigure(parseAmount(row.rake_amount) ?? 0),
+    // Only a settlement that actually took a rake has a destination to name. A refund
+    // credits the vault nothing, so it names nothing.
+    rakeVault:
+      row.status === "settled" && (parseAmount(row.rake_amount ?? "0") ?? 0) > 0
+        ? { account: VAULT_ACCOUNT_ID, label: VAULT_LABEL }
+        : null,
     payouts,
     payoutTotal: distribution?.kind === "sweep" ? poolFigure(payoutTotalUnits) : null,
     refunds,
@@ -396,7 +420,7 @@ function shortAccount(accountId: string): string {
 /** 20% of the losing side, as a percentage, for the rake sentence. */
 export const RAKE_PCT = RAKE_BPS / 100;
 
-/** Exposed for the deposit panel's own sentence: what a winning side is paid. */
+/** Exposed for the deposit panel's own sentence: what a winning side is paid, and where the rest goes. */
 export function rakeSentence(): string {
-  return `${RAKE_PCT}% of the losing side is withheld as the symmetric rake; the rest is split pro-rata across the winning side by deposit.`;
+  return `${RAKE_PCT}% of the losing side is credited to the ${VAULT_LABEL} account as the symmetric rake; the rest is split pro-rata across the winning side by deposit.`;
 }

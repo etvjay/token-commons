@@ -317,6 +317,9 @@ test("a payout projection is the ledger's own settlement arithmetic, labelled a 
     assert.equal(projection.payout.value, "26.00");
     assert.equal(projection.forfeitedIfOtherSideLost, null);
 
+    assert.equal(projection.rakeVault.account, "vault:commons", "a projection names where its rake goes");
+    assert.equal(projection.rakeVault.label, "Commons vault");
+
     // Nothing on the panel is named a balance: the words are what keep it honest.
     for (const key of Object.keys(view)) {
       assert.equal(/balance/i.test(key), false, `the view exposes "${key}", which reads as a balance`);
@@ -435,6 +438,8 @@ test("a settled Take shows the distribution and the viewer's credit", async () =
     assert.equal(view.settlement.pot?.value, "30.00");
     assert.equal(view.settlement.swept?.value, "16.00");
     assert.equal(view.settlement.rake?.value, "4.00");
+    assert.equal(view.settlement.rakeVault?.account, "vault:commons", "the rake names its destination");
+    assert.equal(view.settlement.rakeVault?.label, "Commons vault");
     assert.equal(view.settlement.payouts.length, 1);
     assert.equal(view.settlement.payouts[0].label, "you");
     assert.equal(view.settlement.payouts[0].payout.value, "26.00");
@@ -470,6 +475,7 @@ test("a refunded Take shows the reason the claim could not be resolved", async (
     assert.match(String(view.settlement.reason), /inconclusive/);
     assert.match(String(view.settlement.reason), /refunded in full/);
     assert.equal(view.settlement.rake?.value, "0.00", "a refund takes no rake");
+    assert.equal(view.settlement.rakeVault, null, "a refund credits no vault, so it names none");
     assert.equal(view.settlement.swept?.value, "0.00");
     assert.equal(view.settlement.refundTotal?.value, "30.00");
     assert.equal(view.settlement.refunds.length, 2);

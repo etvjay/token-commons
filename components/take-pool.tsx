@@ -291,9 +291,10 @@ export function TakePool({ view }: { view: TakePoolView }) {
                 {p.forfeitedIfOtherSideLost
                   ? `Your ${p.forfeitedIfOtherSideLost.value} on the other side would be swept and lose. `
                   : "You hold nothing on the other side, so nothing is swept. "}
-                {view.rakePct}% of the losing side ({p.rake.value} here) is withheld. This is a
-                projection of arithmetic, not a promise: the settlement re-reads the verdict at its
-                due time and writes what the ledger ({p.policy}) computes then.
+                {view.rakePct}% of the losing side ({p.rake.value} here) is credited to the{" "}
+                {p.rakeVault.label} account. This is a projection of arithmetic, not a promise: the
+                settlement re-reads the verdict at its due time and writes what the ledger
+                ({p.policy}) computes then.
               </p>
             </div>
           ))}
@@ -371,8 +372,24 @@ export function TakePool({ view }: { view: TakePoolView }) {
               {settlement.swept ? (
                 <FigureBlock label="Swept to the winning side" figure={settlement.swept} />
               ) : null}
-              {settlement.rake ? <FigureBlock label="Rake withheld" figure={settlement.rake} /> : null}
+              {settlement.rake ? (
+                <FigureBlock
+                  label={
+                    settlement.rakeVault ? `Rake → ${settlement.rakeVault.label}` : "Rake"
+                  }
+                  figure={settlement.rake}
+                />
+              ) : null}
             </div>
+            {settlement.rake && settlement.rakeVault ? (
+              <p className="text-[11.5px] leading-relaxed text-ink-400">
+                The rake is credited to{" "}
+                <code className="text-ink-200">{settlement.rakeVault.account}</code> — the{" "}
+                {settlement.rakeVault.label} — in the same entry that debits this pool, so the
+                settlement balances to zero. It is a ledger destination, not a treasury: nothing is
+                paid out of it, and it backs no deposit.
+              </p>
+            ) : null}
             {settlement.viewerPayout ? (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[11.5px] text-ink-300">Your credit:</span>

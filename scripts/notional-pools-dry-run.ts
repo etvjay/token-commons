@@ -7,7 +7,8 @@
  *   (a) a pool settles correctly,
  *   (b) a late deposit is refused,
  *   (c) an unresolvable Take refunds,
- *   (d) the rake lands where it says it does.
+ *   (d) the rake lands where it says it does — credited to `vault:commons` by a posting,
+ *       in an entry that debits the pool it came from, so the book sums to zero (#76).
  *
  * This runs those four through the real code path — `createTake`, `upsertEvaluation`, then
  * `deposit` / `openSettlement` / `settle` in `lib/pool-ledger.ts` — against a real
@@ -36,6 +37,7 @@ import {
   type SettlementRow,
 } from "../lib/pool-ledger";
 import { createTake, upsertEvaluation } from "../lib/repo";
+import { vaultLedger } from "../lib/vault";
 
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 const HOUR = 3_600_000;
@@ -388,6 +390,74 @@ async function main(): Promise<void> {
     takes,
   );
   console.log(`${deposits[0].n} deposit rows written; all of them notional.\n`);
+
+  /* ------------------------------------------- where the rake actually landed */
+  console.log("## The rake's destination (#76)");
+  console.log("");
+  const postings = await query<{
+    settlement_take_id: string;
+    account_id: string;
+    role: string;
+    units: string;
+    created_at: string;
+  }>(
+    `SELECT settlement_take_id, account_id, role, units, created_at
+       FROM ledger_postings
+      WHERE settlement_take_id IN ${inTakes}
+      ORDER BY settlement_take_id, role, account_id`,
+    takes,
+  );
+  table(
+    ["settlement", "account", "role", "units"],
+    postings.map((p) => [
+      p.settlement_take_id.replace(`_${RUN}`, ""),
+      p.account_id.replace(`_${RUN}`, ""),
+      p.role,
+      `${usd(Number(p.units))}`,
+    ]),
+  );
+
+  const nets = new Map<string, number>();
+  for (const posting of postings) {
+    nets.set(posting.settlement_take_id, (nets.get(posting.settlement_take_id) ?? 0) + Number(posting.units));
+  }
+  const unbalanced = [...nets.entries()].filter(([, net]) => net !== 0);
+  check(
+    "every settlement's entry sums to zero",
+    postings.length > 0 && unbalanced.length === 0,
+    unbalanced.map(([take, net]) => `${take}: ${net}`).join(", "),
+  );
+
+  const vault = await vaultLedger();
+  const rakeFromSettlements = rows
+    .filter((r) => r.status === "settled")
+    .reduce((sum, r) => sum + (parseAmount(r.rake_amount ?? "0") ?? 0), 0);
+  table(
+    ["account", "label", "balance", "contributing settlements"],
+    [[vault.account.id, vault.account.label, usd(vault.balanceUnits), String(vault.contributions.length)]],
+  );
+  check(
+    "the vault balance is the sum of the rake those settlements recorded",
+    vault.balanceUnits === rakeFromSettlements,
+    `${usd(vault.balanceUnits)} == ${usd(rakeFromSettlements)}`,
+  );
+  check(
+    "the whole postings book sums to zero",
+    vault.ledgerTotalUnits === 0,
+    usd(vault.ledgerTotalUnits),
+  );
+  check(
+    "a refunded settlement credits the vault nothing",
+    rows.every(
+      (r) =>
+        r.status !== "refunded" ||
+        postings.every((p) => p.settlement_take_id !== r.take_id || p.role !== "rake"),
+    ),
+  );
+  check(
+    "the vault is never debited",
+    postings.every((p) => p.account_id !== vault.account.id || Number(p.units) > 0),
+  );
 
   if (failures.length > 0) {
     console.error(`FAILED: ${failures.length} check(s) did not hold:\n  - ${failures.join("\n  - ")}`);
