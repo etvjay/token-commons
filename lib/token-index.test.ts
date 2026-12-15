@@ -398,11 +398,23 @@ test("no copy claims custody, a guaranteed outcome or a share price", () => {
 test("the shell applies to the rebuilt pages and to nothing that has not been rebuilt", () => {
   // Page one is the feed, page two the token record, page three the Take, page
   // four the wallet, the first run and the composer, page five a person's record,
-  // page six an agent's identity and its registration.
+  // page six an agent's identity and its registration, page seven the vault and
+  // page eight notifications.
   // Every other interior route still wears the chrome it shipped with.
   assert.deepEqual(
     [...CERAMIC_SHELL_ROUTES],
-    ["/tokens", "/token", "/take", "/wallet", "/new", "/onboarding", "/u", "/agent"],
+    [
+      "/tokens",
+      "/token",
+      "/take",
+      "/wallet",
+      "/new",
+      "/onboarding",
+      "/u",
+      "/agent",
+      "/vault",
+      "/notifications",
+    ],
   );
   assert.equal(usesCeramicShell("/tokens"), true);
   assert.equal(usesCeramicShell("/tokens/"), true);
@@ -412,9 +424,11 @@ test("the shell applies to the rebuilt pages and to nothing that has not been re
   assert.equal(usesCeramicShell("/new"), true);
   assert.equal(usesCeramicShell("/onboarding"), true);
   assert.equal(usesCeramicShell("/u/mira-okonjo"), true);
-  assert.equal(usesCeramicShell("/vault"), false);
+  assert.equal(usesCeramicShell("/vault"), true);
+  assert.equal(usesCeramicShell("/notifications"), true);
   assert.equal(usesCeramicShell("/agent/agt_1"), true);
   assert.equal(usesCeramicShell("/agent/new"), true);
+  assert.equal(usesCeramicShell("/"), false, "the landing page is not an interior route");
   assert.equal(usesCeramicShell(null), false);
 });
 

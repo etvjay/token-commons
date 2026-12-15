@@ -19,6 +19,8 @@ export const CERAMIC_SHELL_ROUTES = [
   "/onboarding",
   "/u",
   "/agent",
+  "/vault",
+  "/notifications",
 ] as const;
 
 /** A page in the shell, which is what makes `/tokens?klass=crypto` still the shell. */
