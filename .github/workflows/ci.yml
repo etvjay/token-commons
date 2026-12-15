@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 # Four jobs, on purpose:
-#   build — must pass. Typecheck, the test suite and the production build. The suite
+#   build: must pass. Typecheck, the test suite and the production build. The suite
 #           runs with a Postgres service on purpose: eight files assert against a real
 #           database, and before this they skipped in every CI run, so the job was green
 #           whether or not the ledger, vault and search code worked. Each of those files
