@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { MarketSnapshotPayload } from "./coingecko";
@@ -215,6 +216,31 @@ export function readStockCapture(file: string = STOCK_CAPTURE_FILE): StockCaptur
 }
 
 /* ------------------------------------------------------------- snapshots */
+
+/**
+ * The id a captured row is stored under.
+ *
+ * Derived by hashing everything that identifies the row, because the id is what a
+ * later load uses to recognise its own work in a database that may also hold rows
+ * from other writers. Two properties matter and both are tested:
+ *
+ *   - **Stable.** The same token, retrieval time and instant produce the same id on
+ *     every run, so a reload updates the row it wrote rather than adding a second
+ *     copy of it.
+ *   - **Distinct.** The instant is part of the hash, so ninety daily closes from one
+ *     retrieval are ninety rows. An earlier version of this took the first twelve
+ *     characters of the parts joined together, which for one token is the token id
+ *     and nothing else: every close of a token shared an id, and a load of 546
+ *     snapshots stored six.
+ */
+export function capturedSnapshotId(tokenId: string, retrievedAt: string, observedAt: string): string {
+  return `snap_cap_${createHash("sha256").update([tokenId, retrievedAt, observedAt].join("|")).digest("hex").slice(0, 24)}`;
+}
+
+/** The same for a pool snapshot, keyed by the pool address rather than an instant. */
+export function capturedPoolId(tokenId: string, retrievedAt: string, poolAddress: string): string {
+  return `pool_cap_${createHash("sha256").update([tokenId, retrievedAt, poolAddress].join("|")).digest("hex").slice(0, 24)}`;
+}
 
 export interface CapturedSnapshotRow {
   provider: string;

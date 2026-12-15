@@ -10,6 +10,7 @@ import { agentStoreForClient, getAgentIdentity, type AgentStoreDb } from "./agen
 import {
   AgentWalletChallenges,
   bindAgentWallet,
+  issueAgentWalletChallenge,
   resolveTakeAttestationSigner,
   unbindAgentWallet,
 } from "./agent-wallet";
@@ -102,12 +103,16 @@ async function harness(): Promise<Harness> {
 }
 
 /** Ask for a challenge and sign it, the way step one and two of the flow do. */
-function challengeAndSign(
+async function challengeAndSign(
   h: Harness,
   agentId: string,
   wallet: { address: string; secret: Uint8Array },
-): { nonce: string; signature: string; message: string } {
-  const challenge = h.challenges.issue({ agentId, address: wallet.address, network: NETWORK });
+): Promise<{ nonce: string; signature: string; message: string }> {
+  const challenge = await issueAgentWalletChallenge(h.challenges, {
+    agentId,
+    address: wallet.address,
+    network: NETWORK,
+  });
   return {
     nonce: challenge.nonce,
     message: challenge.message,
@@ -201,7 +206,11 @@ test("an address posted without a valid signature binds nothing", async () => {
   assert.equal(fabricated.ok === false && fabricated.code, "challenge_rejected");
 
   // A real challenge, signed by a different key: proof of the wrong wallet is no proof.
-  const challenge = h.challenges.issue({ agentId: "agid_a", address: wallet.address, network: NETWORK });
+  const challenge = await issueAgentWalletChallenge(h.challenges, {
+    agentId: "agid_a",
+    address: wallet.address,
+    network: NETWORK,
+  });
   const impostor = keypair();
   const wrongSigner = await bindAgentWallet(
     {
@@ -228,7 +237,7 @@ test("an address posted without a valid signature binds nothing", async () => {
 test("a signature over the issued challenge binds the wallet and records when", async () => {
   const h = await harness();
   const wallet = keypair();
-  const signed = challengeAndSign(h, "agid_a", wallet);
+  const signed = await challengeAndSign(h, "agid_a", wallet);
 
   const result = await bindAgentWallet(
     {
@@ -269,7 +278,7 @@ test("a signature over the issued challenge binds the wallet and records when", 
 test("only the operator accountable for the identity can bind or unbind its wallet", async () => {
   const h = await harness();
   const wallet = keypair();
-  const signed = challengeAndSign(h, "agid_a", wallet);
+  const signed = await challengeAndSign(h, "agid_a", wallet);
 
   const foreign = await bindAgentWallet(
     {
@@ -313,7 +322,7 @@ test("only the operator accountable for the identity can bind or unbind its wall
 test("one address answers one identity, and replacing a binding requires an unbind", async () => {
   const h = await harness();
   const wallet = keypair();
-  const signed = challengeAndSign(h, "agid_a", wallet);
+  const signed = await challengeAndSign(h, "agid_a", wallet);
   const bound = await bindAgentWallet(
     {
       agentId: "agid_a",
@@ -328,7 +337,7 @@ test("one address answers one identity, and replacing a binding requires an unbi
   );
   assert.equal(bound.ok, true);
 
-  const secondAgent = challengeAndSign(h, "agid_b", wallet);
+  const secondAgent = await challengeAndSign(h, "agid_b", wallet);
   const elsewhere = await bindAgentWallet(
     {
       agentId: "agid_b",
@@ -345,7 +354,7 @@ test("one address answers one identity, and replacing a binding requires an unbi
   assert.equal(elsewhere.ok === false && elsewhere.code, "wallet_bound_to_other_agent");
 
   const replacement = keypair();
-  const rebind = challengeAndSign(h, "agid_a", replacement);
+  const rebind = await challengeAndSign(h, "agid_a", replacement);
   const refused = await bindAgentWallet(
     {
       agentId: "agid_a",
@@ -367,7 +376,7 @@ test("one address answers one identity, and replacing a binding requires an unbi
 test("an agent's bound wallet is the required attestation signer, and unbinding reverts to the operator", async () => {
   const h = await harness();
   const wallet = keypair();
-  const signed = challengeAndSign(h, "agid_a", wallet);
+  const signed = await challengeAndSign(h, "agid_a", wallet);
   await bindAgentWallet(
     {
       agentId: "agid_a",
@@ -439,7 +448,7 @@ test("a human Take is still signed by its author's own wallet", async () => {
 test("the endpoint reports each attestation's on-chain status from stored state only", async () => {
   const h = await harness();
   const wallet = keypair();
-  const signed = challengeAndSign(h, "agid_a", wallet);
+  const signed = await challengeAndSign(h, "agid_a", wallet);
   await bindAgentWallet(
     {
       agentId: "agid_a",

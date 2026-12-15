@@ -5,10 +5,10 @@ against the network or a database, and no credential is compiled into the image,
 deployment is: build, point it at a database, apply the schema, load data, check it.
 
 **The deployment that is running is the app and PostgreSQL on one VPS, in docker
-compose.** The operator runbook for it, with bootstrap, deploy, rollback, backup and
-smoke, is [DEPLOY-VPS.md](DEPLOY-VPS.md) sections 1 to 13. Part two of that file,
-section 14, is the move to Vercel with the database staying on the VPS, and it holds
-the database TLS, PgBouncer and region material.
+compose.** Its operator runbook, with bootstrap, deploy, rollback, backup and smoke, is
+[DEPLOY-VPS.md](DEPLOY-VPS.md). The other shape, the app as serverless functions on
+Vercel against a database reached over the internet, is
+[DEPLOY-VERCEL.md](DEPLOY-VERCEL.md).
 
 This file is the contract both shapes share: the environment, the database commands,
 and how to tell whether a deployment works.
@@ -69,7 +69,7 @@ start. Do not set it where the database is reachable from outside that network.
 | `AGENT_MODEL_TIMEOUT_MS` | `120000` | Reasoning models emit reasoning before content, so keep this generous. |
 | `AGENT_MAX_SNAPSHOT_AGE_MS` | `900000` | Oldest snapshot the agent may cite. A deployment may tighten this, never loosen it. |
 | `AGENT_MIN_VOLUME_USD` | `100000` | Below this 24h volume the evidence is graded `thin` rather than `ok`. |
-| `TOKEN_COMMONS_DB_POOL_MAX` | 3 serverless, 10 otherwise | Lowers the per process pool ceiling. It is per process, and the database sees it multiplied by the number of live instances. |
+| `TOKEN_COMMONS_DB_POOL_MAX` | 2 serverless, 10 otherwise | Sets the per process pool ceiling. It is per process, and the database sees it multiplied by the number of live instances, which is why the serverless default is small. |
 | `AGENT_DEBUG_RAW` | unset | `1` stores each raw model reply on the `agent_runs` row. Debugging only. |
 
 Do not set `PORT` for a Vercel deployment: `next start` pins `-p 3000` and the
@@ -124,10 +124,11 @@ opened the port.
 
 ### 3.1 Vercel with the database on a VPS
 
-See [DEPLOY-VPS.md](DEPLOY-VPS.md) section 14. It covers the app role without DDL, TLS
-on PostgreSQL itself, why an IP allowlist does not work from Vercel, PgBouncer in
-transaction mode together with the one caveat that applies to this app, the Vercel
-environment and region, and the move to Neon.
+See [DEPLOY-VERCEL.md](DEPLOY-VERCEL.md). It covers creating the database and the app
+role without DDL, TLS on PostgreSQL itself, why an IP allowlist does not work from
+Vercel, PgBouncer in transaction mode with the one caveat that applies here, the exact
+commands that migrate and load the captured data, the Vercel environment and region,
+how to verify the deployment, and what does not run there.
 
 ### 3.2 Docker, on any host that takes an image
 
@@ -242,7 +243,7 @@ See [DEPLOY-VPS.md](DEPLOY-VPS.md) §11.
   `lib/schema.sql`, run that command and redeploy nothing: the schema is not part of the
   build. The app's in-request migration (`TOKEN_COMMONS_AUTO_MIGRATE`) is a convenience
   for a local checkout and should stay off in a deployment.
-- **The pool** is one per process, three connections on a serverless platform and ten on
+- **The pool** is one per process, two connections on a serverless platform and ten on
   a long lived server, with a 5s idle timeout and an 8s statement timeout on the former.
   A connection that dies mid session is dropped and the next request dials a fresh one;
   a write is never retried automatically.
@@ -258,10 +259,6 @@ See [DEPLOY-VPS.md](DEPLOY-VPS.md) §11.
 
 None of these is fixed by configuration.
 
-- **Wallet sign-in nonces are held in process memory** (`lib/auth.ts`). A nonce issued
-  by one instance is not visible to another, so a multi-instance deployment can fail a
-  sign-in with `no_nonce` and succeed on a retry. The `nonces` table exists in the schema
-  for this and nothing uses it yet.
 - **The rate limiter** (`lib/ratelimit.ts`) is per instance, so a limit of N per hour is
   roughly N per hour per live instance.
 - **The economics need the GitHub secrets above.** Until they exist, no pool settles on

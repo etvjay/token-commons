@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import bs58 from "bs58";
 import nacl from "tweetnacl";
 import {
@@ -8,6 +7,14 @@ import {
   type AgentStoreDb,
 } from "./agent-identity";
 import { nowIso } from "./db";
+import {
+  challenges,
+  newNonce,
+  type ChallengeConsumption,
+  type ChallengeIssue,
+  type ChallengeScope,
+  type ChallengeStore,
+} from "./challenge-store";
 
 /**
  * The wallet bound to an agent identity (#52, agent-surface §8).
@@ -70,8 +77,6 @@ export function buildAgentWalletBindMessage(input: {
 
 /* ------------------------------------------------------------- challenges */
 
-export type ChallengeRejection = "no_challenge" | "nonce_mismatch" | "challenge_expired";
-
 interface ChallengeRecord {
   nonce: string;
   message: string;
@@ -84,55 +89,83 @@ interface ChallengeRecord {
  * Single-use, per-(identity, address) challenges. A challenge is consumed whether
  * or not the signature verifies, so a captured signature cannot be reused against
  * a fresh one.
+ *
+ * This class is the in-memory double the unit suite uses, and the semantics it
+ * encodes are the ones `lib/challenge-store.ts` keeps in PostgreSQL for a running
+ * deployment: a challenge issued by one process has to be verifiable by another.
  */
-export class AgentWalletChallenges {
+export class AgentWalletChallenges implements ChallengeStore {
   private records = new Map<string, ChallengeRecord>();
 
   private static key(agentId: string, address: string): string {
     return `${agentId}:${address}`;
   }
 
-  issue(input: { agentId: string; address: string; network: string }): {
-    nonce: string;
-    message: string;
-    expires_at: string;
-  } {
+  issue(
+    input: ChallengeScope & { buildMessage: (nonce: string) => string; ttlMs?: number },
+  ): ChallengeIssue {
     const now = Date.now();
+    const ttlMs = input.ttlMs ?? AGENT_WALLET_CHALLENGE_TTL_MS;
     for (const [key, record] of this.records) {
       if (now - record.issuedAt > AGENT_WALLET_CHALLENGE_TTL_MS) this.records.delete(key);
     }
-    const nonce = bs58.encode(randomBytes(16));
-    const message = buildAgentWalletBindMessage({ ...input, nonce });
-    this.records.set(AgentWalletChallenges.key(input.agentId, input.address), {
+    const nonce = newNonce();
+    const message = input.buildMessage(nonce);
+    this.records.set(AgentWalletChallenges.key(input.agentId ?? "", input.address), {
       nonce,
       message,
       issuedAt: now,
-      agentId: input.agentId,
+      agentId: input.agentId ?? "",
       address: input.address,
     });
     return {
       nonce,
       message,
-      expires_at: new Date(now + AGENT_WALLET_CHALLENGE_TTL_MS).toISOString(),
+      expiresAt: new Date(now + ttlMs),
     };
   }
 
-  consume(input: { agentId: string; address: string; nonce: string }):
-    | { ok: true; message: string }
-    | { ok: false; code: ChallengeRejection } {
-    const key = AgentWalletChallenges.key(input.agentId, input.address);
+  consume(input: ChallengeScope & { nonce: string }): ChallengeConsumption {
+    const key = AgentWalletChallenges.key(input.agentId ?? "", input.address);
     const record = this.records.get(key);
     if (!record) return { ok: false, code: "no_challenge" };
     if (record.nonce !== input.nonce) return { ok: false, code: "nonce_mismatch" };
     this.records.delete(key);
     if (Date.now() - record.issuedAt > AGENT_WALLET_CHALLENGE_TTL_MS) {
-      return { ok: false, code: "challenge_expired" };
+      return { ok: false, code: "expired" };
     }
     return { ok: true, message: record.message };
   }
 }
 
-export const agentWalletChallenges = new AgentWalletChallenges();
+/**
+ * Ask a store for a binding challenge.
+ *
+ * The store persists a challenge; the text the wallet signs is this module's copy,
+ * so the caller supplies the builder rather than the store knowing the wording.
+ * Both the route and the unit suite go through here, so there is one place a
+ * binding challenge is issued.
+ */
+export function issueAgentWalletChallenge(
+  store: ChallengeStore,
+  input: { agentId: string; address: string; network: string },
+): ChallengeIssue | Promise<ChallengeIssue> {
+  return store.issue({
+    address: input.address,
+    agentId: input.agentId,
+    // Passed rather than defaulted, so `expires_in_seconds` on the response and the
+    // row's `expires_at` cannot disagree if this flow's lifetime is ever changed.
+    ttlMs: AGENT_WALLET_CHALLENGE_TTL_MS,
+    buildMessage: (nonce) => buildAgentWalletBindMessage({ ...input, nonce }),
+  });
+}
+
+/**
+ * The store a deployment uses. It answers from PostgreSQL, so a challenge issued
+ * by one function instance is consumed by whichever instance receives the signed
+ * request, which is the only way this flow survives a serverless platform.
+ */
+export const agentWalletChallenges: ChallengeStore = challenges;
 
 /** Solana addresses are 32-byte ed25519 public keys in base58. */
 export function isSolanaAddress(address: unknown): address is string {
@@ -200,7 +233,7 @@ export interface BindAgentWalletInput {
 export async function bindAgentWallet(
   input: BindAgentWalletInput,
   db: AgentStoreDb = defaultAgentStore,
-  challenges: AgentWalletChallenges = agentWalletChallenges,
+  challengeStore: ChallengeStore = agentWalletChallenges,
 ): Promise<BindAgentWalletResult> {
   const identity = await getAgentIdentity(input.agentId, db);
   if (!identity) {
@@ -235,7 +268,7 @@ export async function bindAgentWallet(
     };
   }
 
-  const challenge = challenges.consume({
+  const challenge = await challengeStore.consume({
     agentId: identity.id,
     address: input.address,
     nonce: input.nonce,
@@ -249,7 +282,9 @@ export async function bindAgentWallet(
           ? "no binding challenge is open for this identity and address; request one first"
           : challenge.code === "nonce_mismatch"
             ? "the nonce does not match the challenge issued for this identity and address"
-            : "the binding challenge expired; request a new one",
+            : challenge.code === "used"
+              ? "that challenge has already been used; request a new one"
+              : "the binding challenge expired; request a new one",
     };
   }
 
