@@ -26,30 +26,24 @@ export function VaultPageBody({ view }: { view: VaultPageView }) {
   return (
     <div className="cjv">
       <header className="cja-title">
-        <p className="cj-eyebrow">Notional ledger</p>
         <h1>The {view.account.label} is the reserve behind settlement, and it pays no one.</h1>
-        <p className="cj-lede">
+        <p className="cj-lede" style={{ fontSize: 16.5 }}>
           Every settled notional pool takes {view.rakePct}% of its losing side as a rake, and that rake is
-          credited here, as a posting in this app&apos;s own ledger. The balance is a reserve: when a
-          settlement owes more than its pool collected, the difference is drawn from here so the settlement
-          still pays. Nothing is held, transferred or paid to a person; a drawing is a line in the ledger,
-          and the balance below is read from those lines each time the page loads.
+          credited here as a posting in this app&apos;s own ledger. When a settlement owes more than its
+          pool collected, the difference is drawn from here so the settlement still pays. Nothing is held,
+          transferred or paid to a person: a drawing is a line in the ledger, and the balance below is read
+          from those lines each time the page loads.
         </p>
       </header>
 
       <div className="cja-prov">
         <p className="cja-prov-facts cja-mono">
-          {empty ? "no contribution yet" : `${view.contributionCount} ${view.contributionCount === 1 ? "settlement" : "settlements"} posted here`}
-          <span className="cja-dot">·</span>
-          {view.settlementsSettled} settled
-          <span className="cja-dot">·</span>
-          {view.settlementsRefunded} refunded
-          <span className="cja-dot">·</span>
-          {view.obligationCount} awaiting settlement
-          <span className="cja-dot">·</span>
-          {view.postingCount} postings in the book
-          <span className="cja-dot">·</span>
-          read {view.readLabel}
+          {empty
+            ? "no contribution yet"
+            : `${view.contributionCount} ${view.contributionCount === 1 ? "settlement" : "settlements"} posted here`}
+          . {view.settlementsSettled} settled, {view.settlementsRefunded} refunded,{" "}
+          {view.obligationCount} awaiting settlement. {view.postingCount} postings in the book. Read{" "}
+          {view.readLabel}.
         </p>
         <div className="cja-prov-attr">
           <span className="cja-attr">{view.notional}</span>
@@ -59,7 +53,6 @@ export function VaultPageBody({ view }: { view: VaultPageView }) {
       <section className="cj-card cjv-balance" aria-labelledby="cjv-balance-h">
         <div className="cjv-balance-head">
           <div>
-            <p className="cj-eyebrow">Reserve balance</p>
             <h2 id="cjv-balance-h" className="cjv-balance-v">
               <span className="cjv-balance-n">{view.balance.value}</span>
               <span className="cjv-balance-u">{view.balance.unit}</span>
@@ -118,17 +111,15 @@ export function VaultPageBody({ view }: { view: VaultPageView }) {
       <section className="cj-card cjv-balance" aria-labelledby="cjv-reserve-h">
         <div className="cjv-balance-head">
           <div>
-            <p className="cj-eyebrow">What it stands behind</p>
             <h2 id="cjv-reserve-h" className="cjv-h2">
               {view.obligationCount === 0
                 ? "No pool is waiting to pay, so nothing is standing against the reserve today."
                 : `The ${view.obligationCount === 1 ? "pool" : `${view.obligationCount} pools`} whose settlement is open and unpaid.`}
             </h2>
             <p className="cjv-note">
-              A settlement pays out of its own pot. This reserve stands behind that: if one ever owes more
-              than its pot holds, the difference comes from here. What follows is the most every open
-              settlement could owe at once, which is the largest thing this balance could be asked to
-              cover in one go.
+              A settlement pays out of its own pot, and this reserve stands behind that: if one ever owes
+              more than its pot holds, the difference comes from here. The figure below is the most every
+              open settlement could owe at once.
             </p>
           </div>
         </div>
@@ -167,8 +158,8 @@ export function VaultPageBody({ view }: { view: VaultPageView }) {
 
         <p className="cjv-note">
           {view.drawnUnits === 0
-            ? "No settlement has ever owed more than its pot held, so nothing has been drawn yet. The reserve's job is the shortfall, not the payout: a pool pays its own depositors, and this account only covers what a pool could not."
-            : "Shortfalls have been covered from this balance: every drawing below was written in the same entry that paid its pool, so the reserve paid the difference and the entry still balanced."}
+            ? "No settlement has ever owed more than its pot held, so nothing has been drawn. The reserve's job is the shortfall, not the payout: a pool pays its own depositors, and this account covers only what a pool could not."
+            : "Shortfalls have been covered from this balance. Every drawing below was written in the same entry that paid its pool, so the reserve paid the difference and the entry still balanced."}
         </p>
 
         {view.obligations.length > 0 ? (
@@ -199,40 +190,41 @@ export function VaultPageBody({ view }: { view: VaultPageView }) {
 
       <section className="cjv-limits" aria-label="What this account holds and what it does">
         <div className="cj-card cjv-limit">
-          <p className="cj-eyebrow">What it holds</p>
           <h2 className="cjv-h2">One number, and the rows behind it</h2>
           <p className="cjv-note">{view.account.description ?? "The rake posted to this ledger account."}</p>
           <ul className="cjv-list">
             <li>
-              A posting for each settlement that took a rake, written in the same transaction that settled the
+              A posting for each settlement that took a rake, written in the transaction that settled the
               pool.
             </li>
             <li>
               A negative posting when a settlement owes more than its pot holds. That drawing is part of the
-              settlement&apos;s own entry, so the entry still sums to zero and the reserve is the only account
-              that covers a shortfall.
+              settlement&apos;s own entry, so the entry still sums to zero, and the reserve is the only
+              account that covers a shortfall.
             </li>
             <li>
               No deposit reaches this account. A stake is a row in a pool, not a balance, so there is nothing
               to post when one is recorded.
             </li>
             <li>
-              A settlement that refunded every deposit takes no rake, so it writes no line and appears below as
-              a refund rather than as a zero.
+              A settlement that refunded every deposit takes no rake, so it writes no line and appears below
+              as a refund rather than as a zero.
             </li>
           </ul>
         </div>
 
         <div className="cj-card cjv-limit">
-          <p className="cj-eyebrow">What it does, and what it never does</p>
           <h2 className="cjv-h2">It stands behind settlement, and it pays nobody</h2>
           <ul className="cjv-list cjv-list-no">
             <li>
-              It covers a shortfall. If a settlement ever owes a side more than its pool collected, or a
-              refund more than the pool took, the difference is drawn from this balance in the same entry, so
-              the settlement still pays.
+              It covers a shortfall. If a settlement owes a side more than its pool collected, or a refund
+              more than the pool took, the difference is drawn from this balance in the same entry, so the
+              settlement still pays.
             </li>
-            <li>It pays nobody. There is no withdrawal, no payout button and no route from this account to a person.</li>
+            <li>
+              It pays nobody. There is no withdrawal, no payout button and no route from this account to a
+              person.
+            </li>
             <li>It promises no return, no yield and no share of anything.</li>
             <li>
               It holds no custody. Every figure here is notional: no funds are held or transferred, and a
@@ -240,16 +232,15 @@ export function VaultPageBody({ view }: { view: VaultPageView }) {
             </li>
           </ul>
           <p className="cjv-note">
-            If the balance is smaller than a shortfall, the settlement does not run: it stays pending and the
-            sweep reports the shortfall it refused to pay. The reserve is not allowed to go negative, and it
-            is not a promise to anyone holding a deposit.
+            If the balance is smaller than a shortfall, the settlement does not run: it stays pending and
+            the sweep reports the shortfall it refused to pay. The reserve cannot go negative, and it is not
+            a promise to anyone holding a deposit.
           </p>
         </div>
       </section>
 
       {empty ? (
         <section className="cj-card cjv-empty" aria-labelledby="cjv-empty-h">
-          <p className="cj-eyebrow">Nothing credited yet</p>
           <h2 id="cjv-empty-h" className="cjv-h2">
             No settlement has taken a rake, so this account holds nothing.
           </h2>
@@ -269,7 +260,6 @@ export function VaultPageBody({ view }: { view: VaultPageView }) {
         <section className="cjv-contributions" aria-labelledby="cjv-contributions-h">
           <div className="cjv-sec-head">
             <div>
-              <p className="cj-eyebrow">Postings</p>
               <h2 id="cjv-contributions-h" className="cjv-h2">
                 The settlements that posted to this account
               </h2>
@@ -288,19 +278,17 @@ export function VaultPageBody({ view }: { view: VaultPageView }) {
           </ul>
 
           <p className="cjv-note">
-            Each block is one settlement&apos;s entry, read from the ledger as it was written: the pot it came
-            from is debited, the winning deposits are credited, the rake is credited here, and a shortfall
-            would be drawn from here as one more negative line. The entry total is the sum of those lines, so
-            &quot;it adds up&quot; is a read rather than a claim.
-          </p>
-        </section>
+            Each block is one settlement&apos;s entry as the ledger wrote it: the pot is debited, the winning
+            deposits are credited, the rake is credited here, and a shortfall would be drawn from here as one
+            more negative line. The entry total is the sum of those lines, so &quot;it adds up&quot; is a read
+            rather than a claim.
+          </p>        </section>
       )}
 
       {view.refundCount > 0 ? (
         <section className="cjv-refunds" aria-labelledby="cjv-refunds-h">
           <div className="cjv-sec-head">
             <div>
-              <p className="cj-eyebrow">Refunded settlements</p>
               <h2 id="cjv-refunds-h" className="cjv-h2">
                 A refund credits this account nothing
               </h2>
@@ -372,9 +360,9 @@ function SettlementEntry({ settlement }: { settlement: VaultSettlementView }) {
           {settlement.symbol ? <span className="cjv-take-sym cja-mono">{settlement.symbol}</span> : null}
         </span>
         <span className="cjv-settle-meta">
-          {settlement.status === "settled" ? "settled" : settlement.status} ·{" "}
-          {settlement.payoutCount} {settlement.payoutCount === 1 ? "payout" : "payouts"} · credited{" "}
-          {settlement.creditedLabel}
+          {settlement.status === "settled" ? "Settled" : settlement.status},{" "}
+          {settlement.payoutCount} {settlement.payoutCount === 1 ? "payout" : "payouts"}, credited{" "}
+          {settlement.creditedLabel}.
         </span>
       </div>
 
@@ -407,7 +395,6 @@ function SettlementEntry({ settlement }: { settlement: VaultSettlementView }) {
           </dd>
         </div>
       </dl>
-
     </li>
   );
 }
@@ -423,19 +410,17 @@ export function VaultReadFailed() {
   return (
     <div className="cjv">
       <header className="cja-title">
-        <p className="cj-eyebrow">Notional ledger</p>
         <h1>The Commons vault could not be read.</h1>
-        <p className="cj-lede">
+        <p className="cj-lede" style={{ fontSize: 16.5 }}>
           The read of the ledger failed, so this page shows no balance rather than a zero. An empty vault and
           an unreadable one look the same on a page and mean opposite things.
         </p>
       </header>
       <section className="cj-card cjv-empty" role="note">
-        <p className="cj-eyebrow">Named absence</p>
         <h2 className="cjv-h2">No figure is printed, because none was read.</h2>
         <p className="cjv-note">
           The query against the ledger postings did not answer. Nothing about the vault changed; this page
-          simply could not ask. Reloading the page runs the read again.
+          simply could not ask, and reloading runs the read again.
         </p>
       </section>
     </div>
