@@ -281,7 +281,8 @@ test("the conviction chart attributes its price line, and only when a price line
  * fails. The rendered tests above prove what the mount produces.
  */
 const WIRED: Array<{ surface: string; file: string; source: "market" | "onchain" }> = [
-  { surface: "token page header (deepest-pool figure)", file: "app/(app)/token/[network]/[address]/page.tsx", source: "onchain" },
+  { surface: "token page (deepest-pool figure)", file: "components/ceramic/token-page-view.tsx", source: "onchain" },
+  { surface: "token page (every market figure)", file: "components/ceramic/token-page-view.tsx", source: "market" },
   { surface: "token page price card via the freshness note", file: "components/ui.tsx", source: "market" },
   { surface: "token list", file: "app/(app)/tokens/page.tsx", source: "market" },
   { surface: "feed timeline market updates", file: "components/token-feed-surface.tsx", source: "market" },

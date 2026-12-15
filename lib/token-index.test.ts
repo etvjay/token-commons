@@ -395,12 +395,16 @@ test("no copy claims custody, a guaranteed outcome or a share price", () => {
 
 /* ------------------------------------------------------- the shell and the page */
 
-test("the shell applies to /tokens and to nothing that has not been rebuilt", () => {
-  assert.deepEqual([...CERAMIC_SHELL_ROUTES], ["/tokens"]);
+test("the shell applies to the rebuilt pages and to nothing that has not been rebuilt", () => {
+  // Page one is the feed, page two the token record. Every other interior route
+  // still wears the chrome it shipped with.
+  assert.deepEqual([...CERAMIC_SHELL_ROUTES], ["/tokens", "/token"]);
   assert.equal(usesCeramicShell("/tokens"), true);
   assert.equal(usesCeramicShell("/tokens/"), true);
+  assert.equal(usesCeramicShell("/token/solana-mainnet-beta/x"), true);
   assert.equal(usesCeramicShell("/vault"), false);
-  assert.equal(usesCeramicShell("/token/solana-mainnet-beta/x"), false);
+  assert.equal(usesCeramicShell("/take/t1"), false);
+  assert.equal(usesCeramicShell("/wallet"), false);
   assert.equal(usesCeramicShell(null), false);
 });
 

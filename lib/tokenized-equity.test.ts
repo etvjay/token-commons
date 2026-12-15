@@ -189,14 +189,31 @@ test("the comparison renders both prices, the signed gap and the attribution", (
  * so deleting a mount fails here: a correct sentence nobody mounts is a
  * disclosure the reader never gets.
  */
-test("the token page mounts the market-hours note and labels the change with its clock", () => {
-  const page = fs.readFileSync(
+/**
+ * The token page was rebuilt onto the ceramic shell, so the note and the labelled
+ * change now come from the page's view model and its renderer rather than from
+ * the old inline JSX. The three requirements are unchanged: the equity's two
+ * clocks are disclosed, the day change states which clock it is on, and the
+ * wrapper comparison is reachable when a sibling exists.
+ */
+test("the token page states the two clocks and labels the change with its own", () => {
+  const view = fs.readFileSync(path.join(process.cwd(), "lib", "token-page.ts"), "utf8");
+  assert.match(view, /dailyChangeLabel\(token, "24h"\)/, "the 24h figure must state its clock");
+  assert.match(view, /US_MARKET_SESSION/, "the note must name the session the shares trade in");
+  assert.match(view, /sessionsNote/, "the view model must carry the note for an equity");
+
+  const body = fs.readFileSync(
+    path.join(process.cwd(), "components", "ceramic", "token-page-view.tsx"),
+    "utf8",
+  );
+  assert.match(body, /view\.market\.sessionsNote/, "the renderer must print the note");
+  assert.match(body, /view\.wrapper \? <WrapperSection/, "the wrapper basis must be reachable");
+
+  const route = fs.readFileSync(
     path.join(process.cwd(), "app/(app)/token/[network]/[address]/page.tsx"),
     "utf8",
   );
-  assert.match(page, /<MarketHoursNote\s+token=\{token\}/, "the token page must mount the note");
-  assert.match(page, /dailyChangeLabel\(token, "24h"\)/, "the 24h figure must state its clock");
-  assert.match(page, /<EquityWrapperCompare\s+comparison=\{wrapper\}/, "the wrapper basis must be reachable");
+  assert.match(route, /wrapperComparisonForToken\(token\)/, "the route must read the sibling wrappers");
 });
 
 test("the home list mounts the mixed-class note", () => {
