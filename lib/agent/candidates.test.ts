@@ -26,11 +26,18 @@ import {
   NO_PROVIDER_ID_REASON,
   cadenceDisposition,
   listCadenceCandidates,
+  type CadenceDisposition,
   type CandidateQuery,
 } from "./candidates";
 
 const SCHEMA = fs.readFileSync(path.join(process.cwd(), "lib", "schema.sql"), "utf8");
 const EM_DASH = /\u2014/;
+
+/** The reason a skipped token carries, with the status asserted on the way. */
+function skipReason(d: CadenceDisposition): string {
+  assert.equal(d.status, "skip");
+  return d.status === "skip" ? d.reason : "";
+}
 
 function token(over: { network?: string; coingecko_id?: string | null } = {}) {
   return {
@@ -55,8 +62,7 @@ test("the candidate list is the shared rule, not a second copy of it", () => {
 
 test("a token with no CoinGecko id is a skip that carries its reason", () => {
   const d = cadenceDisposition(token({ coingecko_id: null }));
-  assert.equal(d.status, "skip");
-  assert.equal(d.status === "skip" && d.reason, NO_PROVIDER_ID_REASON);
+  assert.equal(skipReason(d), NO_PROVIDER_ID_REASON);
   assert.equal(NO_PROVIDER_ID_REASON, "token has no CoinGecko id, so no snapshot can be sourced");
   assert.doesNotMatch(NO_PROVIDER_ID_REASON, EM_DASH);
 });
@@ -65,10 +71,9 @@ test("the devnet test token is held out even when it is named explicitly", () =>
   // It carries a provider id here on purpose: the network is the rule, so an id
   // on the row cannot make the swap widget's test pool into cadence work.
   const d = cadenceDisposition(token({ network: "solana-devnet", coingecko_id: "made-up-id" }));
-  assert.equal(d.status, "skip");
-  assert.match(d.status === "skip" ? d.reason : "", /not a market instrument/);
+  assert.match(skipReason(d), /not a market instrument/);
   assert.equal(isDevnetTestToken({ network: "solana-devnet" }), true);
-  assert.doesNotMatch(d.status === "skip" ? d.reason : "", EM_DASH);
+  assert.doesNotMatch(skipReason(d), EM_DASH);
 });
 
 test("a market instrument that can be sourced is the only thing that runs", () => {
