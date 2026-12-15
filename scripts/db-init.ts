@@ -33,6 +33,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { Client } from "pg";
 import { config as loadEnv } from "dotenv";
+import { connectionOptions } from "../lib/db";
 import { decideSeed, describeSeedDecision } from "../lib/deploy-guard";
 
 loadEnv();
@@ -65,7 +66,10 @@ function connectionString(): string {
 }
 
 async function connect(): Promise<Client> {
-  const client = new Client({ connectionString: connectionString(), connectionTimeoutMillis: 15_000 });
+  // `connectionOptions` is the one place TLS is decided, so this step verifies the
+  // database's certificate exactly the way the app does. It matters off the compose
+  // network, where `sslmode=verify-ca` and `DATABASE_SSL_CA` are in play.
+  const client = new Client({ ...connectionOptions(connectionString()), connectionTimeoutMillis: 15_000 });
   await client.connect();
   return client;
 }

@@ -100,17 +100,27 @@ function state(): PoolState {
   return bag[STATE_KEY];
 }
 
-function buildPool(): Pool {
-  const url = connectionString();
-  const limits = poolLimits(process.env);
+/**
+ * The connection options for any client built from `DATABASE_URL`.
+ *
+ * Exported because the operator scripts open their own clients (`scripts/db-init.ts`
+ * does, so a seed failure cannot look like success here). Without this they would
+ * reach the database with the driver's own reading of `sslmode`, which ignores
+ * `DATABASE_SSL_CA` and treats `require` as a full verification. There is one TLS
+ * decision in this repository and this is it.
+ */
+export function connectionOptions(url?: string): { connectionString: string; ssl: ReturnType<typeof resolveTls>["ssl"] } {
+  const raw = url ?? connectionString();
   const tls = resolveTls(process.env, { exists: fs.existsSync, read: (p) => fs.readFileSync(/*turbopackIgnore: true*/ p, "utf8") });
-  const { connectionString: cleaned } = splitTlsParams(url);
-
   if (tls.warning) console.warn(`[db] ${tls.warning}`);
+  const { connectionString: cleaned } = splitTlsParams(raw);
+  return { connectionString: cleaned, ssl: tls.ssl };
+}
 
+function buildPool(): Pool {
+  const limits = poolLimits(process.env);
   const pool = new Pool({
-    connectionString: cleaned,
-    ssl: tls.ssl,
+    ...connectionOptions(),
     max: limits.max,
     idleTimeoutMillis: limits.idleTimeoutMillis,
     connectionTimeoutMillis: limits.connectionTimeoutMillis,
