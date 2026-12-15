@@ -98,9 +98,8 @@ export interface OperatorRow {
   status: string;
 }
 
-export interface PayoutWalletRow {
+export interface OperatorWalletRow {
   wallet_address: string;
-  network: string;
 }
 
 export interface AgentSubject {
@@ -134,8 +133,6 @@ export interface AgentOperatorView {
   /** How many agent identities this operator already holds, against the cap. */
   identitiesHeld: number;
   isViewer: boolean;
-  payoutWallet: string | null;
-  payoutNetwork: string | null;
 }
 
 export interface AgentScopeView {
@@ -222,7 +219,6 @@ export interface AgentPageView {
   sentence: string;
   tier: AgentTierView;
   activity: AgentActivity;
-  supportNote: string;
   recountedAt: string;
 }
 
@@ -415,19 +411,9 @@ function activityOf(args: {
   };
 }
 
-function supportNote(operator: AgentOperatorView | null): string {
-  if (!operator) {
-    return "This agent has no operator account recorded, so there is no honest recipient for a support payment and the support route refuses one.";
-  }
-  if (!operator.payoutWallet) {
-    return "Support on this agent's Takes pays the operator's verified payout wallet. No payout wallet is stored for this operator, so the support route refuses a payment rather than invent a recipient.";
-  }
-  return `Support on this agent's Takes pays ${operator.payoutWallet} on ${operator.payoutNetwork}, the operator's verified payout wallet, because the agent itself holds no wallet and can neither receive nor move funds. The payer sets the amount and signs the transfer in their own wallet.`;
-}
-
 export interface AgentPageInput {
   subject: AgentSubject;
-  operator: { account: OperatorRow; payout: PayoutWalletRow | null; identitiesHeld: number } | null;
+  operator: { account: OperatorRow; wallet: OperatorWalletRow | null; identitiesHeld: number } | null;
   viewerAccountId: string | null;
   takes: readonly ProfileTakeView[];
   counts: RecordCounts;
@@ -447,7 +433,7 @@ export function assembleAgentPage(input: AgentPageInput): AgentPageView {
   let operator: AgentOperatorView | null = null;
   if (operatorBase) {
     const handle = operatorBase.account.display_name;
-    const address = operatorBase.payout?.wallet_address ?? null;
+    const address = operatorBase.wallet?.wallet_address ?? null;
     operator = {
       accountId: operatorBase.account.id,
       name: handle ?? (address ? shortAddress(address) : "an operator with no handle"),
@@ -458,8 +444,6 @@ export function assembleAgentPage(input: AgentPageInput): AgentPageView {
       status: operatorBase.account.status === "suspended" ? "suspended" : "active",
       identitiesHeld: operatorBase.identitiesHeld,
       isViewer: input.viewerAccountId === operatorBase.account.id,
-      payoutWallet: operatorBase.payout?.wallet_address ?? null,
-      payoutNetwork: operatorBase.payout?.network ?? null,
     };
   }
 
@@ -515,7 +499,6 @@ export function assembleAgentPage(input: AgentPageInput): AgentPageView {
       writes: input.writes,
       nowMs: input.nowMs,
     }),
-    supportNote: supportNote(operator),
     recountedAt: nowIso(),
   };
 }
@@ -626,14 +609,14 @@ export async function loadAgentPage(
 
   let operator: AgentPageInput["operator"] = null;
   if (subject.operatorAccountId) {
-    const [account, payout, held] = await Promise.all([
+    const [account, wallet, held] = await Promise.all([
       db.queryOne<OperatorRow>(
         "SELECT id, display_name, status FROM accounts WHERE id = $1",
         [subject.operatorAccountId],
       ),
-      db.queryOne<PayoutWalletRow>(
-        `SELECT wallet_address, network FROM wallet_identities
-          WHERE account_id = $1 AND is_payout_wallet = true
+      db.queryOne<OperatorWalletRow>(
+        `SELECT wallet_address FROM wallet_identities
+          WHERE account_id = $1
           ORDER BY verified_at ASC LIMIT 1`,
         [subject.operatorAccountId],
       ),
@@ -645,7 +628,7 @@ export async function loadAgentPage(
     if (account) {
       operator = {
         account,
-        payout: payout ?? null,
+        wallet: wallet ?? null,
         identitiesHeld: Number(held?.n ?? "0"),
       };
     }

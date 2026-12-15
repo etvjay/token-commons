@@ -146,18 +146,6 @@ async function dataTruth() {
   record("D4", Number(guessed) === 0 ? PASS : FAIL,
     `${nf} Takes without forecast; ${ne} not_evaluable rows; forecast-less Takes with a scored verdict: ${guessed} (must be 0)`);
 
-  // D5 — support never enters ranking or evaluation.
-  // Check the code, not the prose: comments legitimately *mention* support to say
-  // it is unused, so match only executable references.
-  const sqlOrder = sh(`grep -rn "ORDER BY" lib/*.ts | grep -i "support" || true`).out.trim();
-  const evalRef = sh(`grep -n "support" lib/evaluate.ts | grep -v "^\\s*[0-9]*:\\s*\\*" | grep -viE "note:|//|not inputs" || true`).out.trim();
-  const supportInRank = sh(`grep -rn "support_intents\\|amount_atomic\\|supportTotal" lib/feed.ts | grep -viE "^\\s*[0-9]+:\\s*(\\*|//)" || true`).out.trim();
-  const clean = sqlOrder === "" && evalRef === "" && supportInRank === "";
-  record("D5", clean ? PASS : FAIL,
-    clean
-      ? "executable paths clean: no ORDER BY reads support; evaluate.ts has 0 executable support refs; feed.ts reads no support column (comments say so explicitly)"
-      : `sql=${sqlOrder.slice(0,120)} eval=${evalRef.slice(0,120)} feed=${supportInRank.slice(0,120)}`);
-
   // D6 — attestation hash reproducible
   const tid = await psql("select id from takes limit 1");
   let d6 = "", d6ok = false;

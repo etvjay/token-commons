@@ -782,7 +782,7 @@ export async function primaryAddress(accountId: string, db: ProfileDb): Promise<
   const row = await db.queryOne<{ wallet_address: string }>(
     `SELECT wallet_address FROM wallet_identities
       WHERE account_id = $1
-      ORDER BY is_payout_wallet DESC, verified_at ASC
+      ORDER BY verified_at ASC
       LIMIT 1`,
     [accountId],
   );

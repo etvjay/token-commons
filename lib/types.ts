@@ -73,7 +73,6 @@ export interface WalletIdentity {
   network: string;
   wallet_address: string;
   verified_at: string;
-  is_payout_wallet: number;
 }
 
 export interface ForecastSpec {

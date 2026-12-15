@@ -9,12 +9,10 @@ import {
   loadEndorsementRows,
   loadNoticePage,
   loadNotificationRows,
-  loadSupportReceivedRows,
   loadVerdictRows,
   noticeStoreForClient,
   type NoticeStore,
   type NotificationSourceRow,
-  type SupportAssetView,
 } from "./notifications-page";
 import { testDatabase } from "./test-database";
 import { createElement } from "react";
@@ -29,10 +27,9 @@ import { NotificationsPageBody } from "../components/ceramic/notifications-page-
  *
  *   - a challenge, a fork or a response is read from `notifications`, scoped to
  *     the recipient, with the read state the row stores;
- *   - a verdict, a support payment and an endorsement are read from the record
- *     and carry no read state at all;
- *   - an endorsement is a count and nothing else, and support amounts are
- *     withheld rather than guessed when the asset cannot be priced;
+ *   - a verdict and an endorsement are read from the record and carry no read
+ *     state at all;
+ *   - an endorsement is a count and nothing else;
  *   - another account's rows never appear, and signed out there is no list;
  *   - a Take that is no longer in the record is named in words instead of
  *     rendering a link that leads nowhere.
@@ -45,8 +42,6 @@ const schema = fs.readFileSync(path.join(process.cwd(), "lib", "schema.sql"), "u
 const DB = testDatabase("lib/notifications-page.test.ts");
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const NOW = Date.parse("2026-12-15T12:00:00.000Z");
-const SUPPORT_MINT = "2j76mnkJEBxbYv8T9c76PbsGzf5XuhpRoK1kwwTg9MpY";
-const ASSET: SupportAssetView = { mint: SUPPORT_MINT, symbol: "TEST", decimals: 6 };
 
 interface Harness {
   store: NoticeStore;
@@ -163,9 +158,7 @@ test("an item in the list names the Take, what happened and when", () => {
     accountId: "acc_me",
     notifications: [notificationRow()],
     verdicts: [],
-    support: [],
     endorsements: [],
-    supportAsset: ASSET,
     nowMs: NOW,
   });
   assert.equal(view.signedIn, true);
@@ -199,22 +192,9 @@ test("only the rows written for you carry an unread mark", () => {
         agent_name: null,
       },
     ],
-    support: [
-      {
-        id: "sup_1",
-        take_id: "take_2",
-        take_title: "JUP above 100",
-        token_symbol: "JUP",
-        payer_name: "Reader",
-        amount_atomic: "2500000",
-        token_mint: SUPPORT_MINT,
-        confirmed_at: "2026-12-15T10:00:00.000Z",
-      },
-    ],
     endorsements: [
       { take_id: "take_2", n: 4, latest: "2026-12-15T11:00:00.000Z", take_title: "JUP above 100", token_symbol: "JUP", agent_name: null },
     ],
-    supportAsset: ASSET,
     nowMs: NOW,
   });
   if (!view.signedIn) throw new Error("expected a signed-in view");
@@ -223,89 +203,15 @@ test("only the rows written for you carry an unread mark", () => {
   const byKind = new Map(view.items.map((item) => [item.kind, item]));
   assert.equal(byKind.get("challenge")?.unread, false);
   assert.equal(byKind.get("verdict")?.unread, null, "a verdict has no stored read state");
-  assert.equal(byKind.get("support")?.unread, null);
   assert.equal(byKind.get("endorsement")?.unread, null);
 
   // Newest first, across both sources.
   assert.deepEqual(
     view.items.map((item) => item.kind),
-    ["endorsement", "support", "verdict", "challenge"],
+    ["endorsement", "verdict", "challenge"],
   );
   assert.equal(view.counts.verdict, 1);
   assert.equal(view.counts.endorsement, 1);
-  assert.equal(view.counts.support, 1);
-});
-
-test("an endorsement is a count, and support is an amount in the asset's own decimals", () => {
-  const view = assembleNoticePage({
-    accountId: "acc_me",
-    notifications: [],
-    verdicts: [],
-    support: [
-      {
-        id: "sup_1",
-        take_id: "take_2",
-        take_title: "JUP above 100",
-        token_symbol: "JUP",
-        payer_name: "Reader",
-        amount_atomic: "2500000",
-        token_mint: SUPPORT_MINT,
-        confirmed_at: "2026-12-15T10:00:00.000Z",
-      },
-    ],
-    endorsements: [
-      { take_id: "take_2", n: 7, latest: "2026-12-15T11:00:00.000Z", take_title: "JUP above 100", token_symbol: "JUP", agent_name: null },
-    ],
-    supportAsset: ASSET,
-    nowMs: NOW,
-  });
-  if (!view.signedIn) throw new Error("expected a signed-in view");
-
-  const endorsement = view.items.find((item) => item.kind === "endorsement");
-  assert.equal(endorsement?.count, 7);
-  assert.equal(endorsement?.amount, null, "an endorsement never prints money");
-  const support = view.items.find((item) => item.kind === "support");
-  assert.equal(support?.amount, "2.5 TEST");
-  assert.equal(support?.count, null);
-});
-
-test("support in a mint this page cannot price withholds the amount and says why", () => {
-  const base = {
-    accountId: "acc_me",
-    notifications: [],
-    verdicts: [],
-    endorsements: [],
-    nowMs: NOW,
-  };
-  const row = {
-    id: "sup_1",
-    take_id: "take_2",
-    take_title: "JUP above 100",
-    token_symbol: "JUP",
-    payer_name: "Reader",
-    amount_atomic: "2500000",
-    token_mint: "SomeOtherMint111111111111111111111111111111",
-    confirmed_at: "2026-12-15T10:00:00.000Z",
-  };
-
-  const otherMint = assembleNoticePage({ ...base, support: [row], supportAsset: ASSET });
-  if (!otherMint.signedIn) throw new Error("expected a signed-in view");
-  assert.equal(otherMint.items[0].amount, null);
-  assert.match(otherMint.items[0].amountNote ?? "", /cannot price/);
-
-  const noDecimals = assembleNoticePage({
-    ...base,
-    support: [{ ...row, token_mint: SUPPORT_MINT }],
-    supportAsset: { mint: SUPPORT_MINT, symbol: "TEST", decimals: null },
-  });
-  if (!noDecimals.signedIn) throw new Error("expected a signed-in view");
-  assert.equal(noDecimals.items[0].amount, null);
-  assert.match(noDecimals.items[0].amountNote ?? "", /decimals could not be read/);
-
-  const noAsset = assembleNoticePage({ ...base, support: [row], supportAsset: null });
-  if (!noAsset.signedIn) throw new Error("expected a signed-in view");
-  assert.equal(noAsset.items[0].amount, null);
-  assert.match(noAsset.items[0].amountNote ?? "", /no support asset is configured/);
 });
 
 test("a notification whose Take left the record is named, never linked", () => {
@@ -313,9 +219,7 @@ test("a notification whose Take left the record is named, never linked", () => {
     accountId: "acc_me",
     notifications: [notificationRow({ take_title: null, token_symbol: null })],
     verdicts: [],
-    support: [],
     endorsements: [],
-    supportAsset: ASSET,
     nowMs: NOW,
   });
   if (!view.signedIn) throw new Error("expected a signed-in view");
@@ -335,9 +239,7 @@ test("the list is capped and the cap is stated rather than silent", () => {
     accountId: "acc_me",
     notifications,
     verdicts: [],
-    support: [],
     endorsements: [],
-    supportAsset: ASSET,
     nowMs: NOW,
     limit: 2,
   });
@@ -389,7 +291,7 @@ test("the reads are scoped to the account and carry the stored read state", asyn
     assert.equal(rows[1].kind, "fork");
     assert.equal(rows[1].read_at, "2026-12-14T09:30:00.000Z");
 
-    const view = await loadNoticePage({ accountId: mine, supportAsset: ASSET, nowMs: NOW, store: h.store });
+    const view = await loadNoticePage({ accountId: mine, nowMs: NOW, store: h.store });
     if (!view.signedIn) throw new Error("expected a signed-in view");
     assert.equal(view.unreadCount, 1);
     assert.equal(view.counts.challenge, 1);
@@ -410,7 +312,7 @@ test("a read state written to the row is what the page reads back", async () => 
       createdAt: "2026-12-14T09:00:00.000Z",
     });
 
-    const before = await loadNoticePage({ accountId: mine, supportAsset: ASSET, nowMs: NOW, store: h.store });
+    const before = await loadNoticePage({ accountId: mine, nowMs: NOW, store: h.store });
     if (!before.signedIn) throw new Error("expected a signed-in view");
     assert.equal(before.unreadCount, 1);
     assert.equal(before.items[0].unread, true);
@@ -421,7 +323,7 @@ test("a read state written to the row is what the page reads back", async () => 
       [`ntf_r_${RUN}`, mine],
     );
 
-    const after = await loadNoticePage({ accountId: mine, supportAsset: ASSET, nowMs: NOW, store: h.store });
+    const after = await loadNoticePage({ accountId: mine, nowMs: NOW, store: h.store });
     if (!after.signedIn) throw new Error("expected a signed-in view");
     assert.equal(after.unreadCount, 0);
     assert.equal(after.items[0].unread, false);
@@ -432,7 +334,7 @@ test("a read state written to the row is what the page reads back", async () => 
       "UPDATE notifications SET read_at = NULL WHERE id = $1 AND recipient_account_id = $2",
       [`ntf_r_${RUN}`, other],
     );
-    const unchanged = await loadNoticePage({ accountId: mine, supportAsset: ASSET, nowMs: NOW, store: h.store });
+    const unchanged = await loadNoticePage({ accountId: mine, nowMs: NOW, store: h.store });
     if (!unchanged.signedIn) throw new Error("expected a signed-in view");
     assert.equal(unchanged.unreadCount, 0, "the wrong recipient's update changed nothing");
   });
@@ -469,46 +371,6 @@ test("a verdict is read from the record, and only for Takes this account owns or
   });
 });
 
-test("support counts only confirmed payments that reached this account", async () => {
-  await withDb(async (h) => {
-    const { mine, other, take, tag } = await seed(h);
-    const id = await take();
-    const insert = async (suffix: string, status: string, recipient: string, atomic: string, confirmed: string | null) =>
-      h.rows(
-        `INSERT INTO support_intents (id, payer_account_id, payer_wallet_address, target_type, target_take_id,
-                                      recipient_account_id, recipient_wallet_address, network, token_mint,
-                                      amount_atomic, status, confirmed_at)
-         VALUES ($1, $2, $3, 'take', $4, $5, $6, 'solana-devnet', $7, $8::numeric, $9, $10::timestamptz)`,
-        [
-          `sup_${suffix}_${tag}`,
-          other,
-          `payer_wallet_${suffix}`,
-          id,
-          recipient,
-          `recipient_wallet_${suffix}`,
-          SUPPORT_MINT,
-          atomic,
-          status,
-          confirmed,
-        ],
-      );
-
-    await insert("a", "confirmed", mine, "1500000", "2026-12-14T10:00:00.000Z");
-    await insert("b", "awaiting_signature", mine, "9000000", null);
-    await insert("c", "failed", mine, "7000000", null);
-
-    const rows = await loadSupportReceivedRows(mine, { store: h.store });
-    assert.equal(rows.length, 1, "an unsigned or failed intent is not money received");
-    assert.equal(rows[0].amount_atomic, "1500000");
-    assert.equal(rows[0].take_id, id);
-
-    const view = await loadNoticePage({ accountId: mine, supportAsset: ASSET, nowMs: NOW, store: h.store });
-    if (!view.signedIn) throw new Error("expected a signed-in view");
-    const support = view.items.find((item) => item.kind === "support");
-    assert.equal(support?.amount, "1.5 TEST");
-  });
-});
-
 test("endorsements are counted per Take the account published", async () => {
   await withDb(async (h) => {
     const { mine, other, take, tag } = await seed(h);
@@ -536,7 +398,7 @@ test("endorsements are counted per Take the account published", async () => {
     assert.equal(byTake.get(first), 2);
     assert.equal(byTake.get(second), 1);
 
-    const view = await loadNoticePage({ accountId: mine, supportAsset: ASSET, nowMs: NOW, store: h.store });
+    const view = await loadNoticePage({ accountId: mine, nowMs: NOW, store: h.store });
     if (!view.signedIn) throw new Error("expected a signed-in view");
     const firstItem = view.items.find((item) => item.kind === "endorsement" && item.takeId === first);
     assert.equal(firstItem?.count, 2);
@@ -546,7 +408,7 @@ test("endorsements are counted per Take the account published", async () => {
 test("an account with nothing at all reads as empty rather than as an error", async () => {
   await withDb(async (h) => {
     const { mine } = await seed(h);
-    const view = await loadNoticePage({ accountId: mine, supportAsset: null, nowMs: NOW, store: h.store });
+    const view = await loadNoticePage({ accountId: mine, nowMs: NOW, store: h.store });
     if (!view.signedIn) throw new Error("expected a signed-in view");
     assert.equal(view.empty, true);
     assert.equal(view.total, 0);

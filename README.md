@@ -88,13 +88,6 @@ Two swaps were executed and independently verified against `getTransaction` duri
 - `GET /api/trades/quote` returns the pool's live mints, decimals and reserves, so the panel converts a typed amount to atomic units from the mint's own decimals instead of guessing.
 - Tokens outside the devnet pool are told so plainly on their page rather than being offered a swap that would trade something else.
 
-**Support contribution (PRODUCT §7, DECISIONS D-015/D-016/D-017).** A separate, optional financial action — never an endorsement, never a ranking signal:
-
-- `POST /api/contributions/{type}/{id}/support` resolves the recipient **server-side** from the contribution's author (`takes.author_id` / `take_challenges.author_id`), or from `agents.operator_account_id` when the author is an agent, then to that account's verified payout wallet (`wallet_identities.is_payout_wallet`). A client-supplied recipient is never read. It snapshots both wallet addresses into an `awaiting_signature` `support_intents` row and returns the exact `transferChecked` transfer to sign. Self-support is a 409 (and a database CHECK); an author or operator with no verified payout wallet is a 409 rather than an invented address; amounts are integer atomic units, so a float, a zero, or more decimal places than the mint has is a 400.
-- `POST /api/contributions/support/{id}/receipt` looks the signature up on Solana with `getParsedTransaction` and confirms only when the transaction succeeded, moved the intent's mint, credited the resolved recipient wallet by **exactly** the intent amount, debited the payer by the same, and carries the payer's signature (`lib/support.ts`). One signature confirms one intent; re-submitting the same signature is idempotent, a second intent claiming it is a 409.
-- The UI (`components/support-contribution.tsx`) is labelled **Support contribution** and, before the wallet is asked to sign, shows the asset, amount, network, resolved recipient (and, for agent work, that it is the operator), and that settlement is irreversible.
-- Confirmed totals are read only from `status = 'confirmed'` rows and render in their own Take sidebar card, beside — never merged into — the endorsement count. Nothing in ranking, evaluation, or reputation reads `support_intents`.
-
 **Paper positions (PRODUCT §5, §9 item 11).** `Record paper position` on a Take writes `paper_positions` — `supports` or `opposes`, the entry price read from the current CoinGecko snapshot, and an optional notional. It is labelled a simulation everywhere it appears, requires no wallet transaction, and is never shown beside a confirmed receipt. A position can be closed at the current observed price; an open one with no live price is left unmarked rather than marked against a stale number.
 
 ---
@@ -125,10 +118,10 @@ lib/
   auth.ts        nonce + ed25519 verification
   session.ts     HMAC-signed session cookie
   devnet-swap.ts CPMM quote, instruction build, simulation, confirmation
-  schema.sql     the 17-table data model
+  schema.sql     the data model
 ```
 
-**Data model** (PostgreSQL, `lib/schema.sql`): `accounts`, `wallet_identities`, `tokens`, `market_snapshots`, `token_events`, `take_event_links`, `takes`, `take_evidence`, `take_endorsements`, `take_challenges`, `agents`, `agent_runs`, `take_evaluations`, `trade_intents`, `trade_receipts`, `support_intents`, `paper_positions`.
+**Data model** (PostgreSQL, `lib/schema.sql`): `accounts`, `wallet_identities`, `tokens`, `market_snapshots`, `token_events`, `take_event_links`, `takes`, `take_evidence`, `take_endorsements`, `take_challenges`, `agents`, `agent_runs`, `take_evaluations`, `trade_intents`, `trade_receipts`, `paper_positions`.
 
 ---
 
@@ -388,7 +381,6 @@ are the server's arithmetic over snapshot fields. A published Take's forecast is
 | `COINGECKO_BASE_URL` | no | Optional host override for either plan (e.g. a proxy). The auth-header pairing still follows `COINGECKO_PLAN`. |
 | `SOLANA_RPC_URL` | no | Defaults to `https://api.devnet.solana.com`. |
 | `SOLANA_MAINNET_RPC_URL` | no | Read-only mainnet reads (mint authority, supply). Defaults to the public mainnet endpoint, which rate-limits under load. |
-| `SUPPORT_TOKEN_MINT` | no | Mint accepted for contribution support. Unset disables the feature. |
 | `AGENT_MODEL_*` | no | API key, base URL, model id and timeout. Unset runs the deterministic stub. |
 
 The full table, required vs optional, is in [docs/DEPLOY.md](docs/DEPLOY.md).
@@ -437,9 +429,8 @@ The repository also ships a multi-stage `Dockerfile` (non-root, port 3000),
 any host that takes one. `.env` is never copied into the image; every value comes from
 the platform at runtime.
 
-**Swap and contribution support are devnet only** in this build: a Raydium CPMM devnet
-pool and a devnet stablecoin mint. No mainnet venue and no real funds are involved, and
-the UI labels both as devnet.
+**The swap is devnet only** in this build: a Raydium CPMM devnet pool. No mainnet venue
+and no real funds are involved, and the UI labels it as devnet.
 
 ---
 
@@ -468,8 +459,7 @@ Built and reachable in this repository:
 - Take create, challenge, endorse (idempotent), fork, and revision with preserved prior versions
 - Evaluation writing reproducible verdicts
 - Devnet swap end to end — quote → build → simulate → sign → confirm → receipt persisted — and the swap panel that drives it
-- Contribution support: server-resolved recipient → exact transfer → on-chain verification → confirmed receipt
-- Wallet & activity screen (`/wallet`): verified wallets, payout wallet choice, and your own trade receipts and support payments
+- Wallet & activity screen (`/wallet`): verified wallets and your own trade receipts
 - In-app notifications (`/notifications`) when someone challenges or forks your Take, written best effort after the challenge or fork lands. No email, no push
 - An hourly job on the host (systemd timers `token-commons-hourly` and `token-commons-agent`) that captures one snapshot per token per UTC hour, sweeps the notional pool ledger (opening settlements at the horizon and settling them once the 72h dispute window closes), writes the news briefs and runs the research agent
 - Rate limiting on Take creation and agent runs (in-process, per account and per token)
@@ -478,8 +468,7 @@ Built and reachable in this repository:
 Deployable: container image and Railway configuration (`Dockerfile`,
 `railway.json`), with the runbook in [docs/DEPLOY.md](docs/DEPLOY.md).
 
-Not yet public: no hosted instance URL. Swap and contribution support are devnet
-only in this build.
+Not yet public: no hosted instance URL. The swap is devnet only in this build.
 
 ---
 

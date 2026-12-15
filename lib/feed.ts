@@ -34,7 +34,7 @@ import {
  *   - Takes, forks, and challenges are attributed claims by a human or agent —
  *     never "verified" facts. Forks carry `parent_take_id` and challenges carry
  *     `take_id` + author so lineage and objections are followable from the stream.
- *   - Ordering never reads endorsements or support amounts (D-017). `latest` is
+ *   - Ordering never reads endorsement counts. `latest` is
  *     strictly chronological; `active` orders by recency of real activity (new
  *     Take, new challenge, new fork, new event, or market snapshot).
  *
@@ -450,8 +450,8 @@ export function parseFeedQueryParams(searchParams: URLSearchParams): ParseFeedQu
  * is keyed `market-day:YYYY-MM-DD` and sits at the day's last observation. The
  * snapshots themselves are untouched — this is how the timeline presents them.
  *
- * Notice that neither `take_endorsements` nor `support_intents` appears
- * anywhere in this query (D-017).
+ * Notice that `take_endorsements` does not appear anywhere in this query: an
+ * endorsement is a count on a Take, never an ordering input.
  */
 /**
  * The instant a snapshot belongs to, for day bucketing.
@@ -526,9 +526,9 @@ export const FEED_STREAM_LATEST_SQL = `
  * Activity-recency stream (`sort=active`) over all five feed kinds.
  *
  * Takes and forks are ordered by the latest of their own publication, their
- * latest challenge, or their latest fork. Neither `take_endorsements` nor
- * `support_intents` is read (D-017). Market snapshots collapse to one row per
- * UTC day exactly as in `sort=latest` (#70).
+ * latest challenge, or their latest fork. `take_endorsements` is not read: a
+ * count is not recency. Market snapshots collapse to one row per UTC day exactly
+ * as in `sort=latest` (#70).
  */
 export const FEED_STREAM_ACTIVE_SQL = `
   SELECT 'token_event'::text AS kind,

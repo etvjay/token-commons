@@ -5837,7 +5837,6 @@ a.cjt-row-head:hover {
 .ceramic .cjw-identity,
 .ceramic .cjw-session,
 .ceramic .cjw-agent,
-.ceramic .cjw-payout,
 .ceramic .cjw-disclosure,
 .ceramic .cjw-activity,
 .ceramic .cjw-col,
@@ -6261,7 +6260,6 @@ a.cjt-row-head:hover {
   .ceramic .cjw-identity,
   .ceramic .cjw-session,
   .ceramic .cjw-agent,
-  .ceramic .cjw-payout,
   .ceramic .cjw-disclosure,
   .ceramic .cjw-activity,
   .ceramic .cjw-col,
@@ -6813,16 +6811,6 @@ a.cjt-row-head:hover {
   cursor: not-allowed;
   opacity: 0.5;
 }
-.ceramic .cjag-support {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid rgba(16, 24, 40, 0.09);
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--ink-3);
-  max-width: 76ch;
-}
-
 .ceramic .cjag-scope-list {
   display: flex;
   flex-direction: column;
@@ -7257,9 +7245,8 @@ a.cjt-row-head:hover {
   align-items: start;
 }
 
-/* A payout address is 44 characters with no spaces, so a narrow screen has to
+/* A wallet address is 44 characters with no spaces, so a narrow screen has to
    be allowed to break it rather than push it past the card edge. */
-.ceramic .cjag-support,
 .ceramic .cjag-facts dd,
 .ceramic .cjag-key-table td {
   overflow-wrap: anywhere;

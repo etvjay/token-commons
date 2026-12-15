@@ -13,15 +13,14 @@ the database TLS, PgBouncer and region material.
 This file is the contract both shapes share: the environment, the database commands,
 and how to tell whether a deployment works.
 
-Two things are **devnet only** and stay that way in this build:
+One thing is **devnet only** and stays that way in this build:
 
 - The swap executes against a Raydium CPMM pool on Solana devnet. No real funds, no
   mainnet venue.
-- Contribution support pays a devnet SPL mint (devnet USDC).
 
-Both are labelled as devnet in the UI. A mainnet deployment needs a real venue, a real
-stablecoin mint, and a security review of the transaction paths. Treat this as a demo
-deployment, not a payments one.
+It is labelled as devnet in the UI. A mainnet deployment needs a real venue and a
+security review of the transaction path. Treat this as a demo deployment, not a
+payments one.
 
 ---
 
@@ -63,10 +62,8 @@ start. Do not set it where the database is reachable from outside that network.
 | Variable | Default | Effect of leaving it unset |
 |---|---|---|
 | `COINGECKO_BASE_URL` | provider host | No proxy override. The auth header still follows the plan. |
-| `SOLANA_NETWORK` | `solana-devnet` | The support flow records the default network. |
-| `SOLANA_RPC_URL` | `https://api.devnet.solana.com` | Swap quote, build, submit and support receipts use the public devnet endpoint. |
-| `SUPPORT_TOKEN_MINT` | unset | Contribution support is disabled and the UI shows it unavailable. The shipped example value is devnet USDC `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`. |
-| `SUPPORT_TOKEN_SYMBOL` | `USDC` | Display symbol only. Decimals are read from the mint account. |
+| `SOLANA_NETWORK` | `solana-devnet` | Labels the network in attestation links. |
+| `SOLANA_RPC_URL` | `https://api.devnet.solana.com` | Swap quote, build and submit use the public devnet endpoint. |
 | `TAKE_ATTESTATION_PROGRAM_ID` | unset | The attestation panel is disabled. Nothing else changes. |
 | `AGENT_MODEL_API_KEY`, `AGENT_MODEL_BASE_URL`, `AGENT_MODEL_ID` | unset | The agent runs on the deterministic stub and every `agent_runs` row says so. The demo is fully functional this way. |
 | `AGENT_MODEL_TIMEOUT_MS` | `120000` | Reasoning models emit reasoning before content, so keep this generous. |
@@ -252,8 +249,8 @@ See [DEPLOY-VPS.md](DEPLOY-VPS.md) §11.
 - **A refused connection** surfaces as `DatabaseUnavailableError`. `/api/health` answers
   503 for it. Other routes answer 500 with the failure logged server-side, and the raw
   driver message is never echoed to a caller, because it can carry a connection string.
-- **Devnet only.** Swap and support move devnet assets. Do not point them at mainnet
-  without a review of `lib/devnet-swap.ts` and `lib/support-chain.ts`.
+- **Devnet only.** The swap moves devnet assets. Do not point it at mainnet without a
+  review of `lib/devnet-swap.ts`.
 - **The agent** runs on real CoinGecko snapshots. Without `AGENT_MODEL_*` keys it is the
   deterministic stub, and it says so in each `agent_runs` row.
 

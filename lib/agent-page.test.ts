@@ -59,7 +59,7 @@ async function freshDb(): Promise<Seeded> {
     "INSERT INTO accounts (id, display_name, created_at, publish_activity) VALUES ('acc_owner','ada-operator','2026-11-01T09:00:00Z', false)",
   );
   await client.query(
-    "INSERT INTO wallet_identities (id, account_id, network, wallet_address, verified_at, is_payout_wallet) VALUES ('wid_1','acc_owner','solana-devnet','9xQeWvG816bUx9EPfK1i7VQ95q4J8v6yM4yRyqeVhZ3a','2026-11-01T09:00:00Z',true)",
+    "INSERT INTO wallet_identities (id, account_id, network, wallet_address, verified_at) VALUES ('wid_1','acc_owner','solana-devnet','9xQeWvG816bUx9EPfK1i7VQ95q4J8v6yM4yRyqeVhZ3a','2026-11-01T09:00:00Z')",
   );
   await client.query(
     "INSERT INTO accounts (id, display_name, created_at) VALUES ('acc_other','dele-achebe','2026-11-02T09:00:00Z')",
@@ -263,35 +263,10 @@ test("the operator is named and linked in both directions", async () => {
   assert.equal(view.operator?.handle, "ada-operator");
   assert.equal(view.operator?.href, "/u/ada-operator?a=acc_owner");
   assert.equal(view.operator?.identitiesHeld, 1);
-  assert.match(view.supportNote, /9xQeWvG816bUx9EPfK1i7VQ95q4J8v6yM4yRyqeVhZ3a/);
-  assert.match(view.supportNote, /the operator's verified payout wallet/);
-  assert.match(view.supportNote, /holds no wallet/);
 
   const html = renderToStaticMarkup(createElement(AgentPageBody, { view }));
   assert.match(html, /ada-operator/);
   assert.match(html, /accountable for everything above/);
-});
-
-test("an operator with no payout wallet is a named absence, not an invented recipient", () => {
-  const view = assembleAgentPage({
-    subject: subjectFixture(),
-    operator: {
-      account: { id: "acc_owner", display_name: "ada-operator", status: "active" },
-      payout: null,
-      identitiesHeld: 1,
-    },
-    viewerAccountId: null,
-    takes: [],
-    counts: { ...EMPTY_COUNTS },
-    keys: [],
-    tier: "new",
-    quotas: { take: quotaForTier("new", "take"), engagement: quotaForTier("new", "engagement") },
-    runs: [],
-    writes: [],
-    nowMs: NOW,
-  });
-  assert.match(view.supportNote, /No payout wallet is stored for this operator/);
-  assert.match(view.supportNote, /refuses a payment rather than invent a recipient/);
 });
 
 test("an operator without a handle is named but not linked", () => {
@@ -299,7 +274,7 @@ test("an operator without a handle is named but not linked", () => {
     subject: subjectFixture(),
     operator: {
       account: { id: "acc_owner", display_name: null, status: "active" },
-      payout: null,
+      wallet: null,
       identitiesHeld: 1,
     },
     viewerAccountId: null,

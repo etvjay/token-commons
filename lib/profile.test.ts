@@ -131,7 +131,7 @@ async function freshDb(): Promise<Seeded> {
     "INSERT INTO accounts (id, display_name, created_at, publish_activity) VALUES ('acc_owner','mira-okonjo','2026-11-01T09:00:00Z', false)",
   );
   await client.query(
-    "INSERT INTO wallet_identities (id, account_id, network, wallet_address, verified_at, is_payout_wallet) VALUES ('wid_1','acc_owner','solana-mainnet-beta','7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU','2026-11-01T09:00:00Z',true)",
+    "INSERT INTO wallet_identities (id, account_id, network, wallet_address, verified_at) VALUES ('wid_1','acc_owner','solana-mainnet-beta','7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU','2026-11-01T09:00:00Z')",
   );
   await client.query(
     "INSERT INTO accounts (id, display_name, created_at) VALUES ('acc_other','dele-achebe','2026-11-02T09:00:00Z')",
@@ -429,7 +429,7 @@ test("with the setting on, the account's own stakes appear and are still labelle
   assert.match(html, /notional, no funds are held or transferred/);
   // The owner's controls are the two this page owns, not a second wallet page.
   assert.match(html, /Save handle/);
-  assert.match(html, /Disclosure settings and payout address/);
+  assert.match(html, /Disclosure settings and wallet/);
 });
 
 test("an unknown handle is not a profile, and an empty account says so and offers a first Take", async () => {
@@ -457,7 +457,7 @@ test("a handle two accounts share is a list, not a guess", async () => {
     "INSERT INTO accounts (id, display_name, created_at, publish_activity) VALUES ('acc_twin','mira-okonjo','2026-11-20T09:00:00Z',false)",
   );
   await seeded.client.query(
-    "INSERT INTO wallet_identities (id, account_id, network, wallet_address, verified_at, is_payout_wallet) VALUES ('wid_twin','acc_twin','solana-mainnet-beta','9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM','2026-11-20T09:00:00Z',true)",
+    "INSERT INTO wallet_identities (id, account_id, network, wallet_address, verified_at) VALUES ('wid_twin','acc_twin','solana-mainnet-beta','9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM','2026-11-20T09:00:00Z')",
   );
   const db = profileStoreForClient(seeded.client);
 

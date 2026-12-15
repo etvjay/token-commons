@@ -48,15 +48,9 @@ CREATE TABLE IF NOT EXISTS wallet_identities (
   network                 text NOT NULL,
   wallet_address          text NOT NULL,
   verified_at             timestamptz NOT NULL DEFAULT now(),
-  is_payout_wallet        boolean NOT NULL DEFAULT false,
   UNIQUE (network, wallet_address)
 );
 CREATE INDEX IF NOT EXISTS idx_wallet_account ON wallet_identities(account_id);
-
--- At most one payout wallet per account per network.
-CREATE UNIQUE INDEX IF NOT EXISTS uniq_payout_per_account_network
-  ON wallet_identities(account_id, network)
-  WHERE is_payout_wallet = true;
 
 CREATE TABLE IF NOT EXISTS tokens (
   id               text PRIMARY KEY,
@@ -555,34 +549,6 @@ CREATE TABLE IF NOT EXISTS trade_receipts (
   confirmation_status text NOT NULL,
   confirmed_at        timestamptz
 );
-
--- ARCHITECTURE §3: direct, verified, non-custodial contribution support.
-CREATE TABLE IF NOT EXISTS support_intents (
-  id                       text PRIMARY KEY,
-  payer_account_id         text NOT NULL REFERENCES accounts(id),
-  payer_wallet_address     text NOT NULL,
-  target_type              text NOT NULL CHECK (target_type IN ('take','challenge')),
-  target_take_id           text REFERENCES takes(id) ON DELETE CASCADE,
-  target_challenge_id      text REFERENCES take_challenges(id) ON DELETE CASCADE,
-  recipient_account_id     text NOT NULL REFERENCES accounts(id),
-  recipient_wallet_address text NOT NULL,
-  network                  text NOT NULL,
-  token_mint               text NOT NULL,
-  amount_atomic            numeric(40,0) NOT NULL,
-  status                   text NOT NULL DEFAULT 'awaiting_signature'
-                             CHECK (status IN ('awaiting_signature','submitted','confirmed','failed')),
-  tx_signature             text UNIQUE,
-  created_at               timestamptz NOT NULL DEFAULT now(),
-  confirmed_at             timestamptz,
-  -- exactly one target, never both and never neither
-  CONSTRAINT support_exactly_one_target CHECK (
-    (target_take_id IS NOT NULL)::int + (target_challenge_id IS NOT NULL)::int = 1
-  ),
-  -- a payer cannot support themself
-  CONSTRAINT support_no_self_payment CHECK (payer_account_id <> recipient_account_id)
-);
-CREATE INDEX IF NOT EXISTS idx_support_target_take ON support_intents(target_take_id);
-CREATE INDEX IF NOT EXISTS idx_support_target_challenge ON support_intents(target_challenge_id);
 
 CREATE TABLE IF NOT EXISTS paper_positions (
   id                   text PRIMARY KEY,
