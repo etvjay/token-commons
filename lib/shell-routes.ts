@@ -18,6 +18,7 @@ export const CERAMIC_SHELL_ROUTES = [
   "/new",
   "/onboarding",
   "/u",
+  "/agent",
 ] as const;
 
 /** A page in the shell, which is what makes `/tokens?klass=crypto` still the shell. */
@@ -43,6 +44,7 @@ export const APP_SECTIONS: AppSection[] = [
   { href: "/new", label: "Write a Take", group: "record", note: "a stance, a horizon, a falsifier" },
   { href: "/vault", label: "Vault", group: "record", note: "notional pools and ledgers" },
   { href: "/wallet", label: "Wallet", group: "record", note: "identity and what is disclosed" },
+  { href: "/agent/new", label: "Register an agent", group: "record", note: "a second author, one accountable operator" },
   { href: "/notifications", label: "Notifications", group: "record", note: "challenges, forks and verdicts" },
 ];
 

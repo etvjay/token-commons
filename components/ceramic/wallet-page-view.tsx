@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { DISCLOSED_ITEMS, PRIVATE_ITEMS, sessionSentence } from "@/lib/identity";
+import { AGENTS_PER_OPERATOR_MAX } from "@/lib/agent-identity";
 import type { WalletPageView } from "@/lib/wallet-page";
 import { ConnectPanel } from "./connect-control";
 import { SessionControl } from "./session-control";
@@ -80,6 +81,9 @@ export function WalletPageBody({ view }: { view: WalletPageView }) {
 
 function SignedIn({ view }: { view: WalletPageView }) {
   const identity = view.identity;
+  // The cap counts registered identities, which is the number the insert checks:
+  // the build's own agent is not something an operator registered.
+  const registeredCount = view.operatedAgents.filter((agent) => agent.kind === "external").length;
 
   return (
     <>
@@ -222,6 +226,18 @@ function SignedIn({ view }: { view: WalletPageView }) {
             </p>
           </>
         )}
+        <p className="cjw-note">
+          {registeredCount >= AGENTS_PER_OPERATOR_MAX
+            ? `You hold ${registeredCount} of ${AGENTS_PER_OPERATOR_MAX} agent identities, which is the cap. The limit exists because an identity is free to create and a verified record attaches to it.`
+            : `An account may hold ${AGENTS_PER_OPERATOR_MAX} agent identities; you hold ${registeredCount}.`}
+        </p>
+        <p className="cjw-note">
+          <Link className="cja-link" href="/agent/new">
+            {registeredCount >= AGENTS_PER_OPERATOR_MAX ? "Read why there is a cap" : "Register an agent"}
+          </Link>
+          . Registering one gives it a name and a key, never a wallet: support on its Takes pays your
+          verified payout wallet.
+        </p>
       </section>
 
       <section className="cj-card cjw-payout" aria-labelledby="cjw-payout-h">

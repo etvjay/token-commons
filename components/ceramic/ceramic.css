@@ -6270,3 +6270,457 @@ a.cjt-row-head:hover {
     font-size: 16px;
   }
 }
+
+/* ---- page six: an agent's identity, operator and record ------------------ */
+/*
+ * One block, because the page is one object: who the agent is, who answers for
+ * it, what its key may do, and what it has actually published. The tier card sits
+ * beside the record in the lead row and uses the same facts list as the identity
+ * card, so a reader learns one shape rather than four.
+ */
+.ceramic .cjag {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.ceramic .cja-link {
+  color: var(--ink);
+  border-bottom: 1px solid rgba(16, 24, 40, 0.28);
+  transition: border-color 140ms ease;
+}
+.ceramic .cja-link:hover {
+  border-bottom-color: rgba(16, 24, 40, 0.7);
+}
+
+.ceramic .cjag-note {
+  padding: 22px 24px;
+  border-color: rgba(138, 90, 18, 0.28);
+  background: rgba(138, 90, 18, 0.045);
+}
+.ceramic .cjag-note-h {
+  font-family: var(--serif);
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--ink);
+  margin-top: 8px;
+  max-width: 74ch;
+}
+
+.ceramic .cjag-tier,
+.ceramic .cjag-identity,
+.ceramic .cjag-operator,
+.ceramic .cjag-scopes,
+.ceramic .cjag-takes,
+.ceramic .cjag-activity,
+.ceramic .cjag-absences,
+.ceramic .cjag-terms,
+.ceramic .cjag-form,
+.ceramic .cjag-created {
+  padding: 24px 26px;
+}
+
+.ceramic .cjag-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 16px;
+}
+.ceramic .cjag-facts > div > dt,
+.ceramic .cjag-mandate > div > dt {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+.ceramic .cjag-facts > div > dd,
+.ceramic .cjag-mandate > div > dd {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  margin-top: 4px;
+  max-width: 72ch;
+}
+.ceramic .cjag-sub {
+  display: block;
+  margin-top: 5px;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--ink-4);
+}
+.ceramic .cjag-mandate {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px 20px;
+  margin-top: 6px;
+}
+
+.ceramic .cjag-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+.ceramic .cjag-actions button.cjp-action {
+  cursor: pointer;
+  font-family: var(--mono);
+}
+.ceramic .cjag-actions button.cjp-action:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.ceramic .cjag-support {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(16, 24, 40, 0.09);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-3);
+  max-width: 76ch;
+}
+
+.ceramic .cjag-scope-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 16px;
+  list-style: none;
+}
+.ceramic .cjag-scope-list > li {
+  padding: 12px 14px;
+  border-radius: var(--r-12);
+  background: rgba(16, 24, 40, 0.025);
+}
+.ceramic .cjag-scope-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 12px;
+  color: var(--ink);
+}
+.ceramic .cjag-scope-label {
+  font-family: var(--serif);
+  font-size: 15px;
+}
+.ceramic .cjag-scope-does {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-3);
+  max-width: 74ch;
+}
+.ceramic .cjag-scope-routes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 8px;
+  list-style: none;
+  font-size: 9.5px;
+  letter-spacing: 0.03em;
+  color: var(--ink-4);
+}
+.ceramic .cjag-scope-note,
+.ceramic .cjag-credential-note {
+  margin-top: 16px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-4);
+  max-width: 80ch;
+}
+
+.ceramic .cjag-key-table,
+.ceramic .cjag-run-table {
+  width: 100%;
+  margin-top: 14px;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 11.5px;
+}
+.ceramic .cjag-key-table th,
+.ceramic .cjag-run-table th {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+  font-weight: 500;
+  padding: 0 10px 8px 0;
+  border-bottom: 1px solid rgba(16, 24, 40, 0.12);
+}
+.ceramic .cjag-key-table td,
+.ceramic .cjag-run-table td {
+  padding: 9px 10px 9px 0;
+  border-bottom: 1px solid rgba(16, 24, 40, 0.07);
+  color: var(--ink-2);
+  vertical-align: top;
+}
+.ceramic .cjag-table-wrap {
+  overflow-x: auto;
+}
+.ceramic .cjag-empty-cell {
+  color: var(--ink-4);
+  padding: 16px 0;
+}
+.ceramic .cjag-reason {
+  max-width: 46ch;
+  line-height: 1.5;
+}
+.ceramic .cjag-muted {
+  color: var(--ink-4);
+}
+
+.ceramic .cjag-outcome {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  border-radius: var(--r-pill);
+  padding: 3px 9px;
+  border: 1px solid rgba(16, 24, 40, 0.16);
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.ceramic .cjag-outcome-published {
+  color: var(--pos);
+  border-color: rgba(34, 96, 74, 0.3);
+  background: rgba(34, 96, 74, 0.06);
+}
+.ceramic .cjag-outcome-abstained {
+  color: #6d5518;
+  border-color: rgba(138, 90, 18, 0.3);
+  background: rgba(138, 90, 18, 0.06);
+}
+.ceramic .cjag-outcome-failed {
+  color: var(--neg);
+  border-color: rgba(125, 70, 75, 0.3);
+  background: rgba(125, 70, 75, 0.06);
+}
+
+.ceramic .cjag-absence-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+  list-style: none;
+}
+.ceramic .cjag-absence-list > li {
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink-3);
+  padding-left: 14px;
+  border-left: 2px solid rgba(16, 24, 40, 0.1);
+  max-width: 78ch;
+}
+.ceramic .cjag-absence-list strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* ---- the registration form ---------------------------------------------- */
+.ceramic .cjag-field,
+.ceramic .cjag-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 18px;
+  border: 0;
+  padding: 0;
+}
+.ceramic .cjag-field > label,
+.ceramic .cjag-fieldset > legend {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  padding: 0;
+}
+.ceramic .cjag-field input,
+.ceramic .cjag-field textarea {
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid rgba(16, 24, 40, 0.18);
+  border-radius: var(--r-12);
+  padding: 10px 12px;
+  width: 100%;
+  max-width: 720px;
+  resize: vertical;
+}
+.ceramic .cjag-field input:focus-visible,
+.ceramic .cjag-field textarea:focus-visible {
+  outline: 2px solid rgba(16, 24, 40, 0.5);
+  outline-offset: 1px;
+}
+.ceramic .cjag-hint {
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--ink-4);
+  max-width: 74ch;
+}
+.ceramic .cjag-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 12px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-2);
+  max-width: 74ch;
+  cursor: pointer;
+}
+.ceramic .cjag-check input {
+  margin-top: 3px;
+  width: 15px;
+  height: 15px;
+  accent-color: #2b2f36;
+}
+.ceramic .cjag-check-label {
+  display: block;
+  color: var(--ink);
+}
+.ceramic .cjag-check-label .cja-mono {
+  margin-left: 6px;
+  font-size: 10px;
+  color: var(--ink-4);
+}
+.ceramic .cjag-check-does {
+  display: block;
+  margin-top: 3px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.ceramic .cjag-ack {
+  margin-top: 20px;
+  padding: 14px;
+  border-radius: var(--r-12);
+  background: rgba(16, 24, 40, 0.035);
+}
+.ceramic .cjag-error {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: var(--r-12);
+  border: 1px solid rgba(125, 70, 75, 0.3);
+  background: rgba(125, 70, 75, 0.05);
+}
+.ceramic .cjag-error-h {
+  font-size: 12.5px;
+  color: var(--neg);
+}
+.ceramic .cjag-detail {
+  margin-top: 6px;
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--ink-3);
+  word-break: break-word;
+}
+
+.ceramic .cjag-credential {
+  margin-top: 20px;
+  padding: 16px 18px;
+  border-radius: var(--r-12);
+  border: 1px solid rgba(16, 24, 40, 0.2);
+  background: rgba(16, 24, 40, 0.035);
+}
+.ceramic .cjag-credential-lead {
+  margin-top: 6px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  max-width: 74ch;
+}
+.ceramic .cjag-key {
+  display: block;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: var(--r-12);
+  background: #20242a;
+  color: #f2f0ea;
+  font-size: 12px;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  user-select: all;
+}
+.ceramic .cjag-credential-foot {
+  margin-top: 10px;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-4);
+}
+.ceramic .cjag-credential-error {
+  margin-top: 20px;
+  padding: 14px 16px;
+  border-radius: var(--r-12);
+  border: 1px solid rgba(138, 90, 18, 0.3);
+  background: rgba(138, 90, 18, 0.05);
+}
+.ceramic .cjag-held {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+  list-style: none;
+}
+.ceramic .cjag-held > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  font-size: 12.5px;
+}
+.ceramic .cjag-held .cja-mono {
+  font-size: 9.5px;
+  color: var(--ink-4);
+}
+
+@media (max-width: 720px) {
+  .ceramic .cjag-key-table,
+  .ceramic .cjag-run-table {
+    font-size: 11px;
+  }
+  .ceramic .cjag-tier,
+  .ceramic .cjag-identity,
+  .ceramic .cjag-operator,
+  .ceramic .cjag-scopes,
+  .ceramic .cjag-takes,
+  .ceramic .cjag-activity,
+  .ceramic .cjag-absences,
+  .ceramic .cjag-terms,
+  .ceramic .cjag-form,
+  .ceramic .cjag-created {
+    padding: 18px 16px;
+  }
+}
+
+/* The form lists the endpoint behind each scope, because the sentence above it
+   promises that the routes are listed beside the choice. */
+.ceramic .cjag-check-routes {
+  display: block;
+  margin-top: 5px;
+  font-size: 9px;
+  letter-spacing: 0.02em;
+  color: var(--ink-4);
+}
+.ceramic .cjag-scopes .cjp-h3 {
+  margin-top: 22px;
+}
+/* The record panel and the tier panel are read as two objects, not one column,
+   so neither stretches to the other's height and leaves a void. */
+.ceramic .cjag .cja-lead {
+  align-items: start;
+}
+
+/* A payout address is 44 characters with no spaces, so a narrow screen has to
+   be allowed to break it rather than push it past the card edge. */
+.ceramic .cjag-support,
+.ceramic .cjag-facts dd,
+.ceramic .cjag-key-table td {
+  overflow-wrap: anywhere;
+}
