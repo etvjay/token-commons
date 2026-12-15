@@ -106,9 +106,16 @@ function reachableModules(entry: string): string[] {
 
 test("every page in the ceramic shell is found by the scan", () => {
   const pages = shellPages();
-  assert.ok(pages.length >= 3, `expected the feed, the token page and the take page, found ${pages.length}`);
+  assert.ok(pages.length >= 6, `expected six rebuilt pages, found ${pages.length}`);
   const patterns = pages.map((p) => p.pattern).sort();
-  assert.deepEqual(patterns, ["/take/[takeId]", "/token/[network]/[address]", "/tokens"]);
+  assert.deepEqual(patterns, [
+    "/new",
+    "/onboarding",
+    "/take/[takeId]",
+    "/token/[network]/[address]",
+    "/tokens",
+    "/wallet",
+  ]);
 });
 
 test("no module a shell page imports carries an em dash in copy", () => {

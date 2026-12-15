@@ -36,5 +36,12 @@ export async function POST(req: NextRequest) {
     : await createAccountWithWallet(NETWORK, address, null);
 
   await setSessionCookie(accountId);
-  return NextResponse.json({ ok: true, accountId });
+  // `firstRun` is what sends a brand new account to onboarding. It is true only
+  // when this signature created the account, never when an existing one signed in.
+  return NextResponse.json({
+    ok: true,
+    accountId,
+    firstRun: !existing,
+    displayName: existing?.display_name ?? null,
+  });
 }

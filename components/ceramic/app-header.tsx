@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { APP_SECTIONS, HEADER_SECTIONS, sectionActive } from "@/lib/shell-routes";
-import { WalletControl } from "./wallet-control";
+import { WalletControl } from "./connect-control";
 
 /**
  * The app shell's header.

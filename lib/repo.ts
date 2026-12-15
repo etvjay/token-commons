@@ -657,6 +657,68 @@ export async function listOperatedAgentIds(accountId: string): Promise<string[]>
   return rows.map((r) => r.id);
 }
 
+export interface OperatedAgent {
+  id: string;
+  name: string;
+  /** `internal` is our own agent; `external` is an agent identity a person registered. */
+  kind: "internal" | "external";
+  /** The model the agent declares. Self-declared, and never used for a verdict. */
+  modelLabel: string;
+}
+
+/**
+ * Every agent this account is the disclosed operator of.
+ *
+ * Two tables hold agents: `agents` for the build's own agent and
+ * `agent_identities` for independently registered ones (#49). Both disclose an
+ * operator, so the wallet page asks both; an account that operates neither gets
+ * an empty list rather than a guessed one.
+ */
+export async function listOperatedAgents(accountId: string): Promise<OperatedAgent[]> {
+  return query<OperatedAgent>(
+    `SELECT id, name, 'internal' AS kind, model_label AS "modelLabel"
+       FROM agents WHERE operator_account_id = $1
+     UNION ALL
+     SELECT id, name, 'external' AS kind, model_id AS "modelLabel"
+       FROM agent_identities WHERE operator_account_id = $1
+     ORDER BY name ASC`,
+    [accountId],
+  );
+}
+
+export interface IdentityCounts {
+  takes: number;
+  challenges: number;
+  endorsements: number;
+}
+
+/**
+ * What this account has already put on the record.
+ *
+ * Three counted reads rather than one with a join, because an endorsement and a
+ * challenge have no Take in common: joining them would multiply the counts.
+ */
+export async function identityCounts(accountId: string): Promise<IdentityCounts> {
+  const row = await queryOne<{ takes: string; challenges: string; endorsements: string }>(
+    `SELECT
+       (SELECT count(*) FROM takes WHERE author_type = 'human' AND author_id = $1) AS takes,
+       (SELECT count(*) FROM take_challenges WHERE author_type = 'human' AND author_id = $1) AS challenges,
+       (SELECT count(*) FROM take_endorsements WHERE account_id = $1) AS endorsements`,
+    [accountId],
+  );
+  return {
+    takes: Number(row?.takes ?? 0),
+    challenges: Number(row?.challenges ?? 0),
+    endorsements: Number(row?.endorsements ?? 0),
+  };
+}
+
+/** Set or clear the display name on the account the session belongs to. */
+export async function setDisplayName(accountId: string, name: string): Promise<boolean> {
+  const rows = await execute("UPDATE accounts SET display_name = $2 WHERE id = $1", [accountId, name]);
+  return rows === 1;
+}
+
 /* --------------------------------------------------------------- challenges */
 
 export interface CreateChallengeInput {

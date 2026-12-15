@@ -1,5 +1,7 @@
 import { cookies } from "next/headers";
+import { queryOne } from "./db";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { SESSION_MAX_AGE_DAYS } from "./identity";
 
 /**
  * Session cookie: an opaque account id, HMAC-SHA256 signed.
@@ -7,7 +9,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  */
 
 export const SESSION_COOKIE = "tc_session";
-const MAX_AGE_S = 60 * 60 * 24 * 30;
+const MAX_AGE_S = 60 * 60 * 24 * SESSION_MAX_AGE_DAYS;
 
 function secret(): string {
   const s = process.env.SESSION_SECRET;
@@ -74,4 +76,25 @@ export async function setSessionCookie(accountId: string): Promise<void> {
 export async function clearSessionCookie(): Promise<void> {
   const jar = await cookies();
   jar.delete(SESSION_COOKIE);
+}
+
+/**
+ * The session's account and the address it proved, in one read.
+ *
+ * A server page that has to name the signed-in address (the composer, the wallet
+ * page) needs both, and reading the cookie twice would let the two answers drift
+ * within one render.
+ */
+export async function getSessionIdentity(): Promise<{
+  accountId: string;
+  walletAddress: string | null;
+} | null> {
+  const accountId = await currentAccountId();
+  if (!accountId) return null;
+  const wallet = await queryOne<{ wallet_address: string }>(
+    `SELECT wallet_address FROM wallet_identities
+      WHERE account_id = $1 ORDER BY verified_at ASC LIMIT 1`,
+    [accountId],
+  );
+  return { accountId, walletAddress: wallet?.wallet_address ?? null };
 }

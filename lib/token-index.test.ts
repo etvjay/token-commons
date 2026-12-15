@@ -396,15 +396,22 @@ test("no copy claims custody, a guaranteed outcome or a share price", () => {
 /* ------------------------------------------------------- the shell and the page */
 
 test("the shell applies to the rebuilt pages and to nothing that has not been rebuilt", () => {
-  // Page one is the feed, page two the token record, page three the Take. Every
-  // other interior route still wears the chrome it shipped with.
-  assert.deepEqual([...CERAMIC_SHELL_ROUTES], ["/tokens", "/token", "/take"]);
+  // Page one is the feed, page two the token record, page three the Take, page
+  // four the wallet, the first run and the composer. Every other interior route
+  // still wears the chrome it shipped with.
+  assert.deepEqual(
+    [...CERAMIC_SHELL_ROUTES],
+    ["/tokens", "/token", "/take", "/wallet", "/new", "/onboarding"],
+  );
   assert.equal(usesCeramicShell("/tokens"), true);
   assert.equal(usesCeramicShell("/tokens/"), true);
   assert.equal(usesCeramicShell("/token/solana-mainnet-beta/x"), true);
   assert.equal(usesCeramicShell("/take/t1"), true);
+  assert.equal(usesCeramicShell("/wallet"), true);
+  assert.equal(usesCeramicShell("/new"), true);
+  assert.equal(usesCeramicShell("/onboarding"), true);
   assert.equal(usesCeramicShell("/vault"), false);
-  assert.equal(usesCeramicShell("/wallet"), false);
+  assert.equal(usesCeramicShell("/agent/agt_1"), false);
   assert.equal(usesCeramicShell(null), false);
 });
 
@@ -443,11 +450,13 @@ test("the page mounts both attributions and the real wallet control", () => {
   assert.match(page, /<AppShell\s/);
 
   // The wallet control is the app's own signature flow, not a local invention:
-  // it reads the session the server sets and hands control to the wallet.
-  const wallet = readFileSync(join(process.cwd(), "components/ceramic/wallet-control.tsx"), "utf8");
+  // it reads the session the server sets and hands control to the wallet. The
+  // flow itself lives in `lib/wallet-connect.ts`, where every branch is tested.
+  const wallet = readFileSync(join(process.cwd(), "components/ceramic/connect-control.tsx"), "utf8");
   assert.match(wallet, /from "@\/lib\/wallet-client"/);
+  assert.match(wallet, /from "@\/lib\/wallet-connect"/);
   assert.match(wallet, /fetchSession/);
-  assert.match(wallet, /signInWithWallet/);
+  assert.match(wallet, /runWalletConnect/);
   assert.match(wallet, /abbreviateAddr/);
   assert.match(wallet, /Connect wallet/);
   assert.match(wallet, /Disconnect/);
