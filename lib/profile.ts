@@ -377,6 +377,14 @@ export interface ProfileView {
   /** Own authorship plus agent authorship, named so the sum is never mistaken for one person. */
   agentTakeCount: number;
   challenges: ProfileChallengeView[];
+  /**
+   * True when the list above is the newest slice rather than all of it. A page
+   * that printed "20 challenges" for an account with 47 would be a quiet lie, so
+   * the count is only ever printed next to this flag.
+   */
+  challengesTruncated: boolean;
+  stakesTruncated: boolean;
+  paperTruncated: boolean;
   endorsementCount: number;
   agentEndorsementCount: number;
   /** Activity, present only when the account published it. */
@@ -444,27 +452,19 @@ function declaredRead(take: {
   if (read.compiledForecast) {
     return { declared: read.compiledForecast.summary, metricLabel: read.compiledForecast.metricLabel };
   }
-  return { declared: declaredText(take), metricLabel: null };
-}
-
-function declaredText(take: {
-  stance: Stance;
-  forecast_spec_json: unknown;
-  forecast_compiled_json?: unknown;
-  horizon_at?: string | null;
-  created_at?: string | null;
-}): string {
-  const read = resolveTakePredicateRead(take);
-  if (read.compiledForecast) return read.compiledForecast.summary;
+  // A Take written before its forecast was compiled still has to print the
+  // condition it declared, in its own units, rather than an empty frame.
   const spec = parseForecast(take.forecast_spec_json);
-  if (!spec) return "no structured forecast was declared";
+  if (!spec) return { declared: "no structured forecast was declared", metricLabel: null };
   const op = COMPARATOR_WORD[spec.operator] ?? spec.operator;
   const unit = spec.quote_unit ? ` ${spec.quote_unit}` : "";
-  if (spec.operator === "between" && typeof spec.target_low === "number" && typeof spec.target_high === "number") {
-    return `${spec.metric} between ${spec.target_low} and ${spec.target_high}${unit}`;
-  }
-  if (typeof spec.target === "number") return `${spec.metric} ${op} ${spec.target}${unit}`;
-  return `${spec.metric} ${op}`;
+  const declared =
+    spec.operator === "between" && typeof spec.target_low === "number" && typeof spec.target_high === "number"
+      ? `${spec.metric} between ${spec.target_low} and ${spec.target_high}${unit}`
+      : typeof spec.target === "number"
+        ? `${spec.metric} ${op} ${spec.target}${unit}`
+        : `${spec.metric} ${op}`;
+  return { declared, metricLabel: null };
 }
 
 const UNEVALUABLE_WHY = "the evaluation could not read the metric this claim depends on";
@@ -599,8 +599,11 @@ export interface ProfileInput {
   agents: readonly OperatedAgentRow[];
   parentTitles: ReadonlyMap<string, string>;
   challenges: readonly ProfileChallengeRow[];
+  challengesTruncated: boolean;
   stakes: readonly ProfileStakeRow[];
   paper: readonly ProfilePaperRow[];
+  stakesTruncated: boolean;
+  paperTruncated: boolean;
   nowMs: number;
 }
 
@@ -689,6 +692,9 @@ export function assembleProfile(input: ProfileInput): ProfileView {
       writtenAt: isoDate(c.createdAt),
       responded: c.responded,
     })),
+    challengesTruncated: input.challengesTruncated,
+    stakesTruncated: input.stakesTruncated,
+    paperTruncated: input.paperTruncated,
     endorsementCount,
     agentEndorsementCount,
     // The gate: with the setting off, the arrays are empty inside as well as out,
@@ -983,7 +989,7 @@ export async function loadAuthoredChallenges(
   accountId: string,
   db: ProfileDb,
   limit = 20,
-): Promise<ProfileChallengeRow[]> {
+): Promise<{ rows: ProfileChallengeRow[]; truncated: boolean }> {
   const rows = await db.query<{
     id: string;
     take_id: string;
@@ -1000,17 +1006,22 @@ export async function loadAuthoredChallenges(
       WHERE c.author_type = 'human' AND c.author_id = $1
       ORDER BY c.created_at DESC
       LIMIT $2`,
-    [accountId, limit],
+    [accountId, limit + 1],
   );
-  return rows.map((r) => ({
+  const truncated = rows.length > limit;
+  const page = truncated ? rows.slice(0, limit) : rows;
+  return {
+    truncated,
+    rows: page.map((r) => ({
     id: String(r.id),
     takeId: String(r.take_id),
     takeTitle: String(r.title),
     tokenSymbol: String(r.symbol),
     body: String(r.body),
-    createdAt: toIso(r.created_at) ?? "",
-    responded: Boolean(r.response_body),
-  }));
+      createdAt: toIso(r.created_at) ?? "",
+      responded: Boolean(r.response_body),
+    })),
+  };
 }
 
 /** Titles for the parents of any fork in the given list, so a fork can name its parent. */
@@ -1028,7 +1039,11 @@ export async function parentTitles(
   return new Map(rows.map((r) => [String(r.id), String(r.title)]));
 }
 
-export async function loadStakes(accountId: string, db: ProfileDb, limit = 50): Promise<ProfileStakeRow[]> {
+export async function loadStakes(
+  accountId: string,
+  db: ProfileDb,
+  limit = 50,
+): Promise<{ rows: ProfileStakeRow[]; truncated: boolean }> {
   const rows = await db.query<{
     id: string;
     take_id: string;
@@ -1045,24 +1060,29 @@ export async function loadStakes(accountId: string, db: ProfileDb, limit = 50): 
       WHERE d.account_id = $1
       ORDER BY d.created_at DESC
       LIMIT $2`,
-    [accountId, limit],
+    [accountId, limit + 1],
   );
-  return rows.map((r) => ({
+  const truncated = rows.length > limit;
+  const page = truncated ? rows.slice(0, limit) : rows;
+  return {
+    truncated,
+    rows: page.map((r) => ({
     id: String(r.id),
     takeId: String(r.take_id),
     takeTitle: String(r.title),
     tokenSymbol: String(r.symbol),
     side: r.side === "no" ? "no" : "yes",
-    amount: parseAmount(r.amount),
-    createdAt: toIso(r.created_at) ?? "",
-  }));
+      amount: parseAmount(r.amount),
+      createdAt: toIso(r.created_at) ?? "",
+    })),
+  };
 }
 
 export async function loadPaperPositions(
   accountId: string,
   db: ProfileDb,
   limit = 50,
-): Promise<ProfilePaperRow[]> {
+): Promise<{ rows: ProfilePaperRow[]; truncated: boolean }> {
   const rows = await db.query<{
     id: string;
     take_id: string;
@@ -1078,17 +1098,22 @@ export async function loadPaperPositions(
       WHERE p.account_id = $1
       ORDER BY p.entry_at DESC
       LIMIT $2`,
-    [accountId, limit],
+    [accountId, limit + 1],
   );
-  return rows.map((r) => ({
+  const truncated = rows.length > limit;
+  const page = truncated ? rows.slice(0, limit) : rows;
+  return {
+    truncated,
+    rows: page.map((r) => ({
     id: String(r.id),
     takeId: String(r.take_id),
     takeTitle: String(r.title),
-    direction: r.direction === "opposes" ? "opposes" : "supports",
-    size: numOrNull(r.size_quote_currency),
-    status: String(r.status),
-    entryAt: toIso(r.entry_at) ?? "",
-  }));
+      direction: r.direction === "opposes" ? "opposes" : "supports",
+      size: numOrNull(r.size_quote_currency),
+      status: String(r.status),
+      entryAt: toIso(r.entry_at) ?? "",
+    })),
+  };
 }
 
 /* ------------------------------------------------------------------ store */
@@ -1177,14 +1202,15 @@ export async function profileFor(
   nowMs: number = Date.now(),
 ): Promise<ProfileView> {
   const publishActivity = account.publish_activity === true;
+  const empty = { rows: [], truncated: false };
   const [address, ownTakes, agentTakes, agents, challenges, stakes, paper] = await Promise.all([
     primaryAddress(account.id, db),
     loadOwnTakes(account.id, db),
     loadAgentTakes(account.id, db),
     loadOperatedAgents(account.id, db),
     loadAuthoredChallenges(account.id, db),
-    publishActivity ? loadStakes(account.id, db) : Promise.resolve([]),
-    publishActivity ? loadPaperPositions(account.id, db) : Promise.resolve([]),
+    publishActivity ? loadStakes(account.id, db) : Promise.resolve(empty),
+    publishActivity ? loadPaperPositions(account.id, db) : Promise.resolve(empty),
   ]);
   const titles = await parentTitles([...ownTakes, ...agentTakes], db);
   return assembleProfile({
@@ -1195,9 +1221,12 @@ export async function profileFor(
     agentTakes,
     agents,
     parentTitles: titles,
-    challenges,
-    stakes,
-    paper,
+    challenges: challenges.rows,
+    challengesTruncated: challenges.truncated,
+    stakes: stakes.rows,
+    paper: paper.rows,
+    stakesTruncated: stakes.truncated,
+    paperTruncated: paper.truncated,
     nowMs,
   });
 }

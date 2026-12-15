@@ -347,8 +347,9 @@ function ChallengeList({ view }: { view: ProfileView }) {
         <div>
           <p className="cj-eyebrow">Objections raised</p>
           <h2 id="cjp-challenges-h" className="cjp-h2">
-            {view.challenges.length} {view.challenges.length === 1 ? "challenge" : "challenges"} on other
-            people&apos;s Takes
+            {view.challengesTruncated
+              ? `The newest ${view.challenges.length} challenges on other people's Takes, and more are stored`
+              : `${view.challenges.length} ${view.challenges.length === 1 ? "challenge" : "challenges"} on other people's Takes`}
           </h2>
         </div>
       </div>
@@ -416,8 +417,10 @@ function Positions({ view }: { view: ProfileView }) {
     <section className="cj-card cjp-positions" aria-labelledby="cjp-positions-h">
       <p className="cj-eyebrow">Notional positions</p>
       <h2 id="cjp-positions-h" className="cjp-h2">
-        {stakes.length} notional {stakes.length === 1 ? "stake" : "stakes"}
-        {paper.length > 0 ? `, ${paper.length} paper ${paper.length === 1 ? "position" : "positions"}` : ""}.
+        {view.stakesTruncated || view.paperTruncated
+          ? `The newest ${stakes.length} notional ${stakes.length === 1 ? "stake" : "stakes"} and ${paper.length} paper ${paper.length === 1 ? "position" : "positions"}, and more are stored`
+          : `${stakes.length} notional ${stakes.length === 1 ? "stake" : "stakes"}${paper.length > 0 ? `, ${paper.length} paper ${paper.length === 1 ? "position" : "positions"}` : ""}`}
+        {view.stakesTruncated || view.paperTruncated ? null : "."}
       </h2>
       <p className="cjp-note">
         Published because this account turned on activity publishing. A notional stake is a number in this

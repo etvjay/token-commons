@@ -465,6 +465,30 @@ test("a handle two accounts share is a list, not a guess", async () => {
   assert.equal(wrong.kind, "not_found");
 });
 
+test("a list longer than one page says it is the newest slice, not the total", async () => {
+  const seeded = await freshDb();
+  await seedRecord(seeded);
+  const db = profileStoreForClient(seeded.client);
+  // One challenge already exists in the fixture; 20 more crosses the page size.
+  for (let i = 0; i < 20; i += 1) {
+    await seeded.client.query(
+      `INSERT INTO take_challenges (id, take_id, author_type, author_id, body, created_at)
+       VALUES ($1,'t_open','human','acc_owner','Another objection.','2026-12-1${i % 10}T00:00:00Z')`,
+      [`chl_more_${i}`],
+    );
+  }
+  const read = await loadProfile({ handle: "mira-okonjo", viewerAccountId: null, db, nowMs: NOW });
+  if (read.kind !== "profile") throw new Error("expected a profile");
+  assert.equal(read.view.challengesTruncated, true);
+  assert.equal(read.view.challenges.length, 20);
+  const html = renderToStaticMarkup(createElement(ProfilePageBody, { view: read.view }));
+  const heading = html.match(/<h2 id="cjp-challenges-h"[^>]*>([\s\S]*?)<\/h2>/)?.[1] ?? "";
+  assert.match(heading, /^The newest 20 challenges/);
+  assert.match(heading, /and more are stored/);
+  // The plain-count sentence is the one that would be a lie, and it is absent.
+  assert.doesNotMatch(heading, /^20 challenges/);
+});
+
 test("assembling a record needs no database, so every state has a fixture", () => {
   const account: ProfileAccountRow = {
     id: "acc_fixture",
@@ -482,8 +506,11 @@ test("assembling a record needs no database, so every state has a fixture", () =
     agents: [],
     parentTitles: new Map(),
     challenges: [],
+    challengesTruncated: false,
     stakes: [],
     paper: [],
+    stakesTruncated: false,
+    paperTruncated: false,
     nowMs: NOW,
   });
   assert.equal(view.counts.published, 0);
