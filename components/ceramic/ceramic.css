@@ -1,0 +1,2240 @@
+/* ============================================================================
+   Token Commons — the ceramic material system
+   ----------------------------------------------------------------------------
+   Ported from the approved prototype (`renders/UNTI-74/`, `card-system.html` +
+   `landing.html`), scoped to `.ceramic` so the app interior keeps its own theme.
+
+   Everything here is ONE material declared once and reused by four archetypes.
+   The gloss is structural, not a texture: a lit floor darker than the object, a
+   fill that falls off across a diagonal, a milled 1px edge, and 1px of light on
+   the top-left corner. `notes.md` §1 records why each layer exists.
+
+   Class names carry a `cj-` prefix. The prototype used bare `.card` / `.row`,
+   which in this app would collide with the interior's dark `.card` and with
+   Tailwind utilities; the values are the prototype's, unchanged except where
+   `notes.md` §2 records a measured-value correction.
+   ========================================================================== */
+
+.ceramic {
+  /* ---- floor (deepened per the agreed deviation: deeper floor, no pools) --- */
+  --floor-1: #ededef;
+  --floor-2: #e3e3e8;
+  --floor-3: #d4d4da;
+  --floor-4: #c7c7ca;
+  --floor-plate: #d4d4d8;
+
+  /* ---- ink ---------------------------------------------------------------- */
+  --ink: #191b1f;
+  --ink-2: #565c64;
+  --ink-3: #777d87;
+  --ink-4: #9ba0a8;
+  --acid: #243543; /* the one ink accent; stance is never carried by colour */
+  --accent-2: #5d7383;
+  --pos: #2f7f63;
+  --neg: #b5676d;
+
+  /* ---- surfaces ----------------------------------------------------------- */
+  --hair: #e3e7ec;
+  --hair-2: #eceef1;
+  --surface-inset: #f4f4f8;
+  --surface-well: #f5f6f9;
+  --card-fill: linear-gradient(170deg, #fdfeff 0%, #ffffff 18%, #fbfcfe 54%, #edf0f4 100%);
+  --dark-fill: linear-gradient(160deg, #33333a 0%, #212126 38%, #131316 100%);
+
+  /* ---- radii ladder: a card is 24, inside a card 16, control 12 ----------- */
+  --r-8: 8px;
+  --r-12: 12px;
+  --r-16: 16px;
+  --r-20: 20px;
+  --r-card: 24px;
+  --r-feature: 28px;
+  --r-shell: 34px;
+  --r-pill: 999px;
+
+  /* ---- the shadow stack: 8 layers, including the directional cast --------- */
+  --stack:
+    0 1px 0 rgba(16, 24, 40, 0.06), 0 2px 5px rgba(16, 24, 40, 0.05),
+    0 14px 24px -10px rgba(16, 24, 40, 0.13), 0 38px 64px -30px rgba(16, 24, 40, 0.24),
+    12px 26px 44px -24px rgba(16, 24, 40, 0.22), inset 0 1px 0 #fff,
+    inset 0 -1px 0 rgba(16, 24, 40, 0.06), inset 0 0 0 1px rgba(255, 255, 255, 0.6);
+  --stack-hi:
+    0 1px 0 rgba(16, 24, 40, 0.07), 0 3px 7px rgba(16, 24, 40, 0.06),
+    0 18px 30px -12px rgba(16, 24, 40, 0.15), 0 46px 76px -32px rgba(16, 24, 40, 0.28),
+    14px 30px 52px -26px rgba(16, 24, 40, 0.24), inset 0 1px 0 #fff,
+    inset 0 -1px 0 rgba(16, 24, 40, 0.06), inset 0 0 0 1px rgba(255, 255, 255, 0.65);
+
+  /* ---- the glaze and the specular arc ------------------------------------ */
+  --glaze: linear-gradient(
+    178deg,
+    rgba(255, 255, 255, 1) 0%,
+    rgba(255, 255, 255, 0.5) 10%,
+    rgba(255, 255, 255, 0) 40%
+  );
+  --specular: linear-gradient(
+    140deg,
+    rgba(255, 255, 255, 1) 0%,
+    rgba(255, 255, 255, 0.45) 9%,
+    rgba(255, 255, 255, 0) 28%
+  );
+  --specular-hi: linear-gradient(
+    136deg,
+    rgba(255, 255, 255, 1) 0%,
+    rgba(255, 255, 255, 0.5) 11%,
+    rgba(255, 255, 255, 0) 31%
+  );
+
+  /* ---- type -------------------------------------------------------------- */
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --serif: "Newsreader", Georgia, "Times New Roman", serif;
+  --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  position: relative;
+  min-height: 100vh;
+  overflow-x: clip;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  background-color: var(--floor-plate);
+  background-image: linear-gradient(
+    148deg,
+    var(--floor-1) 0%,
+    var(--floor-2) 30%,
+    var(--floor-3) 66%,
+    var(--floor-4) 100%
+  );
+  background-repeat: no-repeat;
+}
+
+/* Overscroll past the page shows the floor's own plate colour, not the app's
+   dark canvas. `:has` is progressive: unsupported engines keep a dark gutter. */
+body:has(.ceramic) {
+  background-color: var(--floor-plate, #d4d4d8);
+}
+
+.ceramic ::selection {
+  background: var(--acid);
+  color: #fff;
+}
+
+.ceramic a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.ceramic *,
+.ceramic *::before,
+.ceramic *::after {
+  box-sizing: border-box;
+}
+
+/* Focus is always visible on the floor, and never removed. */
+.ceramic a:focus-visible,
+.ceramic button:focus-visible,
+.ceramic [tabindex]:focus-visible,
+.ceramic summary:focus-visible {
+  outline: 2px solid var(--acid);
+  outline-offset: 3px;
+  border-radius: var(--r-8);
+}
+
+.ceramic .cj-wrap {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 40px;
+}
+.ceramic .cj-wrap-wide {
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 0 40px;
+}
+
+/* ---- typography ---------------------------------------------------------- */
+.ceramic h1,
+.ceramic h2,
+.ceramic h3,
+.ceramic h4 {
+  font-family: var(--serif);
+  font-weight: 400;
+  margin: 0;
+  letter-spacing: -0.022em;
+  color: var(--ink);
+  font-size: inherit;
+}
+.ceramic h1 {
+  font-size: 62px;
+  line-height: 1.03;
+}
+.ceramic h2 {
+  font-size: 44px;
+  line-height: 1.06;
+}
+.ceramic h3 {
+  font-size: 24px;
+  line-height: 1.18;
+}
+.ceramic p {
+  margin: 0;
+}
+.ceramic .cj-lede {
+  font-size: 16.5px;
+  line-height: 1.68;
+  color: var(--ink-2);
+}
+.ceramic .cj-eyebrow {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.17em;
+  text-transform: uppercase;
+  color: #6c727b;
+  margin: 0;
+}
+.ceramic .cj-mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.ceramic .cj-tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- the ceramic surface ------------------------------------------------ */
+.ceramic .cj-card {
+  position: relative;
+  border-radius: var(--r-card);
+  border: 1px solid #e1e5ea;
+  background: var(--card-fill);
+  box-shadow: var(--stack);
+  transition:
+    box-shadow 0.24s cubic-bezier(0.4, 0.2, 0.2, 1),
+    transform 0.24s cubic-bezier(0.4, 0.2, 0.2, 1);
+}
+/* the glazed top third */
+.ceramic .cj-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2;
+  background: var(--glaze);
+}
+/* 1px of light on the top-left corner — the detail that stops a card reading
+   as a div (notes.md §1) */
+.ceramic .cj-card::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 3;
+  padding: 1px;
+  background: var(--specular);
+  -webkit-mask:
+    linear-gradient(#000, #000) content-box,
+    linear-gradient(#000, #000);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000, #000) content-box,
+    linear-gradient(#000, #000);
+  mask-composite: exclude;
+  transition: background 0.24s ease;
+}
+.ceramic .cj-card > * {
+  position: relative;
+  z-index: 4;
+}
+/* hover moves the specular and lifts the ambient one step. It never scales:
+   scale(1.02) is the most plastic thing you can do to a ceramic surface. */
+.ceramic .cj-lift {
+  display: block;
+}
+.ceramic .cj-lift:hover,
+.ceramic .cj-lift:focus-within {
+  box-shadow: var(--stack-hi);
+  transform: translateY(-2px);
+}
+.ceramic .cj-lift:hover::after,
+.ceramic .cj-lift:focus-within::after {
+  background: var(--specular-hi);
+}
+
+/* the floating shell: an object resting on the floor, not pasted onto it */
+.ceramic .cj-shell {
+  position: relative;
+  border-radius: var(--r-shell);
+  background: linear-gradient(180deg, #ffffff 0%, #fbfcfe 100%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    0 1px 2px rgba(16, 24, 40, 0.05),
+    0 18px 38px -12px rgba(16, 24, 40, 0.14),
+    0 60px 110px -44px rgba(16, 24, 40, 0.28),
+    20px 48px 80px -44px rgba(16, 24, 40, 0.22),
+    inset 0 1px 0 #fff;
+}
+
+/* the page's one dark object */
+.ceramic .cj-dark {
+  position: relative;
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--dark-fill);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  color: #f2f2f3;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 2px 6px rgba(255, 255, 255, 0.05),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.7),
+    0 2px 3px rgba(16, 24, 40, 0.16),
+    0 20px 44px -14px rgba(16, 24, 40, 0.5),
+    0 54px 100px -50px rgba(16, 24, 40, 0.7),
+    14px 30px 50px -26px rgba(16, 24, 40, 0.45);
+}
+.ceramic .cj-dark::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.035) 11%, rgba(255, 255, 255, 0) 34%),
+    radial-gradient(110% 80% at 4% -6%, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 54%);
+}
+.ceramic .cj-dark::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  padding: 1px;
+  background: linear-gradient(140deg, rgba(255, 255, 255, 0.38) 0%, rgba(255, 255, 255, 0.06) 14%, rgba(255, 255, 255, 0) 30%);
+  -webkit-mask:
+    linear-gradient(#000, #000) content-box,
+    linear-gradient(#000, #000);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000, #000) content-box,
+    linear-gradient(#000, #000);
+  mask-composite: exclude;
+}
+.ceramic .cj-dark > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---- nav ---------------------------------------------------------------- */
+.ceramic .cj-nav {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  border-bottom: 1px solid transparent;
+  transition:
+    background 0.25s ease,
+    box-shadow 0.25s ease,
+    border-color 0.25s ease;
+}
+.ceramic .cj-nav[data-stuck="true"] {
+  background: rgba(252, 252, 253, 0.86);
+  backdrop-filter: blur(14px) saturate(1.1);
+  border-bottom: 1px solid rgba(16, 24, 40, 0.08);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.7),
+    0 6px 18px -14px rgba(16, 24, 40, 0.3);
+}
+.ceramic .cj-nav-in {
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 0 40px;
+  height: 74px;
+  display: flex;
+  align-items: center;
+  gap: 36px;
+}
+.ceramic .cj-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-family: var(--serif);
+  font-size: 18px;
+  letter-spacing: -0.012em;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.ceramic .cj-mark {
+  width: 23px;
+  height: 23px;
+  border-radius: 7px;
+  background: linear-gradient(160deg, #354a5c, #182530);
+  position: relative;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 1px 3px rgba(16, 24, 40, 0.28);
+}
+.ceramic .cj-mark::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.92);
+}
+.ceramic .cj-navlinks {
+  display: flex;
+  gap: 28px;
+  font-size: 13.5px;
+  color: var(--ink-2);
+  font-weight: 500;
+}
+.ceramic .cj-navlinks a {
+  position: relative;
+  padding: 4px 0;
+  transition: color 0.18s ease;
+}
+.ceramic .cj-navlinks a:hover {
+  color: var(--ink);
+}
+.ceramic .cj-navlinks a::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 1px;
+  background: var(--ink);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.22s ease;
+}
+.ceramic .cj-navlinks a:hover::after {
+  transform: scaleX(1);
+}
+.ceramic .cj-navright {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.ceramic .cj-signin {
+  font-size: 13.5px;
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+/* ---- buttons ------------------------------------------------------------ */
+.ceramic .cj-btn {
+  white-space: nowrap;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--sans);
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 0 18px;
+  height: 44px;
+  border-radius: var(--r-12);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition:
+    box-shadow 0.2s ease,
+    transform 0.2s ease,
+    background 0.2s ease;
+}
+.ceramic .cj-btn-primary {
+  background: linear-gradient(180deg, #2c404f, #1e2c37);
+  color: #fff;
+  border-color: #1a2731;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 1px 2px rgba(16, 24, 40, 0.22),
+    0 8px 18px -10px rgba(16, 24, 40, 0.45);
+}
+.ceramic .cj-btn-primary:hover {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 2px 4px rgba(16, 24, 40, 0.22),
+    0 12px 24px -12px rgba(16, 24, 40, 0.5);
+}
+.ceramic .cj-btn-ghost {
+  background: linear-gradient(180deg, #fff, #f7f8fa);
+  border-color: #dee2e8;
+  color: var(--ink);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 1px 2px rgba(16, 24, 40, 0.05),
+    0 8px 18px -12px rgba(16, 24, 40, 0.25);
+}
+.ceramic .cj-btn-ghost:hover {
+  background: linear-gradient(180deg, #fff, #f2f4f7);
+}
+
+/* ---- hero --------------------------------------------------------------- */
+.ceramic .cj-hero {
+  position: relative;
+  padding: 74px 0 0;
+}
+.ceramic .cj-hero-grid {
+  display: grid;
+  grid-template-columns: 520px 1fr;
+  gap: 44px;
+  align-items: center;
+}
+.ceramic .cj-pill-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: #4e555e;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(250, 251, 252, 0.72));
+  border: 1px solid #dfe3e9;
+  border-radius: var(--r-pill);
+  padding: 7px 13px 7px 11px;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 1px 2px rgba(16, 24, 40, 0.05);
+}
+.ceramic .cj-pill-eyebrow i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--acid);
+  box-shadow: 0 0 0 3px rgba(36, 53, 67, 0.1);
+}
+.ceramic .cj-hero h1 {
+  margin: 26px 0 0;
+  max-width: 16ch;
+}
+.ceramic .cj-hero .cj-lede {
+  margin-top: 24px;
+  max-width: 48ch;
+  font-size: 16px;
+}
+.ceramic .cj-ctas {
+  display: flex;
+  gap: 12px;
+  margin-top: 32px;
+  flex-wrap: wrap;
+}
+.ceramic .cj-hero-sub {
+  display: flex;
+  gap: 22px;
+  margin-top: 30px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #6c727b;
+}
+
+/* the stage: a fixed 700×470 miniature of the real feed, scaled to fit */
+.ceramic .cj-stage {
+  position: relative;
+  height: 520px;
+  min-width: 0;
+}
+.ceramic .cj-stage-inner {
+  position: relative;
+  width: 700px;
+  height: 470px;
+  transform-origin: top left;
+}
+.ceramic .cj-glow {
+  position: absolute;
+  left: -6%;
+  top: 2%;
+  width: 112%;
+  height: 82%;
+  border-radius: 50%;
+  background: radial-gradient(50% 50% at 50% 50%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 70%);
+  z-index: 0;
+}
+.ceramic .cj-stage .cj-shell {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 700px;
+  height: 470px;
+  z-index: 1;
+  overflow: hidden;
+}
+.ceramic .cj-contact {
+  position: absolute;
+  left: 20px;
+  top: 446px;
+  width: 660px;
+  height: 64px;
+  border-radius: 50%;
+  z-index: 0;
+  background: radial-gradient(50% 50% at 50% 50%, rgba(16, 24, 40, 0.3), rgba(16, 24, 40, 0) 72%);
+  filter: blur(10px);
+}
+
+/* mini app inside the shell */
+.ceramic .cj-appbar {
+  height: 46px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  border-bottom: 1px solid #eef0f3;
+}
+.ceramic .cj-appbar .cj-brand {
+  font-size: 12px;
+  gap: 7px;
+}
+.ceramic .cj-appbar .cj-mark {
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+}
+.ceramic .cj-appbar .cj-mark::after {
+  inset: 4px;
+  border-radius: 1.5px;
+}
+.ceramic .cj-appbar .cj-search {
+  margin-left: auto;
+  width: 150px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--surface-well);
+  border: 1px solid #ebedf1;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  font-family: var(--mono);
+  font-size: 8px;
+  color: #a0a5ad;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ceramic .cj-appbar .cj-bell {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  background: var(--surface-well);
+  border: 1px solid #ebedf1;
+  position: relative;
+}
+.ceramic .cj-appbar .cj-bell::after {
+  content: "";
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--neg);
+}
+.ceramic .cj-appbar .cj-av {
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #d8dde4, #c2c9d2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+.ceramic .cj-appbody {
+  display: grid;
+  grid-template-columns: 126px 1fr;
+  height: calc(100% - 46px);
+}
+.ceramic .cj-side {
+  border-right: 1px solid #eef0f3;
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ceramic .cj-side .cj-it {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 23px;
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 9.5px;
+  color: #6c727b;
+  letter-spacing: 0.01em;
+}
+.ceramic .cj-side .cj-it i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2.5px;
+  background: #dfe3e9;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+.ceramic .cj-side .cj-it.on {
+  background: linear-gradient(180deg, #f3f5f8, #edeff3);
+  color: #191b1f;
+  font-weight: 500;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 1px 1px rgba(16, 24, 40, 0.04);
+}
+.ceramic .cj-side .cj-it.on i {
+  background: linear-gradient(160deg, #3b5468, #253847);
+}
+.ceramic .cj-side .cj-sep {
+  height: 1px;
+  background: #eef0f3;
+  margin: 8px 6px;
+}
+.ceramic .cj-main {
+  padding: 13px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(180deg, #000 88%, rgba(0, 0, 0, 0.25) 100%);
+  mask-image: linear-gradient(180deg, #000 88%, rgba(0, 0, 0, 0.25) 100%);
+}
+.ceramic .cj-mhead {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.ceramic .cj-mhead h4 {
+  font-size: 15px;
+}
+.ceramic .cj-mhead .cj-c {
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #a0a5ad;
+}
+.ceramic .cj-filters {
+  margin-left: auto;
+  display: flex;
+  gap: 4px;
+}
+.ceramic .cj-filters span {
+  font-family: var(--mono);
+  font-size: 7.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #8a9099;
+  border: 1px solid #e7eaee;
+  border-radius: var(--r-pill);
+  padding: 2.5px 7px;
+  background: rgba(255, 255, 255, 0.7);
+}
+.ceramic .cj-filters span.on {
+  background: linear-gradient(180deg, #2c404f, #1e2c37);
+  border-color: #1a2731;
+  color: #fff;
+}
+.ceramic .cj-tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 9px;
+}
+.ceramic .cj-tile {
+  border-radius: 13px;
+  padding: 10px 11px;
+  border: 1px solid #e7eaef;
+  background: linear-gradient(170deg, #fdfeff 0%, #ffffff 26%, #f7f8fb 100%);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 1px 2px rgba(16, 24, 40, 0.04),
+    0 6px 14px -10px rgba(16, 24, 40, 0.16);
+}
+.ceramic .cj-tile .cj-k {
+  font-family: var(--mono);
+  font-size: 7.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #a0a5ad;
+}
+.ceramic .cj-tile .cj-v {
+  font-family: var(--serif);
+  font-size: 17px;
+  letter-spacing: -0.02em;
+  margin-top: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.ceramic .cj-tile .cj-d {
+  font-family: var(--mono);
+  font-size: 8px;
+  margin-top: 2px;
+}
+.ceramic .cj-tile svg {
+  margin-top: 7px;
+  display: block;
+  width: 100%;
+  height: auto;
+  color: var(--accent-2);
+}
+.ceramic .cj-rows {
+  display: flex;
+  flex-direction: column;
+}
+.ceramic .cj-mrow {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding: 9px 0;
+  border-top: 1px solid #eef0f3;
+}
+.ceramic .cj-mrow .cj-l {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  min-width: 0;
+}
+.ceramic .cj-mrow .cj-s {
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  color: #5c636b;
+  background: #f3f5f8;
+  border: 1px solid #eaedf1;
+  border-radius: 4px;
+  padding: 1.5px 4px;
+  flex: 0 0 auto;
+}
+.ceramic .cj-mrow .cj-t {
+  font-size: 9.5px;
+  line-height: 1.4;
+  color: #3e444c;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ceramic .cj-mrow .cj-r {
+  font-family: var(--mono);
+  font-size: 8px;
+  color: #9ba0a8;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.ceramic .cj-shell-note {
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+  color: #8a9099;
+  padding-top: 4px;
+}
+
+/* the floating objects over the shell */
+.ceramic .cj-float-a {
+  position: absolute;
+  z-index: 3;
+  left: -96px;
+  top: 314px;
+  width: 252px;
+  padding: 15px 16px 14px;
+}
+.ceramic .cj-float-a .cj-k {
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.52);
+}
+.ceramic .cj-float-a .cj-v {
+  font-family: var(--serif);
+  font-size: 33px;
+  letter-spacing: -0.03em;
+  color: #fff;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.ceramic .cj-float-a .cj-v span {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: rgba(255, 255, 255, 0.55);
+  margin-left: 6px;
+}
+.ceramic .cj-float-a .cj-bar {
+  display: flex;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  margin-top: 13px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.ceramic .cj-float-a .cj-bar i {
+  display: block;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.3));
+}
+.ceramic .cj-float-a .cj-bar b {
+  display: block;
+  background: rgba(255, 255, 255, 0.16);
+}
+.ceramic .cj-float-a .cj-lg {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 7px;
+  font-family: var(--mono);
+  font-size: 7.5px;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.5);
+}
+.ceramic .cj-float-a .cj-tagline {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font-family: var(--mono);
+  font-size: 7px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.42);
+}
+.ceramic .cj-float-b {
+  position: absolute;
+  z-index: 4;
+  right: -22px;
+  top: 364px;
+  width: 236px;
+  border-radius: var(--r-16);
+  padding: 13px 15px 12px;
+}
+.ceramic .cj-float-b .cj-t {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.ceramic .cj-float-b .cj-s {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: #191b1f;
+}
+.ceramic .cj-float-b .cj-w {
+  font-family: var(--mono);
+  font-size: 6.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #a0a5ad;
+}
+.ceramic .cj-float-b .cj-p {
+  font-family: var(--serif);
+  font-size: 24px;
+  letter-spacing: -0.03em;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.ceramic .cj-float-b .cj-p em {
+  font-family: var(--mono);
+  font-size: 8px;
+  font-style: normal;
+  letter-spacing: 0.09em;
+  color: #a0a5ad;
+  margin-left: 4px;
+}
+.ceramic .cj-float-b .cj-d {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  margin-top: 2px;
+}
+.ceramic .cj-float-b svg {
+  margin-top: 8px;
+  display: block;
+  width: 100%;
+  height: auto;
+  color: var(--acid);
+}
+
+/* ---- facts strip: open rules, no surface -------------------------------- */
+.ceramic .cj-facts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-top: 64px;
+  border-top: 1px solid rgba(16, 24, 40, 0.13);
+  border-bottom: 1px solid rgba(16, 24, 40, 0.13);
+}
+.ceramic .cj-facts .cj-f {
+  padding: 26px 34px 28px 0;
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+}
+.ceramic .cj-facts .cj-f + .cj-f {
+  padding-left: 34px;
+  border-left: 1px solid rgba(16, 24, 40, 0.1);
+}
+.ceramic .cj-facts .cj-n {
+  font-family: var(--serif);
+  font-size: 34px;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+.ceramic .cj-facts .cj-x {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--ink-2);
+  max-width: 32ch;
+  padding-top: 2px;
+}
+
+/* ---- ticker ------------------------------------------------------------- */
+.ceramic .cj-ticker {
+  contain: paint;
+  padding: 18px 0;
+  border-bottom: 1px solid rgba(16, 24, 40, 0.1);
+  overflow: hidden;
+  position: relative;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 7%, #000 93%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 7%, #000 93%, transparent 100%);
+}
+.ceramic .cj-ticker .cj-track {
+  display: flex;
+  gap: 48px;
+  width: max-content;
+  animation: cj-slide 68s linear infinite;
+}
+.ceramic .cj-ticker:hover .cj-track,
+.ceramic .cj-ticker:focus-within .cj-track {
+  animation-play-state: paused;
+}
+@keyframes cj-slide {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.ceramic .cj-ticker .cj-it {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  color: #5c636b;
+}
+.ceramic .cj-ticker .cj-it b {
+  color: #191b1f;
+  font-weight: 500;
+}
+.ceramic .cj-ticker .cj-it .cj-u {
+  color: var(--pos);
+}
+.ceramic .cj-ticker .cj-it .cj-dn {
+  color: var(--neg);
+}
+.ceramic .cj-ticker .cj-stamp {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #7a8088;
+}
+
+/* ---- sections ----------------------------------------------------------- */
+.ceramic .cj-sec {
+  padding: 96px 0 0;
+  position: relative;
+}
+.ceramic .cj-sechead {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 48px;
+  flex-wrap: wrap;
+  margin-bottom: 34px;
+}
+.ceramic .cj-sechead .cj-l {
+  max-width: 56ch;
+}
+.ceramic .cj-sechead h2 {
+  margin-top: 16px;
+  max-width: 27ch;
+}
+.ceramic .cj-sechead .cj-lede {
+  margin-top: 16px;
+  max-width: 50ch;
+}
+.ceramic .cj-sechead .cj-r {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* ---- rail: native overflow, snap, no carousel library ------------------- */
+.ceramic .cj-railwrap {
+  position: relative;
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
+}
+.ceramic .cj-rail {
+  display: flex;
+  gap: 24px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding: 34px max(40px, calc((100vw - 1260px) / 2)) 46px;
+  margin: 0;
+  scrollbar-width: none;
+  scroll-padding-left: max(40px, calc((100vw - 1260px) / 2));
+}
+.ceramic .cj-rail::-webkit-scrollbar {
+  display: none;
+}
+.ceramic .cj-rail > * {
+  scroll-snap-align: start;
+  flex: 0 0 auto;
+}
+.ceramic .cj-railcap {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: #6c727b;
+  margin-bottom: 14px;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ceramic .cj-railbtn {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  border: 1px solid #dde2e8;
+  background: linear-gradient(180deg, #fff, #f7f8fa);
+  color: #43494f;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 13px;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 1px 2px rgba(16, 24, 40, 0.06),
+    0 8px 16px -12px rgba(16, 24, 40, 0.3);
+  transition:
+    box-shadow 0.18s ease,
+    background 0.18s ease;
+}
+.ceramic .cj-railbtn:hover {
+  background: linear-gradient(180deg, #fff, #f1f3f6);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 2px 4px rgba(16, 24, 40, 0.08),
+    0 10px 20px -12px rgba(16, 24, 40, 0.34);
+}
+.ceramic .cj-railbtn[disabled] {
+  opacity: 0.36;
+  cursor: default;
+}
+.ceramic .cj-railprog {
+  margin: 0 auto;
+  width: calc(100% - 80px);
+  max-width: 1260px;
+  height: 2px;
+  background: rgba(16, 24, 40, 0.1);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.ceramic .cj-railprog i {
+  display: block;
+  height: 100%;
+  width: 30%;
+  background: linear-gradient(90deg, #3b5468, #243543);
+  border-radius: 2px;
+  transition: width 0.2s ease;
+}
+
+/* ---- archetype widths: the ladder, as one source of truth --------------- */
+/* 404 · 306 · 352 · 272 on the rail; full measure everywhere else. */
+.ceramic .cj-w-claim {
+  --w: 404px;
+  --w-sm: 300px;
+}
+.ceramic .cj-w-inst {
+  --w: 306px;
+  --w-sm: 288px;
+}
+.ceramic .cj-w-dossier {
+  --w: 352px;
+  --w-sm: 300px;
+}
+.ceramic .cj-w-index {
+  --w: 272px;
+  --w-sm: 258px;
+}
+.ceramic .cj-rail .cj-sized {
+  width: var(--w);
+}
+
+/* ---- archetype: Claim — the Take card ---------------------------------- */
+.ceramic .cj-claim {
+  display: flex;
+  flex-direction: column;
+}
+.ceramic .cj-claim .cj-meta {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 22px 24px 0;
+}
+.ceramic .cj-sym {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+}
+.ceramic .cj-stance {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.ceramic .cj-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--acid);
+  box-shadow: 0 0 0 3px rgba(36, 53, 67, 0.1);
+}
+.ceramic .cj-dot-bear {
+  background: #6a5b7d;
+  box-shadow: 0 0 0 3px rgba(106, 91, 125, 0.1);
+}
+.ceramic .cj-dot-neutral {
+  background: transparent;
+  border: 1.5px solid #a9aeb5;
+  box-shadow: none;
+}
+.ceramic .cj-pill {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  border: 1px solid var(--hair);
+  border-radius: var(--r-pill);
+  padding: 4px 10px;
+  background: rgba(255, 255, 255, 0.72);
+  white-space: nowrap;
+}
+.ceramic .cj-claim .cj-title {
+  font-family: var(--serif);
+  font-size: 24px;
+  line-height: 1.19;
+  letter-spacing: -0.021em;
+  margin: 15px 24px 0;
+  color: var(--ink);
+}
+.ceramic .cj-claim-narrow .cj-title {
+  font-size: 20px;
+}
+.ceramic .cj-claim .cj-excerpt {
+  margin: 12px 24px 0;
+  font-size: 14px;
+  line-height: 1.63;
+  color: var(--ink-2);
+}
+.ceramic .cj-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin: 16px 24px 0;
+}
+.ceramic .cj-chip {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  white-space: nowrap;
+  background: linear-gradient(180deg, #fcfbf6, #f7f5ee);
+  border: 1px solid #e6e3d6;
+  color: #484c43;
+  box-shadow: inset 0 1px 0 #fff;
+}
+.ceramic .cj-chip-none {
+  background: linear-gradient(180deg, #f8f9fb, #f3f4f7);
+  border-color: var(--hair);
+  color: var(--ink-3);
+}
+.ceramic .cj-claim .cj-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 17px 24px 0;
+  padding: 14px 0 22px;
+  border-top: 1px solid var(--hair-2);
+}
+.ceramic .cj-counts {
+  display: flex;
+  gap: 15px;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+.ceramic .cj-counts span {
+  white-space: nowrap;
+}
+.ceramic .cj-counts b {
+  color: var(--ink);
+  font-weight: 500;
+}
+.ceramic .cj-poolchip {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: #5b4c34;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  background: linear-gradient(180deg, #fbf5ea, #f6eddd);
+  border: 1px solid #ebdcc1;
+  box-shadow: inset 0 1px 0 #fff;
+  white-space: nowrap;
+}
+/* the action row expands from zero height on hover or keyboard focus */
+.ceramic .cj-claim .cj-actions {
+  display: flex;
+  gap: 8px;
+  margin: 0 24px;
+  height: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition:
+    height 0.22s ease,
+    opacity 0.18s ease,
+    margin 0.22s ease;
+}
+.ceramic .cj-claim:hover .cj-actions,
+.ceramic .cj-claim:focus-within .cj-actions {
+  height: 38px;
+  opacity: 1;
+  margin: 2px 24px 0;
+}
+.ceramic .cj-b-s {
+  font-family: var(--sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 8px 13px;
+  border-radius: 9px;
+  border: 1px solid #e2e6ec;
+  background: linear-gradient(180deg, #fff, #f8f9fb);
+  color: var(--ink-2);
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 #fff;
+}
+.ceramic .cj-b-s.cj-primary {
+  background: linear-gradient(180deg, #2c404f, #1f2e3a);
+  border-color: #1b2831;
+  color: #fff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 1px 2px rgba(16, 24, 40, 0.2);
+}
+.ceramic .cj-claim-spacer {
+  height: 22px;
+}
+
+/* ---- archetype: Instrument — the figure card --------------------------- */
+.ceramic .cj-inst {
+  padding: 22px 24px 20px;
+  display: flex;
+  flex-direction: column;
+}
+.ceramic .cj-inst .cj-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ceramic .cj-inst .cj-win {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+.ceramic .cj-inst .cj-price {
+  font-family: var(--serif);
+  font-size: 38px;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  margin: 13px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+.ceramic .cj-cur {
+  font-size: 11px;
+  font-family: var(--mono);
+  letter-spacing: 0.08em;
+  color: var(--ink-4);
+  margin-left: 6px;
+}
+.ceramic .cj-deltas {
+  display: flex;
+  gap: 20px;
+  margin-top: 12px;
+}
+.ceramic .cj-delta {
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+.ceramic .cj-delta .cj-lbl {
+  display: block;
+  font-size: 8.5px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+  margin-top: 3px;
+}
+.ceramic .cj-up {
+  color: var(--pos);
+}
+.ceramic .cj-down {
+  color: var(--neg);
+}
+.ceramic .cj-spark {
+  margin-top: 15px;
+  color: var(--acid);
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.ceramic .cj-src {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--ink-4);
+  margin-top: 14px;
+  padding-top: 11px;
+  border-top: 1px solid var(--hair-2);
+}
+.ceramic .cj-src a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: rgba(16, 24, 40, 0.2);
+  text-underline-offset: 2px;
+}
+.ceramic .cj-src a:hover {
+  color: var(--ink-2);
+}
+
+/* ---- archetype: Dossier — the record card ------------------------------ */
+.ceramic .cj-dossier {
+  padding: 24px;
+}
+.ceramic .cj-dossier .cj-hd {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ceramic .cj-dossier .cj-lbl {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+.ceramic .cj-dossier .cj-ttl {
+  font-family: var(--serif);
+  font-size: 22px;
+  line-height: 1.18;
+  letter-spacing: -0.019em;
+  margin-top: 8px;
+  max-width: 20ch;
+}
+.ceramic .cj-tag {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #616b54;
+  background: linear-gradient(180deg, #f7f9f2, #eef1e7);
+  border: 1px solid #dfe4d7;
+  border-radius: var(--r-pill);
+  padding: 3px 9px;
+  white-space: nowrap;
+}
+.ceramic .cj-tag.cj-tag-amber {
+  color: #6b5a3c;
+  background: linear-gradient(180deg, #fcf8f0, #f6efe2);
+  border-color: #e8ddc6;
+}
+.ceramic .cj-kv {
+  margin-top: 20px;
+}
+.ceramic .cj-kv .cj-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--hair-2);
+}
+.ceramic .cj-kv .cj-row:first-child {
+  border-top: 1px solid var(--hair-2);
+}
+.ceramic .cj-kv .cj-k {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.ceramic .cj-kv .cj-v {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.ceramic .cj-hash {
+  margin-top: 18px;
+  background: linear-gradient(180deg, #f3f4f8, #eff1f6);
+  border: 1px solid #e4e7ee;
+  border-radius: var(--r-12);
+  padding: 13px 14px;
+  box-shadow:
+    inset 0 1px 2px rgba(16, 24, 40, 0.05),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.9);
+}
+.ceramic .cj-hash .cj-l {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #8a9099;
+}
+.ceramic .cj-hash .cj-h {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: #3b4047;
+  margin-top: 7px;
+  word-break: break-all;
+}
+
+/* ---- archetype: Index entry — the token entry -------------------------- */
+.ceramic .cj-index {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+}
+.ceramic .cj-index .cj-row1 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.ceramic .cj-index .cj-sym2 {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+.ceramic .cj-index .cj-nm {
+  font-size: 11px;
+  color: var(--ink-3);
+  margin-top: 4px;
+}
+.ceramic .cj-index .cj-pr {
+  font-family: var(--serif);
+  font-size: 26px;
+  letter-spacing: -0.028em;
+  margin-top: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.ceramic .cj-index .cj-d1 {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  margin-top: 6px;
+}
+.ceramic .cj-index .cj-dep {
+  margin-top: 15px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hair-2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ceramic .cj-index .cj-dv {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink);
+}
+.ceramic .cj-index .cj-dk {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+  margin-top: 3px;
+}
+.ceramic .cj-arrow {
+  color: var(--ink-4);
+  font-size: 13px;
+}
+.ceramic .cj-winb {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+  color: #a0a5ad;
+}
+.ceramic .cj-index-note {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.05em;
+  color: var(--ink-4);
+  margin-top: 10px;
+  line-height: 1.6;
+}
+
+/* ---- feed: 12-column editorial grid ------------------------------------ */
+.ceramic .cj-feed {
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 24px;
+  margin-top: 8px;
+}
+.ceramic .cj-feed > .cj-card {
+  height: 100%;
+}
+.ceramic .cj-feed .cj-claim .cj-foot {
+  margin-top: auto;
+}
+.ceramic .cj-c7 {
+  grid-column: span 7;
+}
+.ceramic .cj-c5 {
+  grid-column: span 5;
+}
+.ceramic .cj-c4 {
+  grid-column: span 4;
+}
+.ceramic .cj-feednote {
+  grid-column: span 12;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: #6c727b;
+  line-height: 1.7;
+}
+
+/* ---- basis: an open figure, not a card --------------------------------- */
+.ceramic .cj-basis {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 64px;
+  align-items: start;
+}
+.ceramic .cj-bfig {
+  display: flex;
+  margin-top: 26px;
+}
+.ceramic .cj-bfig .cj-col {
+  flex: 1;
+  padding-right: 28px;
+}
+.ceramic .cj-bfig .cj-col + .cj-col {
+  padding-left: 28px;
+  padding-right: 0;
+  border-left: 1px solid rgba(16, 24, 40, 0.12);
+}
+.ceramic .cj-bfig .cj-who {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #6c727b;
+}
+.ceramic .cj-bfig .cj-nm2 {
+  font-family: var(--serif);
+  font-size: 20px;
+  margin-top: 7px;
+  letter-spacing: -0.02em;
+}
+.ceramic .cj-bfig .cj-p {
+  font-family: var(--serif);
+  font-size: 52px;
+  letter-spacing: -0.035em;
+  line-height: 1;
+  margin-top: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.ceramic .cj-bfig .cj-p em {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-style: normal;
+  letter-spacing: 0.09em;
+  color: #a0a5ad;
+  margin-left: 6px;
+}
+.ceramic .cj-bfig .cj-mv {
+  display: flex;
+  gap: 18px;
+  margin-top: 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.ceramic .cj-bfig .cj-mv span span {
+  display: block;
+  font-size: 8.5px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: #a0a5ad;
+  margin-top: 3px;
+}
+.ceramic .cj-barcard {
+  margin-top: 34px;
+}
+.ceramic .cj-barline {
+  position: relative;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #e9ebef, #f3f5f8 50%, #e9ebef);
+  border: 1px solid #e4e8ed;
+  box-shadow: inset 0 1px 2px rgba(16, 24, 40, 0.06);
+}
+.ceramic .cj-barline .cj-mk {
+  position: absolute;
+  top: -5px;
+  width: 3px;
+  height: 18px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #3b5468, #243543);
+  box-shadow: 0 1px 3px rgba(16, 24, 40, 0.35);
+}
+.ceramic .cj-barline .cj-ctr {
+  position: absolute;
+  left: 50%;
+  top: -9px;
+  width: 1px;
+  height: 26px;
+  background: rgba(16, 24, 40, 0.22);
+}
+.ceramic .cj-barlab {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 12px;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: #6c727b;
+}
+.ceramic .cj-basis-copy {
+  font-size: 14.5px;
+  line-height: 1.66;
+  color: var(--ink-2);
+}
+.ceramic .cj-basis-copy p + p {
+  margin-top: 16px;
+}
+.ceramic .cj-chartwrap {
+  margin-top: 34px;
+}
+.ceramic .cj-ax {
+  font-family: var(--mono);
+  font-size: 9px;
+  fill: #9ba0a8;
+}
+.ceramic .cj-legend {
+  display: flex;
+  gap: 20px;
+  margin-top: 10px;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #6c727b;
+}
+.ceramic .cj-legend i {
+  display: inline-block;
+  width: 14px;
+  height: 2px;
+  border-radius: 1px;
+  margin-right: 7px;
+  vertical-align: middle;
+}
+
+/* ---- settlement: one surface ------------------------------------------- */
+.ceramic .cj-settle {
+  border-radius: var(--r-feature);
+  padding: 54px 56px;
+  display: grid;
+  grid-template-columns: 1fr 1.05fr;
+  gap: 64px;
+  align-items: start;
+}
+.ceramic .cj-settle h2 {
+  font-size: 38px;
+  max-width: 18ch;
+  margin-top: 14px;
+}
+.ceramic .cj-settle .cj-copy {
+  margin-top: 20px;
+  font-size: 14.5px;
+  line-height: 1.68;
+  color: var(--ink-2);
+  max-width: 40ch;
+}
+.ceramic .cj-settle .cj-copy p + p {
+  margin-top: 14px;
+}
+.ceramic .cj-ledger {
+  border-radius: var(--r-16);
+  border: 1px solid #e7eaef;
+  background: linear-gradient(180deg, #fdfeff, #fafbfd);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 1px 2px rgba(16, 24, 40, 0.04),
+    0 10px 24px -18px rgba(16, 24, 40, 0.28);
+  overflow: hidden;
+}
+.ceramic .cj-ledger .cj-lh {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid #edeff3;
+}
+.ceramic .cj-ledger .cj-lh .cj-k {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: #8a9099;
+}
+.ceramic .cj-ledger .cj-lr {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 20px;
+  border-bottom: 1px solid #f0f2f5;
+}
+.ceramic .cj-ledger .cj-lr .cj-a {
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.ceramic .cj-ledger .cj-lr .cj-a b {
+  font-weight: 500;
+  color: var(--ink);
+  display: block;
+  font-size: 12.5px;
+}
+.ceramic .cj-ledger .cj-lr .cj-a span {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: #8a9099;
+  letter-spacing: 0.03em;
+}
+.ceramic .cj-ledger .cj-lr .cj-v {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.ceramic .cj-ledger .cj-lr.cj-tot {
+  background: linear-gradient(180deg, #f6f8fa, #f2f4f7);
+  border-bottom: 0;
+}
+.ceramic .cj-ledger .cj-lr.cj-tot .cj-v {
+  font-weight: 500;
+}
+.ceramic .cj-ledger .cj-lf {
+  padding: 13px 20px;
+  border-top: 1px solid #edeff3;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  color: #7a8088;
+}
+.ceramic .cj-polfacts {
+  display: flex;
+  gap: 26px;
+  margin-top: 26px;
+  flex-wrap: wrap;
+}
+.ceramic .cj-polfacts div {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #6c727b;
+}
+.ceramic .cj-polfacts b {
+  display: block;
+  font-family: var(--serif);
+  font-size: 19px;
+  color: var(--ink);
+  margin-top: 6px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* ---- method: ruled rows, no surface ------------------------------------ */
+.ceramic .cj-method {
+  margin-top: 10px;
+}
+.ceramic .cj-method-row {
+  display: grid;
+  grid-template-columns: 88px 0.85fr 1fr;
+  gap: 40px;
+  padding: 30px 0;
+  border-top: 1px solid rgba(16, 24, 40, 0.13);
+  align-items: baseline;
+}
+.ceramic .cj-method-row .cj-n {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: #6c727b;
+}
+.ceramic .cj-method-row h3 {
+  font-size: 27px;
+  letter-spacing: -0.02em;
+}
+.ceramic .cj-method-row p {
+  font-size: 14px;
+  line-height: 1.64;
+  color: var(--ink-2);
+  max-width: 44ch;
+}
+.ceramic .cj-pred {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--acid);
+  background: rgba(36, 53, 67, 0.06);
+  border: 1px solid rgba(36, 53, 67, 0.12);
+  border-radius: var(--r-8);
+  padding: 5px 9px;
+  display: inline-block;
+  margin-top: 12px;
+}
+
+/* ---- finale ------------------------------------------------------------ */
+.ceramic .cj-finale {
+  border-radius: var(--r-shell);
+  padding: 74px 72px;
+  margin-top: 96px;
+  display: grid;
+  grid-template-columns: 1.2fr 1fr;
+  gap: 56px;
+  align-items: end;
+}
+.ceramic .cj-finale h2 {
+  font-size: 46px;
+  max-width: 16ch;
+}
+.ceramic .cj-finale .cj-lede {
+  margin-top: 20px;
+  max-width: 44ch;
+}
+.ceramic .cj-finale .cj-ctas {
+  margin-top: 30px;
+}
+.ceramic .cj-finale .cj-links {
+  display: flex;
+  flex-direction: column;
+}
+.ceramic .cj-finale .cj-links a {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 0;
+  border-top: 1px solid rgba(16, 24, 40, 0.13);
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.ceramic .cj-finale .cj-links a:last-child {
+  border-bottom: 1px solid rgba(16, 24, 40, 0.13);
+}
+.ceramic .cj-finale .cj-links a span {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: #8a9099;
+}
+.ceramic .cj-finale .cj-links a em {
+  font-style: normal;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+}
+
+/* ---- footer: a panel, not a strip -------------------------------------- */
+.ceramic .cj-footer {
+  margin-top: 44px;
+  padding-bottom: 56px;
+}
+.ceramic .cj-fpanel {
+  border-radius: var(--r-feature);
+  padding: 52px 56px 34px;
+}
+.ceramic .cj-ftop {
+  display: flex;
+  justify-content: space-between;
+  gap: 48px;
+  flex-wrap: wrap;
+  padding-bottom: 36px;
+  border-bottom: 1px solid rgba(16, 24, 40, 0.13);
+}
+.ceramic .cj-ftop .cj-st {
+  font-family: var(--serif);
+  font-size: 22px;
+  letter-spacing: -0.02em;
+  max-width: 24ch;
+  margin-top: 16px;
+  line-height: 1.3;
+}
+.ceramic .cj-fcols {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 32px;
+  padding: 34px 0 30px;
+}
+.ceramic .cj-fcols .cj-c {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #8a9099;
+  margin-bottom: 13px;
+}
+.ceramic .cj-fcols a {
+  display: block;
+  font-size: 13px;
+  color: var(--ink-2);
+  padding: 5px 0;
+  transition: color 0.16s ease;
+}
+.ceramic .cj-fcols a:hover {
+  color: var(--ink);
+}
+.ceramic .cj-fbot {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+  padding-top: 22px;
+  border-top: 1px solid rgba(16, 24, 40, 0.13);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  color: #6c727b;
+  line-height: 1.85;
+}
+.ceramic .cj-fbot a {
+  color: #4a5057;
+  border-bottom: 1px solid rgba(16, 24, 40, 0.2);
+}
+
+/* ---- the page's one entrance: the hero only ---------------------------- */
+@keyframes cj-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ceramic .cj-rise {
+  animation: cj-rise 0.6s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+.ceramic .cj-rise-2 {
+  animation-delay: 0.08s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ceramic .cj-rise,
+  .ceramic .cj-rise-2 {
+    animation: none;
+  }
+  .ceramic .cj-ticker .cj-track {
+    animation: none;
+  }
+  .ceramic .cj-lift:hover,
+  .ceramic .cj-lift:focus-within {
+    transform: none;
+  }
+  .ceramic .cj-rail {
+    scroll-behavior: auto;
+  }
+  .ceramic * {
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---- responsive: 1180 / 900 / 760 ------------------------------------- */
+
+/* The link row is the first thing to go: at 900 the seven nav items plus the
+   wordmark no longer fit on one line, and a wordmark that wraps to two lines
+   reads as a layout accident rather than a header. */
+@media (max-width: 900px) {
+  .ceramic .cj-navlinks,
+  .ceramic .cj-navright .cj-signin {
+    display: none;
+  }
+  .ceramic .cj-nav-in {
+    gap: 16px;
+  }
+}
+@media (max-width: 1180px) {
+  .ceramic .cj-hero-grid {
+    grid-template-columns: 1fr;
+    gap: 24px;
+    min-width: 0;
+  }
+  .ceramic .cj-hero-grid > * {
+    min-width: 0;
+  }
+  .ceramic .cj-stage {
+    height: 430px;
+  }
+  .ceramic .cj-stage-inner {
+    transform: scale(0.9);
+  }
+  .ceramic .cj-settle,
+  .ceramic .cj-basis,
+  .ceramic .cj-finale {
+    grid-template-columns: 1fr;
+    gap: 36px;
+  }
+  .ceramic .cj-finale {
+    padding: 48px 36px;
+  }
+}
+
+@media (max-width: 760px) {
+  .ceramic .cj-wrap,
+  .ceramic .cj-wrap-wide,
+  .ceramic .cj-nav-in {
+    padding: 0 20px;
+  }
+  .ceramic h1 {
+    font-size: 40px;
+  }
+  .ceramic h2 {
+    font-size: 30px;
+  }
+  .ceramic .cj-hero {
+    padding-top: 40px;
+  }
+  .ceramic .cj-stage {
+    height: 296px;
+    margin: 12px 0 0 0;
+    overflow: hidden;
+  }
+  .ceramic .cj-stage-inner {
+    transform: scale(0.56) translate(56px, 0);
+  }
+  .ceramic .cj-float-a {
+    left: -56px;
+  }
+  /* the rail keeps the ladder's order at a mobile scale; the next card is
+     still cut by the viewport edge, which is the whole point of the rail */
+  .ceramic .cj-rail .cj-sized {
+    width: var(--w-sm);
+  }
+  .ceramic .cj-facts {
+    grid-template-columns: 1fr;
+    margin-top: 16px;
+  }
+  .ceramic .cj-facts .cj-f + .cj-f {
+    padding-left: 0;
+    border-left: 0;
+    border-top: 1px solid rgba(16, 24, 40, 0.1);
+  }
+  .ceramic .cj-facts .cj-f {
+    padding: 20px 0;
+  }
+  .ceramic .cj-sec {
+    padding: 64px 0 0;
+  }
+  .ceramic .cj-rail {
+    padding: 26px 20px 34px;
+    scroll-padding-left: 20px;
+  }
+  .ceramic .cj-railprog {
+    width: calc(100% - 40px);
+  }
+  .ceramic .cj-feed {
+    grid-template-columns: 1fr;
+  }
+  .ceramic .cj-feednote {
+    flex-direction: column;
+    gap: 6px;
+  }
+  .ceramic .cj-feednote span {
+    white-space: normal;
+    word-break: break-word;
+    line-height: 1.7;
+  }
+  .ceramic .cj-c7,
+  .ceramic .cj-c5,
+  .ceramic .cj-c4 {
+    grid-column: span 1;
+  }
+  /* A `span 12` footnote in a one-column grid does not clamp: Chrome creates
+     eleven implicit columns, and every card after it is laid out in a row that
+     scrolls off the right edge. The note takes the whole row instead. */
+  .ceramic .cj-feednote {
+    grid-column: 1 / -1;
+  }
+  .ceramic .cj-basis {
+    gap: 28px;
+  }
+  .ceramic .cj-bfig {
+    flex-direction: column;
+    gap: 24px;
+  }
+  .ceramic .cj-bfig .cj-col + .cj-col {
+    padding-left: 0;
+    padding-top: 24px;
+    border-left: 0;
+    border-top: 1px solid rgba(16, 24, 40, 0.12);
+  }
+  .ceramic .cj-bfig .cj-p {
+    font-size: 40px;
+  }
+  .ceramic .cj-settle {
+    padding: 34px 24px;
+    border-radius: var(--r-card);
+  }
+  .ceramic .cj-method-row {
+    grid-template-columns: 1fr;
+    gap: 12px;
+    padding: 24px 0;
+  }
+  .ceramic .cj-finale {
+    margin-top: 64px;
+    padding: 36px 24px;
+    border-radius: var(--r-card);
+  }
+  .ceramic .cj-finale h2 {
+    font-size: 34px;
+  }
+  .ceramic .cj-fpanel {
+    padding: 32px 24px 24px;
+    border-radius: var(--r-card);
+  }
+  .ceramic .cj-fcols {
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+  .ceramic .cj-ftop {
+    padding-bottom: 24px;
+  }
+}

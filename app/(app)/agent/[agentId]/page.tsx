@@ -55,7 +55,7 @@ export default async function AgentPage({ params }: { params: Promise<{ agentId:
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-1">
-        <Link href="/" className="text-[12px] text-ink-500 hover:text-ink-300">
+        <Link href="/tokens" className="text-[12px] text-ink-500 hover:text-ink-300">
           ← feed
         </Link>
       </div>

@@ -191,7 +191,7 @@ test("the comparison renders both prices, the signed gap and the attribution", (
  */
 test("the token page mounts the market-hours note and labels the change with its clock", () => {
   const page = fs.readFileSync(
-    path.join(process.cwd(), "app/token/[network]/[address]/page.tsx"),
+    path.join(process.cwd(), "app/(app)/token/[network]/[address]/page.tsx"),
     "utf8",
   );
   assert.match(page, /<MarketHoursNote\s+token=\{token\}/, "the token page must mount the note");
@@ -200,7 +200,7 @@ test("the token page mounts the market-hours note and labels the change with its
 });
 
 test("the home list mounts the mixed-class note", () => {
-  const page = fs.readFileSync(path.join(process.cwd(), "app/page.tsx"), "utf8");
+  const page = fs.readFileSync(path.join(process.cwd(), "app/(app)/tokens/page.tsx"), "utf8");
   assert.match(page, /<MarketHoursListNote\s*\/>/, "the list must disclose the two clocks");
 });
 

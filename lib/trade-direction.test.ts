@@ -72,7 +72,7 @@ test("no client component source under components/ contains the word 'short'", (
 });
 
 test("token page consumes buildTokenFeed, getCachedTokenProfile, and TokenFeedSurface (#21)", () => {
-  const pagePath = path.join(process.cwd(), "app", "token", "[network]", "[address]", "page.tsx");
+  const pagePath = path.join(process.cwd(), "app", "(app)", "token", "[network]", "[address]", "page.tsx");
   const src = fs.readFileSync(pagePath, "utf8");
   assert.match(src, /\bbuildTokenFeed\b/, "token page must consume buildTokenFeed (#21)");
   assert.match(src, /\bgetCachedTokenProfile\b/, "token page must read cached token profile (#15)");

@@ -45,7 +45,7 @@ export default async function NewTakePage({
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1.5">
-        <Link href="/" className="text-[12px] text-ink-500 hover:text-ink-300">
+        <Link href="/tokens" className="text-[12px] text-ink-500 hover:text-ink-300">
           ← feed
         </Link>
         <h1 className="mt-1 text-[24px] font-semibold tracking-tight text-ink-50">

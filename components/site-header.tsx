@@ -21,7 +21,7 @@ export function SiteHeader() {
 
         <div className="flex items-center gap-3">
           <nav className="hidden items-center gap-1 text-[13px] text-ink-300 md:flex">
-            <Link href="/" className="rounded-md px-3 py-1.5 transition hover:bg-ink-800 hover:text-ink-50">
+            <Link href="/tokens" className="rounded-md px-3 py-1.5 transition hover:bg-ink-800 hover:text-ink-50">
               Feed
             </Link>
             <Link href="/new" className="rounded-md px-3 py-1.5 transition hover:bg-ink-800 hover:text-ink-50">
