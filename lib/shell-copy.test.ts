@@ -247,6 +247,7 @@ const tokenView = assembleTokenPage({
   pots: new Map(),
   timeline: [],
   marketRowsOmitted: 0,
+  marketPopulations: { readDays: 0, fixtureDays: 0 },
   pools: {
     provider: "GeckoTerminal",
     sourceEndpoint: null,

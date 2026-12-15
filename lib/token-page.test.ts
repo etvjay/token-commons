@@ -18,6 +18,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ConvictionChart } from "../components/conviction-chart";
 import { visibleText } from "../eval/visible-text.mjs";
 import { renderedEmDashes } from "./copy-guard";
+import { timelinePopulations } from "./market-population";
 import { TokenPageBody } from "../components/ceramic/token-page-view";
 import { NOTIONAL_LABEL } from "./pool-view";
 import {
@@ -159,7 +160,7 @@ function marketDay(
   changePct: number | null,
   prior: { priceUsd: number; provider: string; sourceEndpoint: string; at: string } | null = null,
   priorSeam = false,
-): FeedItem {
+): Extract<FeedItem, { kind: "market_update" }> {
   const at = `${day}T23:59:00Z`;
   const update = {
     snapshotId: `snap_${day}`,
@@ -313,6 +314,7 @@ function baseInput(over: Partial<TokenPageInput> = {}): TokenPageInput {
     pots: new Map(),
     timeline: [marketDay("2026-12-14", -8.44), eventItem("ev1"), takeItem(take("t1")), takeItem(take("t2"))],
     marketRowsOmitted: 0,
+    marketPopulations: { readDays: 1, fixtureDays: 0 },
     pools: POOLS,
     wrapper: null,
     profile: null,
@@ -491,6 +493,72 @@ test("with no stored market read the page prints the absence and no price", () =
 });
 
 /* ---------------------------------------------------------------- timeline */
+
+test("a demo fixture day is not drawn as the day before a provider read", () => {
+  // The JUP timeline printed a fixture close ($0.8319) directly above a provider
+  // read ($0.1860) as consecutive days. Withholding the change across the seam was
+  // right and not enough: the two rows still read as one series falling 78%.
+  const fixture = marketDay("2026-12-14", null);
+  const fixtureWithProvenance: FeedItem = {
+    ...fixture,
+    provenance: {
+      ...fixture.provenance,
+      provider: "demo-fixture",
+      sourceEndpoint: "/coins/markets#demo-backfill",
+    },
+  };
+  const read = marketDay("2026-12-15", -6.71);
+  const mixed = baseInput({
+    timeline: [read, fixtureWithProvenance],
+    marketPopulations: { readDays: 1, fixtureDays: 1 },
+  });
+  const view = assembleTokenPage(mixed);
+
+  assert.deepEqual(
+    view.timeline.rows.filter((row) => row.kind === "market").map((row) => row.key),
+    ["market:2026-12-15"],
+    "only the provider day is on the page",
+  );
+  assert.equal(view.timeline.fixtureDaysOmitted, 1);
+  assert.equal(view.timeline.providerDays, 1);
+  // The "from N market days" disclosure counts the days the list draws, not the
+  // stored total, which would describe a set one row of which is not there.
+  assert.equal(view.timeline.marketDays, 1);
+  // No day is counted twice: the fixture day is left out for its population, and
+  // the one drawn day is the one the page shows, so nothing is "held back" too.
+  assert.equal(view.timeline.omitted, 0);
+
+  const text = visibleText(render(mixed));
+  assert.match(text, /1 demo day is left out, because this token also has 1 day of provider reads/);
+  assert.match(text, /Those stored rows are unchanged and none was deleted/);
+});
+
+test("a token with no provider history keeps its fixture days and says nothing about leaving one out", () => {
+  const fixture = marketDay("2026-12-14", -1.2);
+  const withProvenance: FeedItem = {
+    ...fixture,
+    provenance: {
+      ...fixture.provenance,
+      provider: "demo-fixture",
+      sourceEndpoint: "/coins/markets#demo-backfill",
+    },
+  };
+  const only = baseInput({ timeline: [withProvenance], marketPopulations: { readDays: 0, fixtureDays: 1 } });
+  const view = assembleTokenPage(only);
+  assert.deepEqual(view.timeline.rows.map((row) => row.key), ["market:2026-12-14"]);
+  assert.equal(view.timeline.fixtureDaysOmitted, 0);
+  assert.doesNotMatch(visibleText(render(only)), /demo day is left out/);
+});
+
+test("the day close decides the population, so a mixed day follows its last observation", () => {
+  const counted = timelinePopulations([
+    { day: "2026-12-14", provider: "CoinGecko", endpoint: "/coins/markets", at: "2026-12-14T01:00:00.000Z", id: "snap_a" },
+    { day: "2026-12-14", provider: "demo-fixture", endpoint: "#demo-backfill", at: "2026-12-14T23:00:00.000Z", id: "snap_b" },
+    { day: "2026-12-15", provider: "CoinGecko", endpoint: "/coins/markets", at: "2026-12-15T23:00:00.000Z", id: "snap_c" },
+  ]);
+  assert.deepEqual(counted, { readDays: 1, fixtureDays: 1 });
+});
+
 
 test("the timeline names the five kinds the page can show", () => {
   const view = assembleTokenPage(baseInput());

@@ -18,6 +18,8 @@ import { deriveSnapshotFacts } from "./agent/context";
 import { metricDefinitions } from "./metrics";
 import {
   deSlug,
+  derivedFactFigure,
+  derivedFigure,
   derivedWords,
   enumWord,
   enumWordOrRaw,
@@ -60,7 +62,23 @@ test("every derived fact the server computes has a label", () => {
     const words = derivedWords(fact.key);
     assert.ok(words, `derived key ${fact.key} has no label`);
     assert.doesNotMatch(words.inline, /_/, "a label is never an identifier");
+    // A key with no declared figure shape falls back to "a signed change", so a
+    // new derived fact must say which it is rather than inheriting the shape that
+    // made a range position print as a gain.
+    assert.ok(words.figure, `derived key ${fact.key} does not say what kind of figure it holds`);
   }
+});
+
+test("a figure's shape follows the fact, not the unit", () => {
+  // Both a position and a change are measured on a 0 to 100 scale, and only one of
+  // them has a direction. The table decides which, so the formatter cannot.
+  assert.equal(derivedFigure("range_position_pct"), "position");
+  assert.equal(derivedFigure("pct_from_24h_high"), "signed_pct");
+  assert.equal(derivedFigure("volume_to_market_cap"), "ratio");
+  assert.equal(derivedFactFigure("range_position_pct", 93.4132), "93.4132");
+  assert.equal(derivedFactFigure("pct_from_24h_high", -4.4629), "-4.4629%");
+  assert.equal(derivedFactFigure("pct_from_ath", 12.5), "+12.5000%");
+  assert.equal(derivedFactFigure("volume_to_market_cap", 0.0844), "0.0844");
 });
 
 test("a verdict reads as a verdict, not as its enum value", () => {

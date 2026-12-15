@@ -107,7 +107,7 @@ export function TakeAttestationAction({
 
       setStage(
         `Approve the attestation in your wallet. It writes one account on ${
-          buildJson.network ?? attestation.network
+          buildJson.network ?? attestation.cluster
         } and costs about 0.002 SOL of rent.`,
       );
       const unsigned = Transaction.from(base64ToBytes(buildJson.transactionBase64));

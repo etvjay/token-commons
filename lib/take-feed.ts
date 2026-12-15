@@ -41,6 +41,18 @@ export const TAKE_FEED_FILTERS: { key: TakeFeedFilter; label: string; note: stri
   { key: "crypto", label: "Crypto", note: "the crypto contrast" },
 ];
 
+/**
+ * The rows this feed lists, in one place.
+ *
+ * A root Take is `parent_take_id IS NULL` **and** `version_of_take_id IS NULL`,
+ * which is the definition `lib/counts.ts` counts as `roots`. The list query used
+ * to test only the parent, so a revision (a restatement of an earlier Take) was
+ * listed here while the stated root total left it out: the page printed two
+ * numbers for one set, and the held-back remainder belonged to the larger of the
+ * two, so the withheld count could exceed what the page said it had.
+ */
+export const FEED_SET_SQL = "t.parent_take_id IS NULL AND t.version_of_take_id IS NULL";
+
 /** Rows per page. Twenty is a two minute read at a scan. */
 export const TAKE_FEED_PAGE_SIZE = 20;
 
@@ -316,6 +328,14 @@ export interface TakeFeedPage {
 export interface TakeFeedDiversity {
   /** Rows the two-in-a-row and 30% caps moved off this page's top. */
   heldBack: number;
+  /**
+   * The size of the set `heldBack` was counted from, when this page read all of
+   * it, so the note can print a count the reader can add up: shown plus withheld
+   * equals this figure. Null when the page read only part of the range, because
+   * then the withheld count is not the whole remainder and printing a total
+   * beside it would be the arithmetic this field exists to stop.
+   */
+  heldBackOf: number | null;
   /** Who the held rows were by, largest first, so the reason is specific. */
   heldBackBy: { author: string; rows: number }[];
   /** How many distinct authors the page holds, so "one voice" can be said exactly. */
@@ -574,7 +594,7 @@ async function readFeedWindow(
     return `$${params.length}`;
   };
 
-  let where = "WHERE t.parent_take_id IS NULL";
+  let where = `WHERE ${FEED_SET_SQL}`;
   if (args.filter === "resolving") {
     where += ` ${feedFilterSql(args.filter, params.length + 1)}`;
     push(new Date(args.nowMs).toISOString());
@@ -618,7 +638,7 @@ async function readHeldRows(
     return `$${params.length}`;
   };
 
-  let where = `WHERE t.parent_take_id IS NULL AND t.id IN (${args.ids.map((id) => push(id)).join(", ")})`;
+  let where = `WHERE ${FEED_SET_SQL} AND t.id IN (${args.ids.map((id) => push(id)).join(", ")})`;
   if (args.filter === "resolving") {
     where += ` ${feedFilterSql(args.filter, params.length + 1)}`;
     push(new Date(args.nowMs).toISOString());
@@ -700,14 +720,23 @@ export async function queryTakeFeedPage(
     heldBy.set(key, entry);
   }
 
+  const facts = await queryTakeFeedFacts(db, input.filter, input.nowMs);
+  // The note's figures are the composition's own, and the total beside them is the
+  // same query's count of the set the page is a page of. A reader can check that
+  // the rows shown plus the rows withheld are the total stated, and when the page
+  // did not read the whole range there is no total to check against, so none is
+  // printed rather than a remainder dressed up as one.
+  const readWholeRange = rows.length + composition.held.length === facts.matching;
+
   return {
     rows,
     filter: input.filter,
     nextCursor,
-    facts: await queryTakeFeedFacts(db, input.filter, input.nowMs),
+    facts,
     filterEmpty: rows.length === 0,
     diversity: {
       heldBack: composition.held.length,
+      heldBackOf: composition.held.length > 0 && readWholeRange ? facts.matching : null,
       heldBackBy: [...heldBy.values()].sort((a, b) => b.rows - a.rows),
       authors: new Set(pageRows.map(feedAuthorKey)).size,
       maxRun: FEED_DIVERSITY.maxRun,
@@ -739,7 +768,7 @@ export async function queryTakeFeedFacts(
   });
   const [matching] = await db(
     `SELECT COUNT(*)::int AS n FROM takes t JOIN tokens tok ON tok.id = t.token_id
-      WHERE t.parent_take_id IS NULL ${condition}`,
+      WHERE ${FEED_SET_SQL} ${condition}`,
     filterParams,
   );
   const [withVerdict] = await db(
@@ -1084,6 +1113,7 @@ export async function takeFeedPage(input: {
       filterEmpty: true,
       diversity: {
         heldBack: 0,
+        heldBackOf: null,
         heldBackBy: [],
         authors: 0,
         maxRun: FEED_DIVERSITY.maxRun,

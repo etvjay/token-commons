@@ -19,6 +19,8 @@ import {
 import { resolveTokenForPage } from "@/lib/search";
 import { getCachedTokenProfile } from "@/lib/token-profile";
 import { assembleTokenPage, parseTakeSort } from "@/lib/token-page";
+import { readTimelinePopulations } from "@/lib/market-population";
+import { query as dbQuery } from "@/lib/db";
 import { wrapperComparisonForToken } from "@/lib/wrapper-comparison";
 
 export const dynamic = "force-dynamic";
@@ -82,7 +84,10 @@ export default async function TokenPage({
 
   // The brief is read from stored rows only: a token with no matched news item
   // has no brief, and the strip says so rather than carrying an empty card.
-  const news = await latestBriefForToken(token.id, Date.now());
+  const [news, marketPopulations] = await Promise.all([
+    latestBriefForToken(token.id, Date.now()),
+    readTimelinePopulations(dbQuery, token.id),
+  ]);
 
   const droppedNote =
     series.fixtureObservationsDropped > 0
@@ -117,6 +122,7 @@ export default async function TokenPage({
     pots,
     timeline: feed.timeline,
     marketRowsOmitted: feed.page.marketRowsOmitted,
+    marketPopulations,
     news,
     pools,
     wrapper,

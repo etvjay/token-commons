@@ -315,11 +315,9 @@ export function TakePool({ view }: { view: TakePoolView }) {
           )}
         </div>
 
-        {settlement.state === "none" ? (
+        {settlement.state === "none" && settlement.absentSentence ? (
           <p className="text-[11.5px] leading-relaxed text-ink-400">
-            No settlement is open. One opens at the horizon ({isoDate(view.cutoff.horizonAt)}), and
-            the distribution is written 72h later, after the dispute window, from the verdict on record
-            at that instant. No figure above moves before then.
+            {settlement.absentSentence}
           </p>
         ) : null}
 

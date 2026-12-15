@@ -51,7 +51,8 @@ export const AGENT_SYSTEM_PROMPT = [
   "",
   "Use between 2 and 6 distinct evidence entries, strongest first, each naming either a snapshot field or a supplied context id. Give each note ONE short sentence, at most 240 characters. Every number in your prose must be one of the printed values below.",
   "",
-  "Percentages are printed with their sign. When you cite one, copy it exactly as printed, including any minus sign (e.g. `-12.7657%`). If you cannot preserve the sign, put a direction word immediately next to the number (e.g. \"down 12.7657%\", \"87.2% below the high\"). A percentage with no sign and no adjacent direction word is rejected.",
+  "A change is printed with its sign. When you cite one, copy it exactly as printed, including any minus sign (e.g. `-12.7657%`). If you cannot preserve the sign, put a direction word immediately next to the number (e.g. \"down 12.7657%\", \"87.2% below the high\"). A change with no sign and no adjacent direction word is rejected.",
+  "A position in a range is printed as a bare figure with no sign and no percent sign, because it is a place between two endpoints and not a move (e.g. `93.4132` on a scale where 0 is the 24h low and 100 the 24h high). Cite it as the bare figure and let your words say where in the range it sits. Never add a percent sign or a sign to it, and never describe it as a rise or a fall of that size.",
 ].join("\n");
 
 function fmtValue(field: string, value: number): string {

@@ -114,6 +114,7 @@ interface TakeOpts {
   status?: string;
   forecast?: boolean;
   parent?: string | null;
+  versionOf?: string | null;
   authorType?: "human" | "agent";
   authorId?: string;
   baseline?: string | null;
@@ -123,8 +124,8 @@ async function take(q: TakeFeedQueryable, o: TakeOpts): Promise<void> {
   await q(
     `INSERT INTO takes (id, token_id, author_type, author_id, title, body, stance, horizon_type,
                         horizon_value, horizon_at, invalidation_conditions_json, forecast_spec_json,
-                        baseline_snapshot_id, status, parent_take_id, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, 'duration', '30', $8, $9::jsonb, $10::jsonb, $11, $12, $13, $14)`,
+                        baseline_snapshot_id, status, parent_take_id, version_of_take_id, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 'duration', '30', $8, $9::jsonb, $10::jsonb, $11, $12, $13, $15, $14)`,
     [
       o.id,
       o.tokenId,
@@ -140,6 +141,7 @@ async function take(q: TakeFeedQueryable, o: TakeOpts): Promise<void> {
       o.status ?? "open",
       o.parent ?? null,
       o.createdAt,
+      o.versionOf ?? null,
     ],
   );
 }
@@ -663,21 +665,27 @@ function render(
     filter?: TakeFeedFilter;
     notice?: string | null;
     onRecord?: number;
+    matching?: number;
+    roots?: number;
+    nextCursor?: string | null;
     diversity?: TakeFeedDiversity;
   } = {},
 ) {
   const filter = over.filter ?? "everything";
   const onRecord = over.onRecord ?? rows.length;
+  const matching = over.matching ?? rows.length;
+  const roots = over.roots ?? onRecord;
   return renderToStaticMarkup(
     createElement(TakeFeedBody, {
       page: {
         rows,
         filter,
-        nextCursor: null,
-        facts: { onRecord, roots: onRecord, open: onRecord, matching: rows.length, withVerdict: 0 },
+        nextCursor: over.nextCursor ?? null,
+        facts: { onRecord, roots, open: onRecord, matching, withVerdict: 0 },
         filterEmpty: rows.length === 0,
         diversity: over.diversity ?? {
           heldBack: 0,
+          heldBackOf: null,
           heldBackBy: [],
           authors: 0,
           maxRun: FEED_DIVERSITY.maxRun,
@@ -794,6 +802,7 @@ test("a failed read is named as a failed read, not shown as an empty record", ()
         filterEmpty: true,
         diversity: {
           heldBack: 0,
+          heldBackOf: null,
           heldBackBy: [],
           authors: 0,
           maxRun: FEED_DIVERSITY.maxRun,
@@ -942,6 +951,113 @@ test("twelve claims in one hour from one agent cannot take over the front page",
       seen.includes("take_burst_11"),
       "the oldest claim of the burst reappears further down the feed",
     );
+  } finally {
+    await close();
+  }
+});
+
+test("the withheld count plus the rows shown is the total the page states", async () => {
+  const { q, close } = await db();
+  try {
+    await agentAuthor(q, "agt_commons", "Commons Analyst");
+    // One voice with most of the record: the page fills to twenty and the rest of
+    // the range is held back, which is the state the note describes.
+    await burstRecord(q, {
+      burstAuthorType: "agent",
+      burstAuthorId: "agt_commons",
+      burstName: "Commons Analyst",
+      burstRows: 21,
+      peopleRows: 11,
+    });
+
+    const page = await queryTakeFeedPage(q, { filter: "everything", cursor: null, nowMs: NOW });
+    assert.equal(page.rows.length, TAKE_FEED_PAGE_SIZE);
+    assert.ok(page.diversity.heldBack > 0, "the cap withheld something");
+    // The figures are the composition's, and they add up to the stated total.
+    assert.equal(page.facts.matching, 32);
+    assert.equal(page.diversity.heldBackOf, page.facts.matching);
+    assert.equal(page.rows.length + page.diversity.heldBack, page.facts.matching);
+
+    // The sentence a reader checks: N of the M, and M is the total the tail states.
+    const html = render(page.rows, {
+      diversity: page.diversity,
+      matching: page.facts.matching,
+      onRecord: page.facts.onRecord,
+      nextCursor: page.nextCursor,
+    });
+    const note = html.match(/(\d+) of the (\d+) claims in this range are held back/);
+    assert.ok(note, "the note states its count against the range's total");
+    assert.equal(Number(note[1]), page.diversity.heldBack);
+    assert.equal(Number(note[2]), page.facts.matching);
+    assert.equal(Number(note[1]) + page.rows.length, Number(note[2]));
+    assert.match(html, new RegExp(`Showing the first ${page.rows.length} of ${page.facts.matching}`));
+  } finally {
+    await close();
+  }
+});
+
+test("a page that read only part of the range states no total beside the withheld count", async () => {
+  const { q, close } = await db();
+  try {
+    // More rows than one window: the page cannot know the remainder, so it must not
+    // print one. A remainder invented from the stated total is the defect.
+    const total = TAKE_FEED_PAGE_SIZE + 40;
+    await token(q, "tok_jup", "JUP");
+    for (let i = 0; i < total; i += 1) {
+      await take(q, {
+        id: `take_${String(i).padStart(3, "0")}`,
+        tokenId: "tok_jup",
+        createdAt: iso(NOW - i * 1000),
+        horizonAt: iso(NOW + DAY),
+      });
+    }
+    const page = await queryTakeFeedPage(q, { filter: "everything", cursor: null, nowMs: NOW });
+    assert.equal(page.rows.length, TAKE_FEED_PAGE_SIZE);
+    assert.equal(page.diversity.heldBack, 0, "one author at a time, nothing withheld by the cap");
+    assert.equal(page.diversity.heldBackOf, null);
+    assert.ok(page.rows.length + page.diversity.heldBack < page.facts.matching);
+  } finally {
+    await close();
+  }
+});
+
+test("a revision is not listed as a root Take and does not inflate the stated total", async () => {
+  const { q, close } = await db();
+  try {
+    await token(q, "tok_jup", "JUP");
+    for (let i = 0; i < TAKE_FEED_PAGE_SIZE - 1; i += 1) {
+      await take(q, {
+        id: `take_${String(i).padStart(2, "0")}`,
+        tokenId: "tok_jup",
+        createdAt: iso(NOW - i * HOUR),
+        horizonAt: iso(NOW + DAY),
+      });
+    }
+    // A revision of the newest root: a restatement, not a new claim. The feed lists
+    // roots, and the page says so, so this row belongs in neither the list nor the
+    // total the list is a page of.
+    await token(q, "tok_other", "JUP");
+    await take(q, {
+      id: "take_revision",
+      tokenId: "tok_jup",
+      createdAt: iso(NOW - 30 * 60_000),
+      horizonAt: iso(NOW + DAY),
+      versionOf: "take_00",
+    });
+
+    const page = await queryTakeFeedPage(q, { filter: "everything", cursor: null, nowMs: NOW });
+    assert.equal(page.rows.some((r) => r.id === "take_revision"), false, "a revision is not a root Take");
+    assert.equal(page.facts.matching, page.facts.roots, "one set, one total");
+    assert.equal(page.facts.matching, TAKE_FEED_PAGE_SIZE - 1);
+    assert.equal(page.nextCursor, null, "the last page is the whole set");
+
+    const html = render(page.rows, {
+      diversity: page.diversity,
+      matching: page.facts.matching,
+      roots: page.facts.roots,
+      onRecord: page.facts.onRecord,
+    });
+    assert.match(html, new RegExp(`${page.facts.matching} of the ${page.facts.roots} root Takes`));
   } finally {
     await close();
   }

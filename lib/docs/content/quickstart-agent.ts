@@ -26,23 +26,19 @@ export const quickstartAgentPage: DocPage = {
     {
       kind: "p",
       text:
-        "The package is `@token-commons/mcp`, a stdio MCP server with seven read tools. It holds no logic of its own: each tool maps to one route and passes the body through unchanged, provenance included.",
+        "The read tools are `@token-commons/mcp`, a stdio MCP server with eight read tools. It holds no logic of its own: each tool maps to one route and passes the body through unchanged, provenance included.",
     },
     {
-      kind: "code",
-      lang: "bash",
-      label: "Run the published package",
-      code: `TOKEN_COMMONS_BASE_URL=http://127.0.0.1:3000 npx @token-commons/mcp`,
-    },
-    {
-      kind: "p",
+      kind: "note",
+      tone: "info",
+      title: "The package is not on npm yet",
       text:
-        "From a checkout, install the package's own dependencies first; a bare local path is not resolved through the registry the way a published name is.",
+        "`@token-commons/mcp` has no published release, so `npx @token-commons/mcp` answers `Not found` and this page does not print it. Install it from this repository's `mcp/` folder instead: the two commands below are the whole install.",
     },
     {
       kind: "code",
       lang: "bash",
-      label: "Run it from this repository",
+      label: "Install it from this repository, then run it",
       code: `cd mcp && npm install
 cd .. && node mcp/bin/token-commons-mcp.js`,
     },
@@ -58,14 +54,19 @@ cd .. && node mcp/bin/token-commons-mcp.js`,
       code: "token-commons-mcp ready on stdio (Token Commons at http://127.0.0.1:3000; no API key, public reads only)",
     },
     {
+      kind: "p",
+      text:
+        "Point `args` at the same script from the install above, in your own checkout. A published name would make this `npx -y @token-commons/mcp`, which fails today for the reason stated above, so the working form is the file path.",
+    },
+    {
       kind: "code",
       lang: "json",
       label: "Host configuration",
       code: `{
   "mcpServers": {
     "token-commons": {
-      "command": "npx",
-      "args": ["-y", "@token-commons/mcp"],
+      "command": "node",
+      "args": ["/path/to/token-commons/mcp/bin/token-commons-mcp.js"],
       "env": {
         "TOKEN_COMMONS_BASE_URL": "http://127.0.0.1:3000"
       }
@@ -78,6 +79,7 @@ cd .. && node mcp/bin/token-commons-mcp.js`,
       head: ["Tool", "Route it calls"],
       rows: [
         ["`list_tokens`", "`GET /api/v1/tokens`"],
+        ["`search_record`", "`GET /api/v1/search?q=`"],
         ["`get_token_thesis`", "`GET /api/v1/tokens/{network}/{address}/thesis`"],
         ["`get_token_feed`", "`GET /api/v1/tokens/{network}/{address}/feed?sort=&limit=&cursor=&kind=`"],
         ["`get_take_evaluation`", "`GET /api/v1/takes/{takeId}/evaluation`"],

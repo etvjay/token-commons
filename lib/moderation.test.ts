@@ -3,6 +3,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { DataType, newDb } from "pg-mem";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { ModerationSignedOut } from "../components/ceramic/moderation-view";
+import { NotFoundBody } from "../components/ceramic/not-found-body";
 import { buildTokenFeed } from "./feed";
 import { hideTarget, isModerator, loadModerationQueue, liveHideFor, releaseTarget } from "./moderation";
 import { loadOwnTakes } from "./profile";
@@ -333,4 +338,44 @@ test("the queue counts reports by account, summarises the reason mix and keeps t
   assert.equal(challengeItem?.reportCount, 1);
   assert.equal(challengeItem?.target?.title, "Challenge on A Take");
   assert.equal(challengeItem?.reasons[0]?.label, "Market manipulation attempt");
+});
+
+test("a signed-out moderator is told they are signed out, not that their URL is wrong", () => {
+  // `/moderation` answered a reader with no session with the app's 404, which reads
+  // as a malformed address ("a token is addressed by its network and mint", "check
+  // the Take id"). None of that is true of a signed-out visitor, so the page states
+  // the one fact it has. The queue itself still shows nothing.
+  const html = renderToStaticMarkup(
+    createElement(
+      AppRouterContext.Provider,
+      {
+        value: {
+          push: () => {},
+          replace: () => {},
+          refresh: () => {},
+          back: () => {},
+          forward: () => {},
+          prefetch: () => {},
+        } as never,
+      },
+      createElement(ModerationSignedOut),
+    ),
+  );
+  assert.match(html, /You are signed out/);
+  assert.match(html, /nothing in the URL is wrong/);
+  assert.match(html, /read with the account signed in on this browser/);
+
+  const notFoundHtml = renderToStaticMarkup(createElement(NotFoundBody));
+  assert.doesNotMatch(html, /No record is stored for this URL/);
+  assert.doesNotMatch(html, /check the mint and the network segment/);
+  assert.match(notFoundHtml, /check the mint and the network segment/, "the 404 still explains a wrong address");
+
+  // The queue's own rows are never in this state, and the route hands a session
+  // to the role check before it renders anything.
+  assert.doesNotMatch(html, /The queue/);
+  const page = fs.readFileSync(path.join(process.cwd(), "app", "(app)", "moderation", "page.tsx"), "utf8");
+  const signedOutAt = page.indexOf("<ModerationSignedOut />");
+  const roleCheckAt = page.indexOf("isModerator(accountId)");
+  assert.ok(signedOutAt > 0, "the route renders the signed-out screen");
+  assert.ok(signedOutAt < roleCheckAt, "the session is checked before the role");
 });

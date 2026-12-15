@@ -8,7 +8,7 @@ import {
   EMPTY_AGENT_CONTEXT,
   type AgentContext,
 } from "./context";
-import { AGENT_SYSTEM_PROMPT, buildPrompt } from "./prompt";
+import { AGENT_SYSTEM_PROMPT, buildPrompt, describeContext } from "./prompt";
 import { verifyTake } from "./verify";
 import { ModelOutputSchema, AGENT_FORECAST_METRICS, CITABLE_FIELDS, type ModelOutput } from "./types";
 import { compileAgentForecast, decideOnEvidence, trimEvidence, MAX_EVIDENCE } from "./decide";
@@ -217,6 +217,34 @@ test("derived facts are arithmetic over snapshot fields, and absent inputs produ
   // The ATH fact is derived only when the provider did not send its own field.
   const noAthField = deriveSnapshotFacts(snapshot({ ath_change_percentage: null }));
   assert.ok(noAthField.some((f) => f.key === "pct_from_ath"));
+});
+
+test("a position in a range is not printed as a signed change", () => {
+  // `range_position_pct` is a place between the 24h low and high, not a move. It
+  // was printed with the same formatter as a price change, so a price sitting at
+  // 93% of its day's range printed as `+93.4132%` and read as a gain of 93%.
+  const position = deriveSnapshotFacts(snapshot()).find((f) => f.key === "range_position_pct")!;
+  assert.equal(position.printed, position.value.toFixed(4));
+  assert.doesNotMatch(position.printed, /[+%-]/);
+  assert.match(position.label, /0 = the 24h low, 100 = the 24h high/);
+
+  // A change keeps its sign and its percent sign, so the fix is not a blanket
+  // stripping of both.
+  const change = deriveSnapshotFacts(snapshot()).find((f) => f.key === "pct_from_24h_high")!;
+  assert.match(change.printed, /^-\d+\.\d{4}%$/);
+  const share = deriveSnapshotFacts(snapshot()).find((f) => f.key === "volume_to_market_cap")!;
+  assert.doesNotMatch(share.printed, /%/);
+
+  // The prompt tells the model the same thing it now sees.
+  assert.match(
+    AGENT_SYSTEM_PROMPT,
+    /A position in a range is printed as a bare figure with no sign and no percent sign/,
+  );
+  // The line the model reads carries the bare figure and the scale.
+  assert.match(
+    describeContext(context()),
+    /derived_3 \| position in the 24h range \(0 = the 24h low, 100 = the 24h high\): \d+\.\d{4}/,
+  );
 });
 
 test("derived facts are not duplicated when the provider already sends the ATH field", () => {

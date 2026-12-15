@@ -39,7 +39,20 @@ export interface WordForms {
   label: string;
   /** Running prose: "spot price", "24h change". */
   inline: string;
+  /** How this key's figure is printed. Absent for keys that carry no figure. */
+  figure?: FactFigure;
 }
+
+/**
+ * What kind of figure a key holds, which decides how it is printed.
+ *
+ * A change has a direction, so it carries a sign and a percent sign. A position
+ * in a range has neither: it is a place between two endpoints on a scale the
+ * label states, and printing it as `+93.4132%` told a reader that the price had
+ * risen 93% that day when nothing had moved. The defect was in the presentation,
+ * so the fix is here and the stored value is untouched.
+ */
+export type FactFigure = "signed_pct" | "position" | "ratio";
 
 /**
  * Provider fields, registry ids and the aliases a Take may declare.
@@ -102,17 +115,31 @@ const METRIC_WORDS: Record<string, WordForms> = {
  * divided by what rather than naming the ratio.
  */
 const DERIVED_WORDS: Record<string, WordForms> = {
-  pct_from_24h_high: { label: "Distance from the 24h high", inline: "distance from the 24h high" },
-  pct_from_24h_low: { label: "Distance from the 24h low", inline: "distance from the 24h low" },
+  pct_from_24h_high: {
+    label: "distance from the 24h high",
+    inline: "distance from the 24h high",
+    figure: "signed_pct",
+  },
+  pct_from_24h_low: {
+    label: "distance from the 24h low",
+    inline: "distance from the 24h low",
+    figure: "signed_pct",
+  },
   range_position_pct: {
-    label: "Position in the 24h range",
+    label: "position in the 24h range (0 = the 24h low, 100 = the 24h high)",
     inline: "position in the 24h range",
+    figure: "position",
   },
   volume_to_market_cap: {
     label: "24h volume as a share of market cap",
     inline: "24h volume as a share of market cap",
+    figure: "ratio",
   },
-  pct_from_ath: { label: "Distance from the all-time high", inline: "distance from the all-time high" },
+  pct_from_ath: {
+    label: "distance from the all-time high",
+    inline: "distance from the all-time high",
+    figure: "signed_pct",
+  },
 };
 
 /* ---------------------------------------------------------------- enums */
@@ -211,6 +238,32 @@ export function metricWords(key: string): WordForms | null {
 /** The words for a derived fact key. Null when unknown. */
 export function derivedWords(key: string): WordForms | null {
   return DERIVED_WORDS[key.trim().toLowerCase()] ?? null;
+}
+
+/** What kind of figure a derived key holds. Unknown keys are treated as changes. */
+export function derivedFigure(key: string): FactFigure {
+  return DERIVED_WORDS[key.trim().toLowerCase()]?.figure ?? "signed_pct";
+}
+
+/**
+ * A derived fact's figure, printed as what it is.
+ *
+ * A change carries its direction, so it is signed and closed with a percent
+ * sign. A position in a range carries neither: it is a place between two
+ * endpoints, and its label states the scale. Rounding is at the prompt's four
+ * decimals in every case, because the verifier matches prose at that precision.
+ */
+export function derivedFactFigure(key: string, value: number): string {
+  const body = value.toFixed(4);
+  switch (derivedFigure(key)) {
+    case "ratio":
+      return body;
+    case "position":
+      return body;
+    case "signed_pct":
+    default:
+      return `${value > 0 ? "+" : ""}${body}%`;
+  }
 }
 
 export function enumWord(domain: EnumDomain, value: string): string | null {
