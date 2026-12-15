@@ -6,6 +6,7 @@ import {
   agentWalletChallenges,
   isAgentWalletNetwork,
   isSolanaAddress,
+  issueAgentWalletChallenge,
 } from "@/lib/agent-wallet";
 import { v1ReadGuard } from "@/lib/api/read-limit";
 import { currentAccountId } from "@/lib/session";
@@ -75,7 +76,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ agentId: s
       );
     }
 
-    const challenge = agentWalletChallenges.issue({ agentId: identity.id, address, network });
+    const challenge = await issueAgentWalletChallenge(agentWalletChallenges, {
+      agentId: identity.id,
+      address,
+      network,
+    });
     return NextResponse.json(
       {
         agent_id: identity.id,
@@ -83,7 +88,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ agentId: s
         address,
         nonce: challenge.nonce,
         message: challenge.message,
-        expires_at: challenge.expires_at,
+        expires_at: challenge.expiresAt.toISOString(),
         expires_in_seconds: Math.floor(AGENT_WALLET_CHALLENGE_TTL_MS / 1000),
         note: "sign the message text exactly; the signature proves control of the address and binds it to this identity's Take attestations. It grants no custody, no spending authority and no signing authority beyond that.",
       },

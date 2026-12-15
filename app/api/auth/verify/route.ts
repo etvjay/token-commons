@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "address, signature and nonce are required" }, { status: 400 });
   }
 
-  const result = verifySignature(address, signature, nonce);
+  const result = await verifySignature(address, signature, nonce);
   if (!result.ok) {
     return NextResponse.json({ error: `verification failed: ${result.reason}` }, { status: 401 });
   }

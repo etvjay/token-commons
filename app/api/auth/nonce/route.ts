@@ -16,6 +16,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "invalid wallet address" }, { status: 400 });
   }
 
-  const { nonce, message } = issueNonce(address);
+  const { nonce, message } = await issueNonce(address);
   return NextResponse.json({ nonce, message });
 }

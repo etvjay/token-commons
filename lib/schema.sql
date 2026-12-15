@@ -564,12 +564,21 @@ CREATE TABLE IF NOT EXISTS paper_positions (
   resolved_at          timestamptz
 );
 
+-- Wallet challenges: the nonce a wallet signs, the text it signs over, and when it
+-- stops being usable. Read and written by `lib/challenge-store.ts` only, and kept in
+-- the database rather than in a process because the process that verifies a signature
+-- is often not the one that issued the nonce (a serverless platform has many).
+--
+-- `agent_id` is null for a sign-in challenge and names the agent identity for a wallet
+-- binding challenge. `used_at` is set the first time a challenge is presented, whether
+-- or not the signature verifies, so a captured signature has nothing left to replay.
 CREATE TABLE IF NOT EXISTS nonces (
   nonce           text PRIMARY KEY,
   wallet_address  text NOT NULL,
   message         text NOT NULL,
   expires_at      timestamptz NOT NULL,
-  used_at         timestamptz
+  used_at         timestamptz,
+  agent_id        text
 );
 
 -- On-chain Take attestation records (PRODUCT §4, ARCHITECTURE §8, D-001, #20).

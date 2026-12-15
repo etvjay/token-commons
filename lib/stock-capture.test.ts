@@ -3,6 +3,8 @@ import { test } from "node:test";
 import {
   CAPTURE_PROVIDER,
   STOCK_CAPTURE_FILE,
+  capturedPoolId,
+  capturedSnapshotId,
   capturedSnapshotRows,
   isDailySeries,
   parseStockCapture,
@@ -183,4 +185,49 @@ test("a failed pool read is no pool data, never a pool with zero liquidity", () 
 
 test("the capture file the seed reads is the one this test read", () => {
   assert.equal(STOCK_CAPTURE_FILE, "data/tokenized-stocks-capture-2026-12-15.json");
+});
+
+test("every captured row gets its own id, and the same row gets the same id on a reload", () => {
+  const token = capture.tokens[0];
+  const rows = capturedSnapshotRows(token, capture.capturedAt);
+  assert.ok(rows.length > 1, "the capture holds more than one observation per token");
+
+  const ids = rows.map((row) => capturedSnapshotId("tok_example", rows[0].retrievedAt, row.observedAt));
+  assert.equal(new Set(ids).size, rows.length, "one retrieval, many observations, one id each");
+
+  // Stability is what makes a reload an update instead of a second copy.
+  assert.equal(
+    capturedSnapshotId("tok_example", rows[0].retrievedAt, rows[0].observedAt),
+    ids[0],
+  );
+  assert.notEqual(
+    capturedSnapshotId("tok_other", rows[0].retrievedAt, rows[0].observedAt),
+    ids[0],
+    "the token is part of the identity",
+  );
+
+  const pools = capture.tokens.filter((t) => t.pools.length > 0);
+  const poolIds = pools.flatMap((t) =>
+    t.pools.map((pool) => capturedPoolId(`tok_${t.symbol}`, capture.capturedAt, pool.address)),
+  );
+  assert.ok(poolIds.length > 1);
+  assert.equal(new Set(poolIds).size, poolIds.length, "three pools under one token are three rows");
+});
+
+test("the id does not carry the price, so a corrected payload updates the same row", () => {
+  const a = capturedSnapshotId("tok_example", "2026-12-15T03:35:56.000Z", "2026-12-01T00:00:00.000Z");
+  const b = capturedSnapshotId("tok_example", "2026-12-15T03:35:56.000Z", "2026-12-01T00:00:00.000Z");
+  assert.equal(a, b);
+  assert.match(a, /^snap_cap_[0-9a-f]{24}$/);
+});
+
+test("the full capture produces as many ids as it has observations", () => {
+  const ids = capture.tokens.flatMap((token: CapturedToken) => {
+    const rows = capturedSnapshotRows(token, capture.capturedAt);
+    return rows.map((row) => capturedSnapshotId(`tok_${token.symbol}`, row.retrievedAt, row.observedAt));
+  });
+  const observations = capture.tokens.reduce((n, token) => n + token.dailyCloses.length, 0);
+  assert.equal(ids.length, observations, "one id per captured observation");
+  assert.equal(new Set(ids).size, ids.length, "no two observations share an id");
+  assert.ok(ids.length > 500, `the capture holds ${ids.length} observations, which is a series and not a point`);
 });

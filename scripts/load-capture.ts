@@ -42,6 +42,8 @@ import { upsertTokenProfile } from "../lib/token-profile";
 import {
   CAPTURE_PROVIDER,
   STOCK_CAPTURE_FILE,
+  capturedPoolId,
+  capturedSnapshotId,
   UNDERLYING_BY_SYMBOL,
   capturedSnapshotRows,
   readStockCapture,
@@ -75,11 +77,6 @@ function ownershipOf(token: CapturedToken, capturedAt: string) {
 function isoKey(value: unknown): string {
   if (value instanceof Date) return value.toISOString();
   return String(value);
-}
-
-/** A stable id for a row the database has not seen yet, so a later run can find it. */
-function stableId(prefix: string, ...parts: string[]): string {
-  return `${prefix}_${Buffer.from(parts.join("|")).toString("hex").slice(0, 24)}`;
 }
 
 async function loadToken(
@@ -127,7 +124,7 @@ async function loadToken(
   pools.left = existingPools.filter((r) => !wantedAddresses.has(r.pool_address)).length;
 
   for (const row of rows) {
-    const id = snapshotIdByInstant.get(row.observedAt) ?? stableId("snap_cap", tokenRow.id, own.retrievedAt, row.observedAt);
+    const id = snapshotIdByInstant.get(row.observedAt) ?? capturedSnapshotId(tokenRow.id, own.retrievedAt, row.observedAt);
     if (snapshotIdByInstant.has(row.observedAt)) snapshots.updated++;
     else snapshots.inserted++;
     if (dryRun) continue;
@@ -146,7 +143,7 @@ async function loadToken(
   }
 
   for (const pool of token.pools) {
-    const id = poolIdByAddress.get(pool.address) ?? stableId("pool_cap", tokenRow.id, own.retrievedAt, pool.address);
+    const id = poolIdByAddress.get(pool.address) ?? capturedPoolId(tokenRow.id, own.retrievedAt, pool.address);
     if (poolIdByAddress.has(pool.address)) pools.updated++;
     else pools.inserted++;
     if (dryRun) continue;

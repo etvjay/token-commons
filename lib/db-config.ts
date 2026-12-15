@@ -277,11 +277,15 @@ export function isServerless(env: DatabaseEnv): boolean {
  * its pool opened, so the total is `pool max x live instances`, which is a number
  * nobody controls. That is why the per-instance ceiling is small:
  *
- *   - `max: 3` covers the handful of queries a page issues in parallel (a token
- *     page reads the token, its snapshots and its Takes together) without letting
- *     3 instances open 30 connections to a database whose default ceiling is 100.
- *     Behind PgBouncer in transaction mode a connection is far cheaper, so 3
- *     stays comfortable there too.
+ *   - `max: 2` is the ceiling a managed PostgreSQL can survive being multiplied
+ *     by. A page issues up to six reads at once (the profile page), so two means
+ *     those reads run in waves of two and a queued statement waits for a socket
+ *     rather than failing; the pool hands the next free connection to whoever is
+ *     waiting. The cost is a little latency on the widest pages, and the gain is
+ *     that a hundred instances cannot ask for three hundred connections. Behind
+ *     PgBouncer in transaction mode a connection is far cheaper, so
+ *     `TOKEN_COMMONS_DB_POOL_MAX=3` (or more) is comfortable there; that is an
+ *     operator's call and not a different code path.
  *   - `idleTimeoutMillis: 5000` releases a connection soon after a burst. A frozen
  *     instance cannot close its sockets, so the shorter the window it holds one
  *     for, the fewer zombies the database has to reap.
@@ -292,12 +296,12 @@ export function isServerless(env: DatabaseEnv): boolean {
  *     orphaned mid-statement.
  *
  * A long lived server keeps the values it had: 10 connections, 30s idle, 30s
- * statement budget.
+ * statement budget. One code path, sized by the environment it is running in.
  */
 export function poolLimits(env: DatabaseEnv): PoolLimits {
   const serverless = isServerless(env);
   const override = Number(env.TOKEN_COMMONS_DB_POOL_MAX ?? "");
-  const max = Number.isFinite(override) && override >= 1 ? Math.floor(override) : serverless ? 3 : 10;
+  const max = Number.isFinite(override) && override >= 1 ? Math.floor(override) : serverless ? 2 : 10;
   return {
     max,
     idleTimeoutMillis: serverless ? 5_000 : 30_000,

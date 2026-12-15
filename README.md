@@ -392,7 +392,8 @@ The full table, required vs optional, is in [docs/DEPLOY.md](docs/DEPLOY.md).
 The chosen deployment is **the app on Vercel with PostgreSQL on the owner's VPS**. The
 step by step runbook, including the two database roles, TLS with a certificate, why an
 IP allowlist does not work from Vercel, PgBouncer in transaction mode and the region
-decision, is [docs/DEPLOY-VPS.md](docs/DEPLOY-VPS.md). The environment contract that
+decision, is [docs/DEPLOY-VERCEL.md](docs/DEPLOY-VERCEL.md). The compose deployment on
+one server is [docs/DEPLOY-VPS.md](docs/DEPLOY-VPS.md). The environment contract that
 every shape shares is [docs/DEPLOY.md](docs/DEPLOY.md).
 
 The database commands, run from a checkout. `db:init` is the only one that takes a blank

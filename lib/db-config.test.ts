@@ -155,23 +155,30 @@ test("a certificate arrives as PEM, as an escaped single-line PEM, or as a path"
 test("a serverless process gets a small pool with short timeouts, a server keeps the larger one", () => {
   const lambda = poolLimits({ VERCEL: "1", NODE_ENV: "production" });
   assert.equal(isServerless({ VERCEL: "1" }), true);
-  assert.equal(lambda.max, 3);
+  assert.equal(isServerless({ AWS_LAMBDA_FUNCTION_NAME: "fn" }), true);
+  assert.equal(isServerless({ TOKEN_COMMONS_SERVERLESS: "1" }), true);
+  assert.equal(lambda.max, 2);
   assert.equal(lambda.idleTimeoutMillis, 5_000);
   assert.equal(lambda.connectionTimeoutMillis, 5_000);
   assert.equal(lambda.allowExitOnIdle, true);
   assert.ok(lambda.statementTimeoutMs < 10_000, "a statement must not outlive the function that issued it");
+  assert.ok(lambda.queryTimeoutMs > lambda.statementTimeoutMs, "the query budget outlasts the statement budget, so the statement error is the one reported");
 
   const server = poolLimits({ NODE_ENV: "production" });
   assert.equal(isServerless({ NODE_ENV: "production" }), false);
   assert.equal(server.max, 10);
+  assert.equal(server.idleTimeoutMillis, 30_000);
   assert.equal(server.allowExitOnIdle, false);
   assert.ok(server.max > lambda.max, "the many-instance platform is the one that needs the smaller ceiling");
 });
 
-test("the pool ceiling can be lowered from the environment but not raised past the default", () => {
+test("the pool ceiling comes from the environment when it is set, and is ignored when it is not a ceiling", () => {
   assert.equal(poolLimits({ VERCEL: "1", TOKEN_COMMONS_DB_POOL_MAX: "1" }).max, 1);
-  assert.equal(poolLimits({ VERCEL: "1", TOKEN_COMMONS_DB_POOL_MAX: "nonsense" }).max, 3);
-  assert.equal(poolLimits({ VERCEL: "1", TOKEN_COMMONS_DB_POOL_MAX: "0" }).max, 3);
+  assert.equal(poolLimits({ VERCEL: "1", TOKEN_COMMONS_DB_POOL_MAX: "3" }).max, 3, "an operator behind a pooler may raise it");
+  assert.equal(poolLimits({ VERCEL: "1", TOKEN_COMMONS_DB_POOL_MAX: "nonsense" }).max, 2);
+  assert.equal(poolLimits({ VERCEL: "1", TOKEN_COMMONS_DB_POOL_MAX: "0" }).max, 2);
+  assert.equal(poolLimits({ TOKEN_COMMONS_DB_POOL_MAX: "4" }).max, 4, "the same variable applies to a long lived server");
+  assert.equal(poolLimits({}).max, 10);
 });
 
 test("applying the schema on first use is on by default and off only when asked", () => {

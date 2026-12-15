@@ -1,6 +1,6 @@
 import nacl from "tweetnacl";
 import bs58 from "bs58";
-import { randomBytes } from "crypto";
+import { challenges } from "./challenge-store";
 
 /**
  * Wallet-ownership verification.
@@ -11,20 +11,12 @@ import { randomBytes } from "crypto";
  *   3. Server verifies the ed25519 signature and consumes the nonce.
  *
  * A nonce is consumed on every attempt, so a captured signature cannot be
- * replayed against a fresh challenge.
+ * replayed against a fresh challenge. The nonce itself is kept in PostgreSQL by
+ * `lib/challenge-store.ts`, because a challenge issued by one process has to be
+ * verifiable by another: on a serverless platform the next request is often a
+ * different process, and a `Map` in one of them would fail every sign-in that
+ * crossed instances.
  */
-
-const NONCE_TTL_MS = 5 * 60 * 1000;
-
-type NonceRecord = { nonce: string; message: string; issuedAt: number };
-
-const nonceStore = new Map<string, NonceRecord>();
-
-function pruneExpired(now: number) {
-  for (const [key, rec] of nonceStore) {
-    if (now - rec.issuedAt > NONCE_TTL_MS) nonceStore.delete(key);
-  }
-}
 
 export function buildMessage(address: string, nonce: string): string {
   return [
@@ -37,35 +29,45 @@ export function buildMessage(address: string, nonce: string): string {
   ].join("\n");
 }
 
-export function issueNonce(address: string): { nonce: string; message: string } {
+export async function issueNonce(address: string): Promise<{ nonce: string; message: string }> {
   if (!isPlausibleAddress(address)) throw new Error("invalid wallet address");
-  pruneExpired(Date.now());
-  const nonce = bs58.encode(randomBytes(16));
-  const message = buildMessage(address, nonce);
-  nonceStore.set(address, { nonce, message, issuedAt: Date.now() });
-  return { nonce, message };
+  const issued = await challenges.issue({
+    address,
+    agentId: null,
+    buildMessage: (nonce) => buildMessage(address, nonce),
+  });
+  return { nonce: issued.nonce, message: issued.message };
 }
 
 export type VerifyResult = { ok: true } | { ok: false; reason: string };
 
-export function verifySignature(
+export async function verifySignature(
   address: string,
   signature: string,
   nonce: string,
-): VerifyResult {
-  const record = nonceStore.get(address);
-  if (!record) return { ok: false, reason: "no_nonce" };
-  if (record.nonce !== nonce) return { ok: false, reason: "nonce_mismatch" };
-  if (Date.now() - record.issuedAt > NONCE_TTL_MS) {
-    nonceStore.delete(address);
-    return { ok: false, reason: "expired" };
+): Promise<VerifyResult> {
+  const consumed = await challenges.consume({ address, agentId: null, nonce });
+  if (!consumed.ok) {
+    // The store names four refusals; a caller that only knows "start again" and
+    // "that signature is wrong" needs them sorted into its own words.
+    return {
+      ok: false,
+      reason:
+        consumed.code === "no_challenge"
+          ? "no_nonce"
+          : consumed.code === "used"
+            ? "nonce_used"
+            : consumed.code === "expired"
+              ? "expired"
+              : "nonce_mismatch",
+    };
   }
 
   let verified = false;
   try {
     const pubkeyBytes = bs58.decode(address);
     const sigBytes = bs58.decode(signature);
-    const msgBytes = new TextEncoder().encode(record.message);
+    const msgBytes = new TextEncoder().encode(consumed.message);
     verified =
       pubkeyBytes.length === 32 &&
       sigBytes.length === 64 &&
@@ -74,7 +76,6 @@ export function verifySignature(
     verified = false;
   }
 
-  nonceStore.delete(address);
   return verified ? { ok: true } : { ok: false, reason: "bad_signature" };
 }
 
