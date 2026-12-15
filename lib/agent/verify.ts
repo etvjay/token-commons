@@ -49,6 +49,15 @@ const FIELD_LABEL: Record<CitableField, string> = {
   ath_change_percentage: "change from all-time high",
 };
 
+/**
+ * The words a reader sees for a field, exported so the prompt names a fact the
+ * same way the evidence line under it will. Two spellings of one column is how a
+ * model learns to write "price_change_percentage_24h" in a thesis.
+ */
+export function fieldLabel(field: CitableField): string {
+  return FIELD_LABEL[field];
+}
+
 const UNIT: Partial<Record<CitableField, string>> = {
   current_price: "USD",
   market_cap: "USD",

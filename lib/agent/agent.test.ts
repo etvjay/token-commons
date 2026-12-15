@@ -709,13 +709,44 @@ test("empty invalidation conditions become an abstention, not a run failure", ()
   assert.match(n.abstain_reason, /invalidation/);
 });
 
-test("an empty evidence note is named after its field, not fabricated", () => {
+test("an empty evidence note names the fact it cites, in words, not fabricated", () => {
   const n = normalizeModelOutput({
     decision: "publish",
     take: { ...completeTake, evidence: [{ field: "price_change_percentage_24h", note: "" }, { field: "price_change_percentage_7d_in_currency", note: "" }] },
   }) as { take: { evidence: { field: string; note: string }[] } };
-  assert.equal(n.take.evidence[0].note, "the price_change_percentage_24h field");
+  assert.equal(n.take.evidence[0].note, "cites the 24h change");
+  assert.equal(n.take.evidence[1].note, "cites the 7d change");
   assert.equal(parsed({ decision: "publish", take: { ...completeTake, evidence: [{ field: "price_change_percentage_24h", note: "" }, { field: "price_change_percentage_7d_in_currency", note: "" }] } }).success, true);
+});
+
+test("a column name the model copied into its prose is rewritten to the words the prompt printed", () => {
+  const n = normalizeModelOutput({
+    decision: "publish",
+    take: {
+      ...completeTake,
+      title: "price_change_percentage_24h turns up",
+      thesis:
+        "The price_change_percentage_24h reads -3.42% while price_change_percentage_7d_in_currency agrees, and range_position_pct puts price near the top of the day.",
+      invalidation_conditions: ["price_change_percentage_24h turns positive"],
+      evidence: [{ field: "price_change_percentage_24h", note: "the daily window" }],
+    },
+  }) as { take: { title: string; thesis: string; invalidation_conditions: string[] } };
+  const prose = [n.take.title, n.take.thesis, ...n.take.invalidation_conditions].join(" ");
+  assert.equal(/[a-z]+_[a-z0-9_]+/i.test(prose), false, prose);
+  assert.match(n.take.thesis, /24h change reads -3\.42%/);
+  assert.match(n.take.thesis, /7d change agrees/);
+  assert.match(n.take.thesis, /position in the 24h range/);
+});
+
+test("a prose rewrite never touches the evidence field a program reads", () => {
+  const n = normalizeModelOutput({
+    decision: "publish",
+    take: {
+      ...completeTake,
+      evidence: [{ field: "price_change_percentage_24h", note: "the printed 24h change" }],
+    },
+  }) as { take: { evidence: { field: string; note: string }[] } };
+  assert.equal(n.take.evidence[0].field, "price_change_percentage_24h");
 });
 
 test("a genuinely invalid publish is still rejected: unknown evidence field", () => {

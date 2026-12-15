@@ -1,6 +1,6 @@
 import { isoDate, relativeTime } from "./format";
 import { matchReasonSentence, type EntityMatch } from "./news-match";
-import { BRIEF_LABEL, type BriefSource } from "./news-brief";
+import { BRIEF_LABEL } from "./news-brief";
 
 /**
  * What a surface renders for a brief.
@@ -126,14 +126,3 @@ export function buildBriefView(
   };
 }
 
-/** A cited source as the ingest knows it, mapped to the view's shape. */
-export function briefItemInput(source: BriefSource, match?: EntityMatch | null): BriefItemInput {
-  return {
-    id: source.id,
-    title: source.title,
-    publisher: source.publisher,
-    url: source.url,
-    publishedAt: source.publishedAt,
-    match: match ?? null,
-  };
-}

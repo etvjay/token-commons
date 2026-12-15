@@ -1,5 +1,7 @@
 import { metricDefinition } from "../metrics";
-import { AGENT_FORECAST_METRICS, ModelOutputSchema } from "./types";
+import { humaniseText } from "../record-labels";
+import { AGENT_FORECAST_METRICS, CITABLE_FIELDS, ModelOutputSchema } from "./types";
+import { fieldLabel } from "./verify";
 
 /** The top-level keys the schema marks `.optional()`, computed once. */
 const OPTIONAL_TOP_LEVEL = new Set(
@@ -27,7 +29,10 @@ const OPTIONAL_TOP_LEVEL = new Set(
  *    into `take.evidence`: the same reply, mis-placed, not a view without
  *    support — relocation only, never fabrication;
  *  - a publish with no evidence array becomes an abstention ("no evidence"),
- *    because inventing citations is worse than abstaining.
+ *    because inventing citations is worse than abstaining;
+ *  - a column name the model copied into its prose ("price_change_percentage_24h
+ *    fell by 3.4%") is rewritten to the words the prompt printed for it, so the
+ *    stored Take reads as an argument rather than as a schema dump.
  *
  * Everything else — a publish with a bad evidence field, a missing take, a
  * non-numeric claim — is left untouched and still fails the schema/verifier.
@@ -41,6 +46,34 @@ export const FIELD_LIMITS = {
   thesis: 4000,
   abstainReason: 4000,
 } as const;
+
+/**
+ * The words for what a citation points at, so an empty note never falls back to
+ * a column name. "the price_change_percentage_24h field" is our schema read
+ * aloud; "cites the 24h change" is the fact the row is about.
+ */
+function citedFieldWords(field: string): string {
+  const known = (CITABLE_FIELDS as readonly string[]).includes(field);
+  return known ? `cites the ${fieldLabel(field as (typeof CITABLE_FIELDS)[number])}` : "cites a supplied figure";
+}
+
+function citedSourceWords(source: string): string {
+  if (/^news_/.test(source)) return "cites a reported item";
+  if (/^pool_/.test(source)) return "cites a pool read";
+  if (/^take_/.test(source)) return "cites a rival Take";
+  if (/^derived_/.test(source)) return "cites a derived figure";
+  return "cites a supplied source";
+}
+
+/**
+ * A model is given the facts in English, but a reply can still name a column.
+ * The identifier is rewritten here, before the text is verified and stored, so
+ * the record itself carries words: the page mapping is a second layer, not the
+ * only one, and it cannot reach a Take that has not been written yet.
+ */
+function prose(value: string): string {
+  return humaniseText(value).text;
+}
 
 /**
  * Cut a string to `max` characters at the nearest sentence, clause or word
@@ -124,7 +157,7 @@ export function normalizeModelOutput(parsed: unknown): unknown {
   if (typeof out.abstain_reason === "string") {
     out = {
       ...out,
-      abstain_reason: truncateAtBoundary(out.abstain_reason.trim(), FIELD_LIMITS.abstainReason),
+      abstain_reason: truncateAtBoundary(prose(out.abstain_reason.trim()), FIELD_LIMITS.abstainReason),
     };
   }
 
@@ -172,9 +205,15 @@ export function normalizeModelOutput(parsed: unknown): unknown {
       t.forecast = f;
     }
 
-    // 3a. Prose lengths. A longer title or thesis is truncated at a boundary.
-    if (typeof t.title === "string") t.title = truncateAtBoundary(t.title.trim(), FIELD_LIMITS.title);
-    if (typeof t.thesis === "string") t.thesis = truncateAtBoundary(t.thesis.trim(), FIELD_LIMITS.thesis);
+    // 3a. Prose. A column name the model reached for is rewritten to its words
+    //     first, then a longer title or thesis is truncated at a boundary: the
+    //     rewrite can lengthen text, so the limit is applied after it.
+    if (typeof t.title === "string") {
+      t.title = truncateAtBoundary(prose(t.title.trim()), FIELD_LIMITS.title);
+    }
+    if (typeof t.thesis === "string") {
+      t.thesis = truncateAtBoundary(prose(t.thesis.trim()), FIELD_LIMITS.thesis);
+    }
 
     const h = t.horizon_days;
     const hNum = typeof h === "number" ? h : Number(h);
@@ -190,7 +229,7 @@ export function normalizeModelOutput(parsed: unknown): unknown {
       t.invalidation_conditions = (t.invalidation_conditions as unknown[])
         .filter((c) => typeof c === "string" && c.trim().length > 0)
         .map((c) =>
-          truncateAtBoundary(String(c).trim(), FIELD_LIMITS.invalidationCondition),
+          truncateAtBoundary(prose(String(c).trim()), FIELD_LIMITS.invalidationCondition),
         );
     }
 
@@ -202,11 +241,14 @@ export function normalizeModelOutput(parsed: unknown): unknown {
         if (e && typeof e === "object" && !Array.isArray(e)) {
           const ev = e as Record<string, unknown>;
           if (typeof ev.note === "string" && ev.note.trim() === "") {
-            if (typeof ev.field === "string") return { ...ev, note: `the ${ev.field} field` };
-            if (typeof ev.source === "string") return { ...ev, note: `the ${ev.source} source` };
+            if (typeof ev.field === "string") return { ...ev, note: citedFieldWords(ev.field) };
+            if (typeof ev.source === "string") return { ...ev, note: citedSourceWords(ev.source) };
           }
           if (typeof ev.note === "string") {
-            return { ...ev, note: truncateAtBoundary(ev.note.trim(), FIELD_LIMITS.evidenceNote) };
+            return {
+              ...ev,
+              note: truncateAtBoundary(prose(ev.note.trim()), FIELD_LIMITS.evidenceNote),
+            };
           }
         }
         return e;

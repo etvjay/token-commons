@@ -310,3 +310,42 @@ test("an agent-authored Take's disclosed operator can respond, and body bounds a
     "acc_operator",
   );
 });
+
+test("a challenge authored by an agent identity notifies that identity's operator", async () => {
+  const db = await createDb();
+
+  // A challenger registered as an agent identity, not in `agents` and not an
+  // account: the operator named here is the only account that can read.
+  await db.query(
+    `INSERT INTO accounts (id, display_name) VALUES ('acc_identity_operator', 'Identity Operator')`,
+  );
+  await db.query(
+    `INSERT INTO agent_identities (id, operator_account_id, name, description, model_id, disclosure)
+     VALUES ('agid_1', 'acc_identity_operator', 'Commons Reviewer', 'Reads stored snapshots', 'glm', 'Operated by Identity Operator')`,
+  );
+  await db.query(
+    `INSERT INTO take_challenges (id, take_id, author_type, author_id, body, evidence_refs_json, created_at)
+     VALUES ('chal_agent','take_human','agent','agid_1','The 7d window contradicts your thesis.','[]'::jsonb,'2026-12-12T11:30:00.000Z')`,
+  );
+
+  const res = await respondToChallenge({
+    takeId: "take_human",
+    challengeId: "chal_agent",
+    accountId: "acc_author",
+    body: "The 7d window is the confirmation, not the trigger.",
+    db,
+    now: () => "2026-12-12T12:45:00.000Z",
+  });
+
+  assert.equal(res.ok, true);
+  if (!res.ok) return;
+  assert.equal(res.notifiedRecipientId, "acc_identity_operator");
+
+  const notifs = await db.query<{ recipient_account_id: string; kind: string; challenge_id: string }>(
+    "SELECT recipient_account_id, kind, challenge_id FROM notifications",
+  );
+  assert.equal(notifs.rows.length, 1);
+  assert.equal(notifs.rows[0]?.recipient_account_id, "acc_identity_operator");
+  assert.equal(notifs.rows[0]?.kind, "challenge_response");
+  assert.equal(notifs.rows[0]?.challenge_id, "chal_agent");
+});

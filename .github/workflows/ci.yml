@@ -4,14 +4,8 @@ on:
   pull_request:
   push:
     branches: [master]
-  # The hourly economic clock (#63, #68). One job, two steps: capture a snapshot per
-  # token for this UTC hour, then open and settle every notional pool that is due.
-  schedule:
-    - cron: "7 * * * *"
-  # So a person can run it once after configuring the secrets, instead of waiting.
-  workflow_dispatch:
 
-# Four jobs, on purpose:
+# Three jobs, on purpose:
 #   build: must pass. Typecheck, the test suite and the production build. The suite
 #           runs with a Postgres service on purpose: eight files assert against a real
 #           database, and before this they skipped in every CI run, so the job was green
@@ -19,18 +13,21 @@ on:
 #           gets its own schema (lib/test-database.ts), so they run concurrently
 #           without reading each other's rows, and REQUIRE_TEST_DATABASE makes a
 #           missing database a failure rather than a skip.
-#   mcp   — must pass. The MCP package's own typecheck and tests, which are the
+#   mcp:  must pass. The MCP package's own typecheck and tests, which are the
 #           only thing enforcing that its tool descriptions keep stating the
 #           Take limits.
-#   eval  — the rubric in eval/ graded against a live, seeded instance. It is
+#   eval:  the rubric in eval/ graded against a live, seeded instance. It is
 #           advisory only for now (continue-on-error) because the score is still
 #           moving while #28 is open: the agent still abstains on every run, so
 #           the Take criterion cannot pass yet. A red eval should inform a
 #           reviewer, not veto a pull request, until that lands.
-#   hourly — the scheduled economics job (#63, #68), on the cron above. It skips
-#           cleanly and exits 0 when its secrets are absent, so an unconfigured
-#           repository has a green job that says what is missing rather than a red
-#           one nobody reads. See README → Scheduled jobs.
+#
+# The economic clock is not here. Snapshots, the settlement sweep and the news
+# briefs run from systemd timers on the host that runs the app
+# (`token-commons-hourly`, `token-commons-agent`); see docs/DEPLOY-VPS.md §4.3.
+# A scheduled CI job doing the same work was removed rather than left green: it
+# skipped without repository secrets, so its badge reported a run that had done
+# nothing. Nothing in this file is on a clock.
 #
 # The environment values below are dummies for the runner only. Nothing here is
 # a real credential, and the workflow must never contain one.
@@ -69,7 +66,7 @@ jobs:
 
       # No environment variables are set here on purpose: a production build that
       # needs a local `.env` is a build that cannot be deployed. If this starts
-      # failing, something began reading a secret at build time — fix that, do
+      # failing, something began reading a secret at build time: fix that, do
       # not paper over it with a dummy value.
       - name: Typecheck
         run: |
@@ -173,63 +170,10 @@ jobs:
             const j = JSON.parse(raw.slice(start));
             const groups = Object.entries(j.groups).map(([g, v]) => `${g} ${v.earned}/${v.possible}`).join(" · ");
             let out = `## Eval ${j.score}% at ${j.head}\n\n${groups}\n\n`;
-            for (const r of j.results) out += `- \`${r.id}\` **${r.status}** — ${r.read}\n`;
+            for (const r of j.results) out += `- \`${r.id}\` **${r.status}**: ${r.read}\n`;
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY || "/dev/stdout", out);
             console.log(out);
           '
-
-  # One hourly job with two steps, deliberately not two jobs: both steps need the same
-  # database, both are cheap, and a second workflow editing this file is a merge conflict
-  # waiting to happen.
-  #
-  # The secrets are read into the environment and never echoed. With none configured both
-  # steps print what is missing and exit 0 — a scheduled job that goes red every hour for
-  # lack of a secret teaches people to ignore it.
-  hourly:
-    name: Hourly snapshots, settlement sweep and news briefs
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    # Only on the clock, or when someone asks for it: the steps write to the configured
-    # database, and a pull request must never do that.
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    env:
-      DATABASE_URL: ${{ secrets.TOKEN_COMMONS_DATABASE_URL }}
-      # A database reached across the internet needs sslmode in that URL. If it uses
-      # verify-ca or verify-full, the CA it verifies against comes from here, because
-      # the runner has no copy of it on disk. See docs/DEPLOY-VPS.md.
-      DATABASE_SSL_CA: ${{ secrets.TOKEN_COMMONS_DATABASE_CA }}
-      COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
-      COINGECKO_PLAN: ${{ secrets.COINGECKO_PLAN }}
-      # The brief writer, on the same variables the agent runner reads. Absent,
-      # the news step still ingests and matches, and says which one is missing.
-      AGENT_MODEL_API_KEY: ${{ secrets.AGENT_MODEL_API_KEY }}
-      AGENT_MODEL_BASE_URL: ${{ secrets.AGENT_MODEL_BASE_URL }}
-      AGENT_MODEL_ID: ${{ secrets.AGENT_MODEL_ID }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      # A settlement up to an hour late is fine. A pool that never settles is not, which
-      # is what this job exists to fix.
-      - name: Capture this hour's market snapshots
-        run: npm run snapshot:all
-
-      - name: Open and settle every due pool
-        run: npm run ledger:sweep
-
-      # Ingest the provider's news, attach it to tokens by the entity map, and
-      # publish a brief only when the model cites the items it was given. Runs
-      # after the snapshots so a brief written in the same hour can read this
-      # hour's stored market figure.
-      - name: Ingest news and write briefs
-        run: npm run news:briefs
 
   # The MCP package is a separate npm project with its own dependencies, its own
   # typecheck and its own test list, so it gets its own job rather than being
