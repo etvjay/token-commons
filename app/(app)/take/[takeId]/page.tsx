@@ -4,7 +4,8 @@ import { HiddenItem } from "@/components/ceramic/hidden-item";
 import { TakePageBody } from "@/components/ceramic/take-page-view";
 import { liveHideFor } from "@/lib/moderation";
 import { REPORT_REASONS, REPORT_REASON_LABEL } from "@/lib/reports";
-import { getTakeAttestation } from "@/lib/attestation-store";
+import { canAccountAttestTake, getTakeAttestation } from "@/lib/attestation-store";
+import { resolveTakeAttestationSigner } from "@/lib/agent-wallet";
 import { marketForToken, priceSeriesForToken } from "@/lib/market";
 import { ledgerForTake } from "@/lib/pool-ledger";
 import { citedTakeIds } from "@/lib/take-page";
@@ -20,6 +21,7 @@ import {
   listEvidence,
   listForks,
   listLaterRevisions,
+  listPaperPositionsForTake,
   parseJsonColumn,
 } from "@/lib/repo";
 import { currentAccountId } from "@/lib/session";
@@ -79,6 +81,7 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
   ]);
 
   const citedTakes = await existingTakeIds(citedTakeIds(evidence));
+  const paperPositions = await listPaperPositionsForTake(take.id);
 
   const baselineParsed = baseline
     ? parseJsonColumn<{ current_price?: number | null }>(baseline.payload_json)
@@ -93,6 +96,14 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
     (take.author_type === "human"
       ? take.author_id === accountId
       : !!authorAgent?.operator_account_id && authorAgent.operator_account_id === accountId);
+
+  // Attesting is the author's own transaction, signed in their own wallet. The
+  // page offers the control only to a viewer the build route would accept, and
+  // only when a verified wallet exists to sign from (#20, #52).
+  const canAttest =
+    !!accountId && (await canAccountAttestTake(take, accountId))
+      ? !!(await resolveTakeAttestationSigner(take)).address
+      : false;
 
   const view = assembleTakePage({
     take,
@@ -114,7 +125,13 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
     laterRevisions,
     ledger,
     attestation,
-    viewer: { accountId, endorsed: viewerEndorsed, canRespondToChallenges },
+    viewer: { accountId, endorsed: viewerEndorsed, canRespondToChallenges, canAttest },
+    paper: {
+      priceUsd: market.payload?.current_price ?? null,
+      retrievedAt: market.retrievedAt,
+      freshness: market.freshness,
+      positions: paperPositions,
+    },
     knownTakeIds: citedTakes,
     market: {
       priceUsd: market.payload?.current_price ?? null,

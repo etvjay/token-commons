@@ -3,6 +3,8 @@ import { DataAttribution } from "@/components/data-attribution";
 import { ChallengeComposer } from "@/components/challenge-composer";
 import { ReportControl, type ReportReasonOption } from "@/components/report-dialog";
 import { ChallengeResponseForm } from "@/components/challenge-response-form";
+import { TakeAttestationAction } from "@/components/take-attestation-card";
+import { TakePaperPositions } from "@/components/paper-positions";
 import { SwapPanel } from "@/components/swap-panel";
 import { TakePool } from "@/components/take-pool";
 import type { SeriesPoint } from "@/lib/ceramic-chart";
@@ -135,6 +137,7 @@ export function TakePageBody({
       </Disclosure>
 
       <Disclosure
+        id="record"
         summary="The objections, the pool and the record"
         count={`${view.disagreement.challenges.length} ${view.disagreement.challenges.length === 1 ? "challenge" : "challenges"}, ${view.disagreement.forks.length} ${view.disagreement.forks.length === 1 ? "fork" : "forks"}, the notional pool and the attestation`}
       >
@@ -142,6 +145,26 @@ export function TakePageBody({
         <ThePool view={view} />
         <TheTrade view={view} />
         <TheAttestation view={view} />
+      </Disclosure>
+
+      {/* A paper position is a simulation, not a trade, so it sits in the main
+          flow beside nothing it could be mistaken for. The token page links here
+          by name, and the fold's summary is the control's label. */}
+      <Disclosure
+        id="paper"
+        summary="Record a paper position on this Take"
+        count={
+          view.paper.positions.length === 0
+            ? "no positions recorded yet, and a position is a simulation rather than a trade"
+            : `${view.paper.positions.length} recorded, ${view.paper.openCount} still open, each a simulation rather than a trade`
+        }
+      >
+        <TakePaperPositions
+          takeId={view.claim.id}
+          symbol={view.token.symbol}
+          paper={view.paper}
+          signedInInitially={view.viewer.signedIn}
+        />
       </Disclosure>
 
       <footer className="cjtk-foot">
@@ -836,8 +859,8 @@ function TheTrade({ view }: { view: TakePageView }) {
           <p className="cjtk-trade-copy">
             This build executes swaps on Solana devnet against one live pool, so there is no route to
             market from {view.token.symbol} on mainnet yet, and this page does not pretend there is
-            one. The devnet venue is open, and a paper position can be recorded from the pool panel
-            above.
+            one. The devnet venue is open, and a paper position on this Take is recorded further down
+            this page, without a wallet and without a transaction.
           </p>
           <Link className="cj-btn cj-btn-ghost cja-btn-sm" href={`/token/solana-devnet/${TEST_MINT_ADDRESS}`}>
             Open the devnet venue
@@ -909,6 +932,10 @@ function TheAttestation({ view }: { view: TakePageView }) {
           recompute it at{" "}
           <a href={`/api/takes/${view.claim.id}/attestation`}>/api/takes/{view.claim.id}/attestation</a>
         </p>
+        {/* The digest above is readable before anything is signed, which is the
+            order the custody rule needs: the reader checks what will be written,
+            then the author's own wallet signs it. */}
+        <TakeAttestationAction takeId={view.claim.id} attestation={a} />
       </div>
     </section>
   );

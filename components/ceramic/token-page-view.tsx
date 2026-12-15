@@ -807,7 +807,7 @@ function NextSection({ view, devnetTrade }: { view: TokenPageView; devnetTrade: 
               {view.next.readTake ? (
                 <Link
                   className="cj-btn cj-btn-ghost cja-btn-sm"
-                  href={`/take/${view.next.readTake.id}#trade`}
+                  href={`/take/${view.next.readTake.id}#paper`}
                 >
                   Record a paper position on a Take
                 </Link>
