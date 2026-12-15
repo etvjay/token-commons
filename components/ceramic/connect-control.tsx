@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { abbreviateAddr } from "@/lib/format";
 import {
   APP_WALLET_NETWORK,
+  MOBILE_SESSION_NOTE,
   clearSessionFlag,
+  connectPlan,
   describeConnectFailure,
   installUrl,
   runWalletConnect,
@@ -13,6 +15,7 @@ import {
   stageLabel,
   type ConnectFailure,
   type ConnectOutcome,
+  type ConnectPlan,
   type ConnectStage,
   type SessionInfo,
 } from "@/lib/wallet-connect";
@@ -47,6 +50,50 @@ interface WalletSignInState {
   disconnect: () => Promise<void>;
   dismiss: () => void;
   busy: boolean;
+}
+
+/**
+ * What this browser should offer when it has no provider.
+ *
+ * The device is read after mount, never during the server render: a page that
+ * guessed "mobile" from a header would be wrong exactly where it mattered. Until
+ * both the user agent and the target URL are known, the control keeps showing
+ * its reading placeholder rather than a link it might have to take back.
+ */
+function useConnectPlan(providerPresent: boolean | null): ConnectPlan | null {
+  const [target, setTarget] = useState<string | null>(null);
+  const [userAgent, setUserAgent] = useState<string | null>(null);
+  const [touchPoints, setTouchPoints] = useState<number | null>(null);
+
+  useEffect(() => {
+    setTarget(window.location.href);
+    setUserAgent(navigator.userAgent);
+    setTouchPoints(typeof navigator.maxTouchPoints === "number" ? navigator.maxTouchPoints : null);
+  }, []);
+
+  if (providerPresent !== false || !target) return null;
+  return connectPlan({ hasProvider: false, userAgent, dappUrl: target, touchPoints });
+}
+
+/** The two wallet-browser links, as a row a phone can tap. */
+function WalletBrowserLinks({ plan }: { plan: Extract<ConnectPlan, { kind: "wallet_browser" }> }) {
+  return (
+    <span className="cja-wallet-browse">
+      <span className="cja-wallet-lead">Open in</span>
+      {plan.links.map((link) => (
+        <a
+          key={link.id}
+          className="cja-wallet-link"
+          href={link.href}
+          target="_blank"
+          rel="noreferrer noopener"
+          title={`Open Token Commons inside ${link.label}, where the wallet can sign you in`}
+        >
+          {link.label}
+        </a>
+      ))}
+    </span>
+  );
 }
 
 /** Does this browser expose a wallet? Re-checked once, for late injection. */
@@ -225,6 +272,7 @@ export function WalletControl() {
   });
 
   const { phase, stage, failure, session, providerPresent } = state;
+  const plan = useConnectPlan(providerPresent);
 
   useEffect(() => {
     if (phase === "connected" && !firstRun) confirmed.current?.focus({ preventScroll: true });
@@ -279,7 +327,9 @@ export function WalletControl() {
         </span>
       ) : null}
 
-      {copy?.action === "install" || (providerPresent === false && !failure) ? (
+      {plan?.kind === "wallet_browser" ? (
+        <WalletBrowserLinks plan={plan} />
+      ) : copy?.action === "install" || (providerPresent === false && !failure) ? (
         <a
           className="cja-wallet-link"
           href={installUrl()}
@@ -335,6 +385,7 @@ export function ConnectPanel({
   });
   const { phase, stage, failure, session, providerPresent, busy } = state;
   const copy = failure ? describeConnectFailure(failure) : null;
+  const plan = useConnectPlan(providerPresent);
 
   useEffect(() => {
     if (phase === "connected") confirmed.current?.focus({ preventScroll: true });
@@ -365,6 +416,20 @@ export function ConnectPanel({
           <button type="button" className="cj-btn cj-btn-ghost cja-btn-sm" onClick={state.disconnect} disabled={busy}>
             {busy ? "Ending the session" : "End the session"}
           </button>
+        ) : plan?.kind === "wallet_browser" ? (
+          <>
+            {plan.links.map((link) => (
+              <a
+                key={link.id}
+                className="cj-btn cj-btn-primary cja-btn-sm"
+                href={link.href}
+                target="_blank"
+                rel="noreferrer noopener"
+              >
+                Open in {link.label}
+              </a>
+            ))}
+          </>
         ) : copy?.action === "install" || (providerPresent === false && !copy) ? (
           <a className="cj-btn cj-btn-primary cja-btn-sm" href={installUrl()} target="_blank" rel="noreferrer noopener">
             Install Phantom
@@ -410,13 +475,20 @@ export function ConnectPanel({
         ) : null}
       </div>
 
-      {phase !== "connected" && (providerPresent === false || copy?.action === "install") ? (
+      {phase !== "connected" && plan?.kind === "wallet_browser" ? (
+        <p className="cjc-foot">
+          A phone browser cannot see a wallet extension, so this build offers the wallet&apos;s own browser
+          instead. {MOBILE_SESSION_NOTE}
+        </p>
+      ) : null}
+
+      {phase !== "connected" && plan?.kind !== "wallet_browser" && (providerPresent === false || copy?.action === "install") ? (
         <p className="cjc-foot">
           No wallet installed? Phantom is at{" "}
           <a href={installUrl()} target="_blank" rel="noreferrer noopener">
             phantom.app/download
           </a>
-          . A mobile wallet&apos;s own browser works the same way.
+          .
         </p>
       ) : null}
     </div>
