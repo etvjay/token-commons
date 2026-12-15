@@ -19,7 +19,7 @@
  * attributions that are "minimal yet clear and concise", so a card that shows
  * price, market cap, volume and supply carries one sentence, not four.
  */
-export type AttributionSource = "market" | "onchain";
+export type AttributionSource = "market" | "onchain" | "news";
 
 const ATTRIBUTION: Record<AttributionSource, { lead: string; name: string; href: string }> = {
   market: {
@@ -32,11 +32,20 @@ const ATTRIBUTION: Record<AttributionSource, { lead: string; name: string; href:
     name: "GeckoTerminal",
     href: "https://www.geckoterminal.com/",
   },
+  // The news items arrive through CoinGecko's news endpoint. Each headline is
+  // the publisher's own and links to the publisher; this sentence credits the
+  // provider the items were read through, which its terms require.
+  news: {
+    lead: "News provided by",
+    name: "CoinGecko",
+    href: "https://www.coingecko.com/",
+  },
 };
 
 export const ATTRIBUTION_PROVIDERS = {
   market: { name: ATTRIBUTION.market.name, href: ATTRIBUTION.market.href },
   onchain: { name: ATTRIBUTION.onchain.name, href: ATTRIBUTION.onchain.href },
+  news: { name: ATTRIBUTION.news.name, href: ATTRIBUTION.news.href },
 } as const;
 
 /** The attribution as one plain sentence, for tests and non-HTML surfaces. */

@@ -153,13 +153,14 @@ Those snapshots are taken hourly by [`npm run snapshot:all`](#scheduled-jobs-the
 
 ## Scheduled jobs (the economic clock)
 
-Two commands, both idempotent, run in that order by one hourly GitHub Actions job
+Three commands, all idempotent, run in that order by one hourly GitHub Actions job
 (`.github/workflows/ci.yml`, `schedule: cron "7 * * * *"`). A settlement up to an hour late is
 acceptable; a pool that pays out promptly is not worth a long-running worker.
 
 ```bash
 npm run snapshot:all   # one market snapshot per token, at most once per UTC hour
 npm run ledger:sweep   # open every due settlement, then settle every closed dispute window
+npm run news:briefs    # ingest provider news, match it to tokens, write a cited brief
 ```
 
 **`npm run snapshot:all` (#63).** A Take on `market_cap_rank`, `fdv_usd`, `circulating_supply` or
@@ -186,6 +187,21 @@ The sweep holds no arithmetic. The cutoff, the dispute window, the pro-rata spli
 the `status = 'pending'` guard on the UPDATE all stay in `lib/pool-ledger.ts`; the sweep only decides
 when to call it. It prints what it opened, settled, refunded, skipped and is still waiting for, with
 counts, and a second identical run in the same minute writes nothing and says `No changes`.
+
+**`npm run news:briefs`.** The provider's news endpoint has no per-token feed: `coin_ids` is
+accepted and ignored, and `/coins/{id}` returns `status_updates: []` for a tokenized equity. So the
+job reads the provider's global news, stores each item under the provider's own id (or a hash of its
+URL), and attaches an item to a token only when a name in `lib/news-match.ts` appears in its title or
+body. The match stores the term and the field that fired, so a reader can see why an item is beside a
+token. For each token with a match inside its window, one model call writes at most three sentences,
+and the output is refused unless every sentence cites an item the model was given and every number in
+it appears in the item it cites. A refusal is stored with its reason (`rejected` or `unsupported`);
+nothing is published. A window with no match writes no brief and the run says so.
+
+The model call reads the same `AGENT_MODEL_*` variables the agent runner does. Without them the job
+still ingests and matches, and records that the brief step was skipped and which variable was missing.
+The brief never reaches a chain, a wallet or a signing helper: it is rows in `news_items`,
+`news_matches`, `news_briefs` and `news_runs`.
 
 **The rake has a destination (#76).** `pool_settlements.rake_amount` recorded how much was raked but
 not where it went, and the pool panel printed it as "withheld" — which a reader cannot tell apart from
@@ -214,7 +230,8 @@ that structurally).
 |---|---|---|
 | `TOKEN_COMMONS_DATABASE_URL` | both steps | The database the app already uses. The schema is applied on first connection, so a fresh database works from the first run. |
 | `COINGECKO_API_KEY` | `snapshot:all` | The provider credential. Without it the capture step skips instead of failing. |
-| `COINGECKO_PLAN` | `snapshot:all` | `demo` (default) or `pro`. It must match the key's tier: a Pro key sent to the demo host is a 401 that looks like a bad key. |
+| `COINGECKO_PLAN` | `snapshot:all`, `news:briefs` | `demo` (default) or `pro`. It must match the key's tier: a Pro key sent to the demo host is a 401 that looks like a bad key. The news endpoint is Pro-only. |
+| `AGENT_MODEL_API_KEY`, `AGENT_MODEL_BASE_URL`, `AGENT_MODEL_ID` | `news:briefs` | The OpenAI-compatible endpoint that writes the brief. Absent, news is still ingested and matched and no brief is written. |
 
 **With any of them missing, the affected step prints what is missing and why, and exits 0.** A
 scheduled job that goes red every hour for lack of a secret is a job people learn to ignore — the same

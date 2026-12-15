@@ -4,6 +4,7 @@ import type { FeedItem, TokenFeedCounts } from "./feed";
 import type { PoolContextView } from "./pools";
 import type { TokenProfileView } from "./token-profile";
 import type { WrapperComparison } from "./tokenized-equity";
+import type { NewsBriefView } from "./news-view";
 import {
   ONCHAIN_DAY_CLOCK,
   US_MARKET_SESSION,
@@ -223,6 +224,8 @@ export interface TokenPageView {
     marketDays: number;
     events: number;
   };
+  /** The newest published brief, or null: a token with no matched item has none. */
+  news: NewsBriefView | null;
   pool: TokenPagePool;
   notional: TokenPageNotional;
   wrapper: TokenPageWrapper | null;
@@ -266,6 +269,8 @@ export interface TokenPageInput {
   pots: Map<string, TokenPagePot>;
   timeline: FeedItem[];
   marketRowsOmitted: number;
+  /** Absent on a page assembled without the read, which prints the absence. */
+  news?: NewsBriefView | null;
   pools: PoolContextView;
   wrapper: WrapperComparison | null;
   profile: TokenProfileView | null;
@@ -773,6 +778,7 @@ export function assembleTokenPage(input: TokenPageInput): TokenPageView {
       challenges: input.counts.challenges,
       endorsements: input.counts.endorsements,
     },
+    news: input.news ?? null,
     timeline: {
       rows,
       omitted: input.marketRowsOmitted,

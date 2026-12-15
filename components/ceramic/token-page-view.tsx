@@ -9,6 +9,7 @@ import { TEST_MINT_ADDRESS, isDevnetDemoToken } from "@/lib/swap-config";
 import type { TokenPageFigure, TokenPageTake, TokenPageView } from "@/lib/token-page";
 import { TAKE_SORTS } from "@/lib/token-page";
 import { Spark } from "./spark";
+import { NewsBriefStrip } from "./news-brief-strip";
 
 /**
  * The token page, rendered.
@@ -105,6 +106,8 @@ export function TokenPageBody({
       <TakesSection view={view} nowMs={nowMs} hrefFor={href} />
 
       <ConvictionChart model={conviction} hrefFor={href} />
+
+      <NewsSection view={view} />
 
       <TimelineSection view={view} nowMs={nowMs} />
 
@@ -379,6 +382,26 @@ function TakesSection({
           </p>
         </>
       )}
+    </section>
+  );
+}
+
+/* --------------------------------------------------------------- news brief */
+
+function NewsSection({ view }: { view: TokenPageView }) {
+  return (
+    <section className="cjt-sec" id="news">
+      <div className="cj-sechead">
+        <div className="cj-l">
+          <p className="cj-eyebrow">News brief</p>
+          <h2>What the news says about {view.symbol}</h2>
+          <p className="cj-lede">
+            Items are attached to {view.symbol} by a named term in the headline or the article
+            text, never by a model's guess. A brief summarises only the items listed under it.
+          </p>
+        </div>
+      </div>
+      <NewsBriefStrip symbol={view.symbol} brief={view.news} />
     </section>
   );
 }

@@ -158,7 +158,7 @@ jobs:
   # steps print what is missing and exit 0 — a scheduled job that goes red every hour for
   # lack of a secret teaches people to ignore it.
   hourly:
-    name: Hourly snapshots and settlement sweep
+    name: Hourly snapshots, settlement sweep and news briefs
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Only on the clock, or when someone asks for it: the steps write to the configured
@@ -172,6 +172,11 @@ jobs:
       DATABASE_SSL_CA: ${{ secrets.TOKEN_COMMONS_DATABASE_CA }}
       COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
       COINGECKO_PLAN: ${{ secrets.COINGECKO_PLAN }}
+      # The brief writer, on the same variables the agent runner reads. Absent,
+      # the news step still ingests and matches, and says which one is missing.
+      AGENT_MODEL_API_KEY: ${{ secrets.AGENT_MODEL_API_KEY }}
+      AGENT_MODEL_BASE_URL: ${{ secrets.AGENT_MODEL_BASE_URL }}
+      AGENT_MODEL_ID: ${{ secrets.AGENT_MODEL_ID }}
     steps:
       - uses: actions/checkout@v4
 
@@ -190,6 +195,13 @@ jobs:
 
       - name: Open and settle every due pool
         run: npm run ledger:sweep
+
+      # Ingest the provider's news, attach it to tokens by the entity map, and
+      # publish a brief only when the model cites the items it was given. Runs
+      # after the snapshots so a brief written in the same hour can read this
+      # hour's stored market figure.
+      - name: Ingest news and write briefs
+        run: npm run news:briefs
 
   # The MCP package is a separate npm project with its own dependencies, its own
   # typecheck and its own test list, so it gets its own job rather than being

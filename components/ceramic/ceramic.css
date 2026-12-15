@@ -7735,3 +7735,130 @@ a.cjt-row-head:hover {
     font-size: 20px;
   }
 }
+
+/* ---- news briefs -------------------------------------------------------- */
+/* A brief is a summary with its receipts: the model's sentences first, then
+   what it is and which items it rests on. The label is not fine print it can
+   drop; it sits directly under the text, above the sources. */
+.ceramic .cjbr-brief {
+  padding: 26px 30px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ceramic .cjbr-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.ceramic .cjbr-token {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+  text-decoration: none;
+  border-bottom: 1px solid var(--hair);
+}
+
+.ceramic .cjbr-token:hover {
+  border-color: var(--ink);
+}
+
+.ceramic .cjbr-window {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  color: var(--ink-3);
+}
+
+.ceramic .cjbr-body {
+  font-family: var(--serif);
+  font-size: 20px;
+  line-height: 1.5;
+  letter-spacing: -0.005em;
+  color: var(--ink);
+  max-width: 68ch;
+}
+
+.ceramic .cjbr-label {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-3);
+  border-left: 2px solid var(--hair);
+  padding-left: 10px;
+  max-width: 62ch;
+}
+
+.ceramic .cjbr-sources {
+  list-style: none;
+  margin: 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--hair);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ceramic .cjbr-sources li {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ceramic .cjbr-sources a {
+  font-size: 13.5px;
+  color: var(--ink);
+  text-decoration: none;
+  border-bottom: 1px solid var(--hair);
+  align-self: flex-start;
+}
+
+.ceramic .cjbr-sources a:hover {
+  border-color: var(--ink);
+}
+
+.ceramic .cjbr-src-meta {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  color: var(--ink-3);
+}
+
+.ceramic .cjbr-why {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.ceramic .cjbr-void {
+  font-size: 11.5px;
+  color: var(--neg);
+}
+
+.ceramic .cjbr-feed {
+  padding: 28px 0 8px;
+}
+
+.ceramic .cjbr-feed-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+}
+
+@media (max-width: 760px) {
+  .ceramic .cjbr-brief {
+    padding: 20px 18px;
+  }
+  .ceramic .cjbr-body {
+    font-size: 17.5px;
+  }
+  .ceramic .cjbr-feed-list {
+    grid-template-columns: 1fr;
+  }
+}

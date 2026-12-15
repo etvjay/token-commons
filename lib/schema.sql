@@ -165,6 +165,69 @@ CREATE TABLE IF NOT EXISTS news_source_health (
   checked_at      timestamptz NOT NULL DEFAULT now()
 );
 
+-- Provider news, matched to tokens by a fixed entity map, and the model-written
+-- briefs that cite them.
+--
+-- `news_items` is the ingest record: one row per provider item, keyed by the
+-- provider's own id (or a hash of the URL), so running the ingest twice writes
+-- nothing twice. `news_matches` records which term attached an item to a token,
+-- because a reader is entitled to see why it is there. `news_briefs` keeps the
+-- model's output with the ids it used, and keeps refusals too: a refused brief
+-- is evidence that the check ran, not something to throw away.
+CREATE TABLE IF NOT EXISTS news_items (
+  id               text PRIMARY KEY,
+  provider         text NOT NULL,
+  publisher        text NOT NULL,
+  title            text NOT NULL,
+  body             text NOT NULL DEFAULT '',
+  url              text NOT NULL,
+  published_at     timestamptz,
+  retrieved_at     timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_news_items_published
+  ON news_items(published_at DESC);
+
+CREATE TABLE IF NOT EXISTS news_matches (
+  item_id          text NOT NULL REFERENCES news_items(id) ON DELETE CASCADE,
+  token_id         text NOT NULL REFERENCES tokens(id) ON DELETE CASCADE,
+  matched_term     text NOT NULL,
+  matched_field    text NOT NULL CHECK (matched_field IN ('title', 'body')),
+  matched_at       timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (item_id, token_id)
+);
+CREATE INDEX IF NOT EXISTS idx_news_matches_token
+  ON news_matches(token_id, matched_at DESC);
+
+CREATE TABLE IF NOT EXISTS news_briefs (
+  id               text PRIMARY KEY,
+  token_id         text NOT NULL REFERENCES tokens(id) ON DELETE CASCADE,
+  status           text NOT NULL CHECK (status IN ('published', 'rejected', 'unsupported')),
+  reason           text,
+  model            text NOT NULL,
+  window_start     timestamptz NOT NULL,
+  window_end       timestamptz NOT NULL,
+  written_at       timestamptz NOT NULL DEFAULT now(),
+  body             text,
+  cited_item_ids   jsonb NOT NULL DEFAULT '[]'::jsonb
+);
+CREATE INDEX IF NOT EXISTS idx_news_briefs_token
+  ON news_briefs(token_id, window_end DESC);
+CREATE INDEX IF NOT EXISTS idx_news_briefs_status
+  ON news_briefs(status, written_at DESC);
+
+CREATE TABLE IF NOT EXISTS news_runs (
+  id               text PRIMARY KEY,
+  started_at       timestamptz NOT NULL,
+  finished_at      timestamptz,
+  status           text NOT NULL,
+  items_fetched    integer NOT NULL DEFAULT 0,
+  items_new        integer NOT NULL DEFAULT 0,
+  matches_new      integer NOT NULL DEFAULT 0,
+  briefs_published integer NOT NULL DEFAULT 0,
+  briefs_refused   integer NOT NULL DEFAULT 0,
+  note             text
+);
+
 CREATE TABLE IF NOT EXISTS takes (
   id                            text PRIMARY KEY,
   token_id                      text NOT NULL REFERENCES tokens(id) ON DELETE CASCADE,
