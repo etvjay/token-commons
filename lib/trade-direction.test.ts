@@ -71,14 +71,27 @@ test("no client component source under components/ contains the word 'short'", (
   }
 });
 
-test("token page consumes buildTokenFeed, getCachedTokenProfile, and TokenFeedSurface (#21)", () => {
+/**
+ * The token page is one surface: about, a timeline across several kinds, a
+ * discussion, and a trade entry point (#21). It was rebuilt onto the ceramic
+ * shell in page two, so the surface is now `TokenPageBody`, which renders those
+ * regions from a view model instead of mounting the older `TokenFeedSurface`.
+ * The substance is what this test holds: one route that reads the real feed,
+ * reads the cached profile, and never splits events into their own block.
+ */
+test("token page consumes buildTokenFeed, getCachedTokenProfile, and one unified surface (#21)", () => {
   const pagePath = path.join(process.cwd(), "app", "(app)", "token", "[network]", "[address]", "page.tsx");
   const src = fs.readFileSync(pagePath, "utf8");
   assert.match(src, /\bbuildTokenFeed\b/, "token page must consume buildTokenFeed (#21)");
   assert.match(src, /\bgetCachedTokenProfile\b/, "token page must read cached token profile (#15)");
-  assert.match(src, /\bTokenFeedSurface\b/, "token page must mount TokenFeedSurface (#21)");
+  assert.match(src, /\bTokenPageBody\b/, "token page must mount its one surface (#21)");
   assert.doesNotMatch(src, /\bEventFeed\b/, "token page must not render a separated EventFeed block");
   assert.doesNotMatch(src, /\bshort\b/i, "token page must not contain the word 'short'");
+
+  const body = fs.readFileSync(path.join(process.cwd(), "components", "ceramic", "token-page-view.tsx"), "utf8");
+  for (const region of [/<h2>Timeline<\/h2>/, /<h2>Discussion<\/h2>/, /<h3 className="cjt-trade-h">Spot trade<\/h3>/, /<h2>About \{view\.symbol\}<\/h2>/]) {
+    assert.match(body, region, `the surface must render ${region}`);
+  }
 });
 
 test("all interactive trade-prefill surfaces import direction() from lib/trade-direction (#19, #21)", () => {

@@ -10,7 +10,7 @@
  * Adding a route here is the last step of rebuilding it. Until then the route
  * keeps the theme it shipped with, unchanged.
  */
-export const CERAMIC_SHELL_ROUTES = ["/tokens"] as const;
+export const CERAMIC_SHELL_ROUTES = ["/tokens", "/token"] as const;
 
 /** A page in the shell, which is what makes `/tokens?klass=crypto` still the shell. */
 export function usesCeramicShell(pathname: string | null | undefined): boolean {

@@ -395,12 +395,16 @@ test("no copy claims custody, a guaranteed outcome or a share price", () => {
 
 /* ------------------------------------------------------- the shell and the page */
 
-test("the shell applies to /tokens and to nothing that has not been rebuilt", () => {
-  assert.deepEqual([...CERAMIC_SHELL_ROUTES], ["/tokens"]);
+test("the shell applies to the rebuilt pages and to nothing that has not been rebuilt", () => {
+  // Page one is the feed, page two the token record. Every other interior route
+  // still wears the chrome it shipped with.
+  assert.deepEqual([...CERAMIC_SHELL_ROUTES], ["/tokens", "/token"]);
   assert.equal(usesCeramicShell("/tokens"), true);
   assert.equal(usesCeramicShell("/tokens/"), true);
+  assert.equal(usesCeramicShell("/token/solana-mainnet-beta/x"), true);
   assert.equal(usesCeramicShell("/vault"), false);
-  assert.equal(usesCeramicShell("/token/solana-mainnet-beta/x"), false);
+  assert.equal(usesCeramicShell("/take/t1"), false);
+  assert.equal(usesCeramicShell("/wallet"), false);
   assert.equal(usesCeramicShell(null), false);
 });
 
@@ -455,27 +459,12 @@ test("the page mounts both attributions and the real wallet control", () => {
   assert.match(header, /<WalletControl \/>/);
 });
 
-test("the new interior sources carry no em dash", () => {
-  const files = [
-    "lib/token-index.ts",
-    "lib/shell-routes.ts",
-    "app/(app)/tokens/page.tsx",
-    "app/(app)/layout.tsx",
-    "components/chrome-gate.tsx",
-    "components/ceramic/app-shell.tsx",
-    "components/ceramic/app-header.tsx",
-    "components/ceramic/app-footer.tsx",
-    "components/ceramic/section-rail.tsx",
-    "components/ceramic/rail-disclosure.tsx",
-    "components/ceramic/wallet-control.tsx",
-    "components/ceramic/token-index-view.tsx",
-  ];
-  const offenders = files
-    .map((file) => {
-      const text = readFileSync(join(process.cwd(), file), "utf8");
-      const line = text.split("\n").findIndex((l) => EM_DASH.test(l));
-      return line === -1 ? null : `${file}:${line + 1}`;
-    })
-    .filter((x): x is string => x !== null);
-  assert.deepEqual(offenders, [], `em dash in: ${offenders.join(", ")}`);
-});
+/**
+ * Page one's source list lived here and named twelve files by hand. Page two
+ * proved the list was the bug: a page could carry a dash and the guard still
+ * passed, because nobody had added its files. The scan now derives its file set
+ * from `CERAMIC_SHELL_ROUTES` and walks every import, so it is in
+ * `lib/shell-copy.test.ts` and covers every route in the shell, this one
+ * included.
+ */
+

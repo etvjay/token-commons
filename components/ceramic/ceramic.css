@@ -3403,3 +3403,950 @@ body:has(.ceramic) {
   color: var(--ink-3);
   max-width: 86ch;
 }
+
+/* ============================================================================
+   the token page
+   ----------------------------------------------------------------------------
+   Page two of the interior rebuild. Nothing here declares a second material:
+   every surface in this block is `.cj-card`, `.cj-dark`, `.cj-btn` or a token
+   from the top of this file, placed. The `cjt-` prefix keeps these names out of
+   the index's namespace (`cja-`) and the landing page's (`cj-`), so no rule
+   below can restyle another page.
+
+   The one shape rule from page one still holds. The page gets one dark object,
+   and it is the figure that decides whether an exit exists: the deepest stored
+   pool. On the devnet demo token the trade panel takes that slot instead,
+   because there the open question is whether a swap can run at all.
+   ========================================================================== */
+
+.ceramic .cjt {
+  display: flex;
+  flex-direction: column;
+}
+
+/* An in-page link to a heading lands below the sticky bar, never under it. */
+.ceramic [id] {
+  scroll-margin-top: 96px;
+}
+
+.ceramic .cjt-tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+.ceramic .cjt-mono {
+  font-family: var(--mono);
+}
+
+.ceramic .cjt-up {
+  color: var(--pos);
+}
+
+.ceramic .cjt-down {
+  color: var(--neg);
+}
+
+.ceramic .cjt-h1-name {
+  margin-left: 16px;
+  font-family: var(--sans);
+  font-size: 0.42em;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--ink-2);
+}
+
+.ceramic .cjt-sec {
+  padding-top: 68px;
+  /* An in-page link to a section lands below the sticky header, not under it. */
+  scroll-margin-top: 96px;
+}
+
+.ceramic .cjt-sec > .cj-sechead {
+  margin-bottom: 26px;
+}
+
+.ceramic .cjt-sec h2 {
+  font-family: var(--serif);
+  font-size: 30px;
+  line-height: 1.16;
+  letter-spacing: -0.012em;
+  font-weight: 500;
+  max-width: 26ch;
+  margin-top: 12px;
+}
+
+.ceramic .cjt-note {
+  margin-top: 18px;
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1.75;
+  letter-spacing: 0.03em;
+  color: var(--ink-2);
+  max-width: 92ch;
+}
+
+/* ---- the market read ---------------------------------------------------- */
+.ceramic .cjt-read {
+  margin-top: 24px;
+  padding: 30px 32px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.ceramic .cjt-read-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 30px;
+  align-items: start;
+}
+
+.ceramic .cjt-quote {
+  font-family: var(--serif);
+  font-size: 52px;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-weight: 500;
+  margin: 12px 0 10px;
+}
+
+.ceramic .cjt-quote-absent {
+  font-family: var(--sans);
+  font-size: 22px;
+  letter-spacing: 0;
+  color: var(--ink-2);
+}
+
+.ceramic .cjt-mint {
+  font-size: 10.5px;
+  color: var(--ink-3);
+  word-break: break-all;
+  max-width: 46ch;
+}
+
+.ceramic .cjt-pair {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+.ceramic .cjt-deltas {
+  display: flex;
+  gap: 26px;
+}
+
+.ceramic .cjt-delta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 116px;
+}
+
+.ceramic .cjt-delta-v {
+  font-family: var(--serif);
+  font-size: 24px;
+  font-weight: 500;
+}
+
+.ceramic .cjt-absentline {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-2);
+  max-width: 76ch;
+  padding: 12px 14px;
+  border-radius: var(--r-12);
+  background: var(--surface-inset);
+  border: 1px solid var(--hair);
+}
+
+.ceramic .cjt-figs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px 26px;
+  padding-top: 20px;
+  border-top: 1px solid var(--hair);
+}
+
+.ceramic .cjt-fig {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ceramic .cjt-fig-k {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.ceramic .cjt-fig-v {
+  font-family: var(--serif);
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.ceramic .cjt-fig-absent {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+
+.ceramic .cjt-fig-w {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--ink-3);
+}
+
+.ceramic .cjt-fig-clock {
+  font-size: 9px;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  color: var(--ink-3);
+}
+
+.ceramic .cjt-spark {
+  color: var(--acid);
+  max-width: 640px;
+}
+
+.ceramic .cjt-read-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hair);
+}
+
+.ceramic .cjt-src {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  line-height: 1.7;
+  letter-spacing: 0.03em;
+  color: var(--ink-3);
+}
+
+.ceramic .cjt-sessions {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  max-width: 84ch;
+}
+
+/* ---- the Takes ---------------------------------------------------------- */
+.ceramic .cjt-takes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+}
+
+.ceramic .cjt-take .cj-title {
+  font-size: 21px;
+}
+
+.ceramic .cjt-author {
+  margin: 10px 0 0;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.ceramic .cjt-eval {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0 24px 12px;
+  padding: 9px 12px;
+  border-radius: var(--r-8);
+  background: var(--surface-inset);
+  border: 1px solid var(--hair);
+}
+
+.ceramic .cjt-eval-k {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+.ceramic .cjt-eval[data-state="met"] .cjt-eval-k {
+  color: var(--pos);
+}
+
+.ceramic .cjt-eval[data-state="not_met"] .cjt-eval-k {
+  color: var(--neg);
+}
+
+.ceramic .cjt-eval-d {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+
+.ceramic .cjt-notional-label {
+  margin: 0 24px 12px;
+  font-size: 8.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
+}
+
+.ceramic .cjt-void {
+  padding: 30px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.ceramic .cjt-void h3 {
+  font-family: var(--serif);
+  font-size: 23px;
+  font-weight: 500;
+  line-height: 1.25;
+  max-width: 34ch;
+}
+
+.ceramic .cjt-void p {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-2);
+  max-width: 66ch;
+}
+
+/* ---- the record --------------------------------------------------------- */
+.ceramic .cjt-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--r-card);
+  background: var(--card-fill);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: var(--stack);
+  overflow: hidden;
+}
+
+.ceramic .cjt-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 18px 24px 16px;
+}
+
+.ceramic .cjt-row + .cjt-row {
+  border-top: 1px solid var(--hair);
+}
+
+.ceramic .cjt-row-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ceramic .cjt-time {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+  min-width: 62px;
+}
+
+.ceramic .cjt-kind {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  padding: 3px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--hair);
+  background: var(--surface-inset);
+}
+
+.ceramic .cjt-row[data-kind="take"] .cjt-kind,
+.ceramic .cjt-row[data-kind="fork"] .cjt-kind {
+  border-color: rgba(36, 53, 67, 0.28);
+  color: var(--acid);
+}
+
+.ceramic .cjt-tag {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.ceramic .cjt-row-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ceramic .cjt-row-head {
+  font-family: var(--serif);
+  font-size: 16.5px;
+  line-height: 1.35;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+a.cjt-row-head:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ceramic .cjt-row-detail {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  max-width: 88ch;
+}
+
+.ceramic .cjt-row-src {
+  font-size: 9px;
+  line-height: 1.6;
+  letter-spacing: 0.03em;
+  color: var(--ink-3);
+}
+
+/* ---- the pool ----------------------------------------------------------- */
+.ceramic .cjt-pool {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+  align-items: start;
+}
+
+.ceramic .cjt-pool-fig,
+.ceramic .cjt-notional {
+  padding: 26px 28px 24px;
+}
+
+.ceramic .cjt-pool-k {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.ceramic .cj-dark .cjt-pool-k {
+  color: rgba(255, 255, 255, 0.66);
+}
+
+.ceramic .cjt-pool-v {
+  margin-top: 12px;
+  font-family: var(--serif);
+  font-size: 38px;
+  line-height: 1.05;
+  letter-spacing: -0.015em;
+  font-weight: 500;
+}
+
+.ceramic .cjt-unit {
+  margin-left: 8px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: inherit;
+  opacity: 0.72;
+}
+
+.ceramic .cjt-pool-sub {
+  margin-top: 8px;
+  font-size: 13px;
+  color: inherit;
+}
+
+.ceramic .cjt-pool-line {
+  margin-top: 10px;
+  font-size: 12px;
+  color: inherit;
+  opacity: 0.9;
+}
+
+.ceramic .cjt-pool-absent {
+  margin-top: 12px;
+  font-family: var(--sans);
+  font-size: 19px;
+  line-height: 1.3;
+  font-weight: 500;
+  color: inherit;
+}
+
+.ceramic .cjt-pool-foot {
+  margin-top: 14px;
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1.7;
+  letter-spacing: 0.03em;
+  color: var(--ink-3);
+}
+
+.ceramic .cj-dark .cjt-pool-foot {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.ceramic .cjt-notional .cjt-notional-label {
+  margin: 12px 0 14px;
+}
+
+.ceramic .cjt-notional .cj-btn {
+  margin-top: 4px;
+}
+
+/* ---- wrapper comparison ------------------------------------------------- */
+.ceramic .cjt-wrapper {
+  padding: 26px 30px 24px;
+}
+
+.ceramic .cjt-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.ceramic .cjt-table th,
+.ceramic .cjt-table td {
+  padding: 11px 12px 11px 0;
+  border-bottom: 1px solid var(--hair);
+  font-size: 13px;
+  vertical-align: baseline;
+}
+
+.ceramic .cjt-table thead th {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  font-weight: 400;
+  border-bottom: 1px solid var(--hair-2);
+}
+
+.ceramic .cjt-table tbody th {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.ceramic .cjt-table td.cjt-absent {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+.ceramic .cjt-table td.cjt-mono {
+  font-size: 10px;
+  color: var(--ink-3);
+}
+
+.ceramic .cjt-wrapper-sentence {
+  margin-top: 14px;
+  font-family: var(--serif);
+  font-size: 17px;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.ceramic .cjt-wrapper-note {
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--ink-2);
+  max-width: 88ch;
+}
+
+.ceramic .cjt-wrapper-note.cjt-mono {
+  font-size: 9.5px;
+  letter-spacing: 0.03em;
+  color: var(--ink-3);
+}
+
+/* ---- about -------------------------------------------------------------- */
+.ceramic .cjt-about {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 22px;
+  align-items: start;
+}
+
+.ceramic .cjt-facts {
+  margin: 0;
+  padding: 22px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.ceramic .cjt-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--hair);
+}
+
+.ceramic .cjt-fact:last-child {
+  border-bottom: 0;
+}
+
+.ceramic .cjt-fact dt {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.ceramic .cjt-fact dd {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+
+.ceramic .cjt-break {
+  word-break: break-all;
+  font-size: 11px;
+}
+
+.ceramic .cjt-facts-in {
+  padding: 6px 0 0;
+}
+
+.ceramic .cjt-profile {
+  padding: 26px 28px;
+}
+
+.ceramic .cjt-profile-text {
+  margin-top: 12px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-2);
+}
+
+.ceramic .cjt-profile-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 14px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
+.ceramic .cjt-profile-links a {
+  color: var(--acid);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ---- discussion --------------------------------------------------------- */
+.ceramic .cjt-disc {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ceramic .cjt-disc-row {
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ceramic .cjt-disc-meta {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.ceramic .cjt-disc-meta a {
+  color: var(--acid);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ceramic .cjt-disc-body {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink);
+  max-width: 84ch;
+}
+
+.ceramic .cjt-disc-reply {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  padding: 10px 12px;
+  border-radius: var(--r-8);
+  background: var(--surface-inset);
+  border: 1px solid var(--hair);
+  max-width: 84ch;
+}
+
+.ceramic .cjt-disc-reply-k {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  margin-right: 8px;
+}
+
+/* ---- next --------------------------------------------------------------- */
+.ceramic .cjt-next {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 22px;
+  align-items: start;
+}
+
+.ceramic .cjt-next-card {
+  padding: 24px 26px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.ceramic .cjt-next-h {
+  font-family: var(--serif);
+  font-size: 20px;
+  line-height: 1.28;
+  font-weight: 500;
+  max-width: 30ch;
+}
+
+.ceramic .cjt-next-copy {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+.ceramic .cjt-next-card .cj-btn {
+  margin-top: auto;
+}
+
+.ceramic .cjt-next-absent {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+}
+
+.ceramic .cjt-trade {
+  margin-top: 22px;
+  padding: 26px 30px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ceramic .cjt-trade-h {
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 500;
+}
+
+.ceramic .cjt-trade-copy {
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink-2);
+  max-width: 76ch;
+}
+
+.ceramic .cj-dark .cjt-trade-copy {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+/* ---- responsive --------------------------------------------------------- */
+@media (max-width: 1024px) {
+  .ceramic .cjt-takes,
+  .ceramic .cjt-pool,
+  .ceramic .cjt-next {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ceramic .cjt-about {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ceramic .cjt-read-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ceramic .cjt-figs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .ceramic .cjt-sec {
+    padding-top: 52px;
+  }
+  .ceramic .cjt-read {
+    padding: 22px 20px 20px;
+  }
+  .ceramic .cjt-quote {
+    font-size: 40px;
+  }
+  .ceramic .cjt-deltas {
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+  .ceramic .cjt-figs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ceramic .cjt-row {
+    padding: 16px 18px 14px;
+  }
+  .ceramic .cjt-table th,
+  .ceramic .cjt-table td {
+    padding-right: 8px;
+    font-size: 11.5px;
+  }
+  .ceramic .cjt-sec h2 {
+    font-size: 25px;
+  }
+}
+
+/* ---- the conviction chart, on the same material -------------------------- */
+/* The chart is a card like every other object on the page: one satin surface,
+   one hairline above its caption, the shared shadow stack. Its two lines are
+   the page's ink accent and its second tint, never a profit colour, and the
+   four bar series are distinguished by hatch as well as tint. */
+.ceramic .cjt-conv {
+  margin-top: 34px;
+  scroll-margin-top: 96px;
+  padding: 26px 30px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ceramic .cjt-conv-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px 32px;
+}
+
+.ceramic .cjt-conv-head-l {
+  max-width: 64ch;
+}
+
+.ceramic .cjt-conv-h {
+  margin-top: 10px;
+  font-family: var(--serif);
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.ceramic .cjt-conv-lede {
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+.ceramic .cjt-conv-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+}
+
+.ceramic .cjt-conv-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ceramic .cjt-conv-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+}
+
+.ceramic .cjt-conv-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+}
+
+.ceramic .cjt-conv-key b {
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.ceramic .cjt-conv-key-absent {
+  color: var(--ink-3);
+}
+
+.ceramic .cjt-conv-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hair);
+}
+
+.ceramic .cjt-conv-omitted {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  line-height: 1.7;
+  color: var(--neg);
+}
+
+.ceramic .cjt-conv-empty {
+  padding: 20px 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  border-top: 1px solid var(--hair);
+}
+
+@media (max-width: 640px) {
+  .ceramic .cjt-conv {
+    padding: 20px 18px 16px;
+  }
+  .ceramic .cjt-conv-h {
+    font-size: 21px;
+  }
+}
+
+/* A quoted provider description is set as a quotation, with its citation on a
+   hairline, so the block is visibly someone else's words rather than ours. */
+.ceramic .cjt-profile blockquote {
+  margin: 12px 0 0;
+  padding-left: 14px;
+  border-left: 2px solid var(--hair);
+}
+
+.ceramic .cjt-profile-cite {
+  display: block;
+  margin-top: 8px;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-style: normal;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}

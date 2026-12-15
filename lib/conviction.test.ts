@@ -606,21 +606,38 @@ test("the loader reads back past the window so the first rolling week is complet
   assert.equal(built.engagement?.mode, "rolling");
 });
 
-test("the token page mounts the chart between the header and the timeline", () => {
+/**
+ * The chart is mounted on the token page and must stay mounted (issue #37, #38).
+ *
+ * This is the guard the page-two rebuild needed: the chart was a shipped,
+ * owner-approved feature, and a rebuild that stops rendering it orphans a
+ * working component and a tested model. The route loads the model on the
+ * reader's window and series, and the page's own body renders it between the
+ * Takes and the timeline. `lib/token-page.test.ts` holds the rendered order.
+ */
+test("the token page mounts the chart on the reader's window", () => {
   const page = fs.readFileSync(
     path.join(process.cwd(), "app", "(app)", "token", "[network]", "[address]", "page.tsx"),
     "utf8",
   );
   assert.match(page, /loadConvictionModel\(token\.id, parseConvictionWindow\(query\.window\)/);
   assert.match(page, /parseConvictionSeries\(query\.series\)/);
-  assert.match(page, /<ConvictionChart model=\{conviction\} \/>/);
-  assert.ok(
-    page.indexOf("<ConvictionChart") > page.indexOf("</header>"),
-    "the chart sits after the header",
+  assert.match(page, /<TokenPageBody[\s\S]{0,120}conviction=\{conviction\}/);
+
+  const body = fs.readFileSync(
+    path.join(process.cwd(), "components", "ceramic", "token-page-view.tsx"),
+    "utf8",
   );
+  assert.match(body, /<ConvictionChart model=\{conviction\} hrefFor=\{href\} \/>/);
+
   assert.ok(
-    page.indexOf("<ConvictionChart") < page.indexOf("<TokenFeedSurface"),
-    "and before the untouched timeline",
+    fs.existsSync(path.join(process.cwd(), "components", "conviction-chart.tsx")),
+    "the chart component is kept",
+  );
+  assert.match(
+    fs.readFileSync(path.join(process.cwd(), "lib", "conviction.ts"), "utf8"),
+    /export async function loadConvictionModel/,
+    "and the model is untouched",
   );
 });
 

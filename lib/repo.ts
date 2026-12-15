@@ -744,6 +744,58 @@ export async function getEvaluation(takeId: string): Promise<Evaluation | undefi
   );
 }
 
+/**
+ * The latest evaluation of each of these Takes, by id.
+ *
+ * One read for a page of Takes rather than one query per card: a token page can
+ * carry every root Take on the token, and the outcome chip beside each one has
+ * to come from its own row. A Take with no row is absent from the map, which is
+ * the difference between "open" and "evaluated as inconclusive".
+ */
+export async function latestEvaluationsForTakes(
+  takeIds: string[],
+): Promise<Map<string, Evaluation>> {
+  if (takeIds.length === 0) return new Map();
+  const rows = await query<Evaluation>(
+    `SELECT DISTINCT ON (take_id) *
+       FROM take_evaluations
+      WHERE take_id = ANY($1::text[])
+      ORDER BY take_id, evaluated_at DESC`,
+    [takeIds],
+  );
+  return new Map(rows.map((row) => [row.take_id, row]));
+}
+
+/**
+ * Notional totals per Take on one token, in whole USDC per side.
+ *
+ * `take_pools` is the aggregate of the deposit ledger, and the page reads it the
+ * same way the landing page does. A Take with no deposits has no row and is
+ * absent here, so the page can say "no position" rather than print a zero.
+ */
+export async function notionalTotalsForToken(
+  tokenId: string,
+): Promise<Map<string, { total: number; yes: number; no: number }>> {
+  const rows = await query<{ take_id: string; side: string; total: string | null }>(
+    `SELECT p.take_id, p.side, p.total_amount::text AS total
+       FROM take_pools p
+       JOIN takes t ON t.id = p.take_id
+      WHERE t.token_id = $1 AND p.total_amount > 0`,
+    [tokenId],
+  );
+  const out = new Map<string, { total: number; yes: number; no: number }>();
+  for (const row of rows) {
+    const amount = Number(row.total);
+    if (!Number.isFinite(amount)) continue;
+    const current = out.get(row.take_id) ?? { total: 0, yes: 0, no: 0 };
+    if (row.side === "yes") current.yes += amount;
+    else current.no += amount;
+    current.total = current.yes + current.no;
+    out.set(row.take_id, current);
+  }
+  return out;
+}
+
 export async function upsertEvaluation(e: Omit<Evaluation, "id" | "evaluated_at">): Promise<void> {
   await execute(
     `INSERT INTO take_evaluations
