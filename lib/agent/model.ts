@@ -1,4 +1,5 @@
-import type { ModelRequest, ModelResponse } from "./types";
+import type { CitableField, ModelRequest, ModelResponse } from "./types";
+import { fieldLabel } from "./verify";
 
 /**
  * Model access is an injected adapter, not a hard dependency.
@@ -20,9 +21,17 @@ export interface ModelAdapter {
   generate(req: ModelRequest): Promise<ModelResponse>;
 }
 
-function pickNumber(prompt: string, field: string): number | null {
-  const line = new RegExp(`^- ${field}: (.+)$`, "m").exec(prompt);
-  if (!line) return null;
+/**
+ * Read one snapshot value out of the prompt by the name the prompt gives it.
+ *
+ * The prompt names a fact in words ("24h change"), so the stub reads the same
+ * words the model reads. Reading a column name here would have kept the stub
+ * working while the model saw none of those names.
+ */
+function pickNumber(prompt: string, field: CitableField): number | null {
+  const label = fieldLabel(field).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const line = new RegExp(`^- ${label}: (.+)$`, "m").exec(prompt);
+  if (!line || /^absent/.test(line[1])) return null;
   const parsed = Number(line[1].replace(/[$,%\s]/g, ""));
   return Number.isFinite(parsed) ? parsed : null;
 }

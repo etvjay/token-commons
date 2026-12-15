@@ -1,6 +1,7 @@
 import type { BoundedSnapshot } from "./snapshot";
 import { AGENT_FORECAST_METRICS, CITABLE_FIELDS } from "./types";
 import { formatUsd, type AgentContext } from "./context";
+import { fieldLabel } from "./verify";
 
 /**
  * The bounded prompt.
@@ -29,6 +30,7 @@ export const AGENT_SYSTEM_PROMPT = [
   "",
   "Hard rules:",
   "a. You may state a number only if it appears as a value in the snapshot table, the derived list, or the liquidity list below.",
+  "a2. Name a fact in the words the lists give it (\"24h change\", \"distance from the 24h high\"), never by its key. Keys such as price_change_percentage_24h and context ids such as derived_2 belong in take.evidence and in nothing else: a Take that prints one in its title, thesis, invalidation conditions or evidence notes is reading out our schema instead of making an argument.",
   "b. You may not state or imply a market event that no supplied headline reports.",
   "c. You may not cite a URL that is not printed in the news list.",
   "d. If you quote a headline, copy it exactly; a paraphrase in quotation marks is a fabricated citation and is rejected.",
@@ -44,7 +46,7 @@ export const AGENT_SYSTEM_PROMPT = [
   '"confidence":0.0,"take":{"title":"string","stance":"bullish|bearish|neutral",',
   '"horizon_days":1,"thesis":"string","invalidation_conditions":["string"],',
   '"forecast":{"metric":"price_usd","operator":">=|<=|null","expected_move_pct":3,"quote_unit":"USD"}|null,',
-  '"evidence":[{"field":"<snapshot field name>","note":"why it matters"},',
+  '"evidence":[{"field":"<one key from the evidence field keys list>","note":"why it matters"},',
   '{"source":"<news_1|pool_1|take_1|derived_1>","note":"why it matters"}]}}',
   "",
   "Use between 2 and 6 distinct evidence entries, strongest first, each naming either a snapshot field or a supplied context id. Give each note ONE short sentence, at most 240 characters. Every number in your prose must be one of the printed values below.",
@@ -71,20 +73,28 @@ export function describeSnapshot(snapshot: BoundedSnapshot): string {
     `chain address: ${snapshot.address}`,
     `provider: ${snapshot.provider}`,
     `endpoint: ${snapshot.endpoint}`,
-    `observed_at: ${snapshot.observedAt ?? "not supplied"}`,
-    `retrieved_at: ${snapshot.retrievedAt}`,
-    `snapshot_id: ${snapshot.snapshotId}`,
+    `observed at: ${snapshot.observedAt ?? "not supplied"}`,
+    `retrieved at: ${snapshot.retrievedAt}`,
+    `snapshot reference: ${snapshot.snapshotId}`,
     "",
-    "snapshot fields (measured; the only market facts you may state):",
+    "snapshot fields (measured; the only market facts you may state). Each is named the way you must name it when you write about it:",
   ];
   for (const field of CITABLE_FIELDS) {
     const value = snapshot.numbers[field];
     if (value === undefined) {
-      lines.push(`- ${field}: (absent)`);
+      lines.push(`- ${fieldLabel(field)}: absent in this read`);
     } else {
-      lines.push(`- ${field}: ${fmtValue(field, value)}`);
+      lines.push(`- ${fieldLabel(field)}: ${fmtValue(field, value)}`);
     }
   }
+  // The keys are printed once, for `take.evidence[].field`, which a program
+  // reads and the verifier checks. Printed beside the values instead, they are
+  // the words a model reaches for when it writes the thesis.
+  lines.push(
+    "",
+    "evidence field keys (a program reads these: put one in take.evidence[].field and never in your prose):",
+    CITABLE_FIELDS.join(", "),
+  );
   return lines.join("\n");
 }
 
@@ -115,8 +125,8 @@ export function describeContext(context: AgentContext): string {
   } else {
     for (const p of context.pools) {
       const parts = [`${p.id} | ${p.dex} | ${p.poolName}`];
-      if (p.reserveInUsd !== null) parts.push(`reserve_in_usd ${formatUsd(p.reserveInUsd)}`);
-      if (p.volume24hUsd !== null) parts.push(`volume_24h_usd ${formatUsd(p.volume24hUsd)}`);
+      if (p.reserveInUsd !== null) parts.push(`reserves ${formatUsd(p.reserveInUsd)}`);
+      if (p.volume24hUsd !== null) parts.push(`24h volume ${formatUsd(p.volume24hUsd)}`);
       lines.push(`- ${parts.join(" | ")}`);
     }
   }
@@ -126,7 +136,9 @@ export function describeContext(context: AgentContext): string {
     lines.push("- none computable from these fields.");
   } else {
     for (const d of context.derived) {
-      lines.push(`- ${d.id} | ${d.key}: ${d.printed} | ${d.label}`);
+      // The id stays: evidence cites `derived_1`. The key does not, because
+      // `range_position_pct` is a column name and the label below is the fact.
+      lines.push(`- ${d.id} | ${d.label}: ${d.printed}`);
     }
   }
 

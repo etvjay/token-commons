@@ -10,7 +10,7 @@ import {
 } from "./context";
 import { AGENT_SYSTEM_PROMPT, buildPrompt } from "./prompt";
 import { verifyTake } from "./verify";
-import { ModelOutputSchema, AGENT_FORECAST_METRICS, type ModelOutput } from "./types";
+import { ModelOutputSchema, AGENT_FORECAST_METRICS, CITABLE_FIELDS, type ModelOutput } from "./types";
 import { compileAgentForecast, decideOnEvidence, trimEvidence, MAX_EVIDENCE } from "./decide";
 import { normalizeModelOutput } from "./normalize";
 import { isModelTimeout } from "./model";
@@ -237,9 +237,40 @@ test("pool and rival Takes carry their provenance and compiled predicate", () =>
 test("the prompt prints each layer with stable ids and names what kind of claim it is", () => {
   const text = buildPrompt(snapshot(), 14, context());
   assert.match(text, /news_1 \| The Defiant \| 2026-12-13 \| "Jupiter ships a fee switch vote"/);
-  assert.match(text, /pool_1 \| Meteora \| JUP \/ USDC \| reserve_in_usd \$1,370,321/);
-  assert.match(text, /derived_1 \| pct_from_24h_high/);
+  assert.match(text, /pool_1 \| Meteora \| JUP \/ USDC \| reserves \$1,370,321/);
+  assert.match(text, /derived_1 \| distance from the 24h high: -/);
   assert.match(text, /take_1 \| bearish by Ada \| predicate: Price <= \$0\.19/);
+});
+
+test("the prompt names every fact in words, and keeps column keys to the evidence block", () => {
+  const text = buildPrompt(snapshot(), 14, context());
+  const marker = "\nevidence field keys";
+  const cut = text.indexOf(marker);
+  assert.ok(cut > 0, "the prompt prints the evidence field keys once");
+  const body = text.slice(0, cut);
+  const keys = text.slice(cut);
+
+  // The values are named the way a reader would name them, not by column.
+  assert.match(body, /- price: \$0\.2022179/);
+  assert.match(body, /- 24h change: -0\.3791%/);
+  assert.match(body, /- 7d change: -0\.2822%/);
+
+  // Every key a program reads is in the block below the prose, and not one of
+  // them appears in the part of the prompt the model writes its sentences from.
+  for (const field of CITABLE_FIELDS) assert.ok(keys.includes(field), field);
+  const columnNames = [
+    ...CITABLE_FIELDS,
+    "pct_from_24h_high",
+    "pct_from_24h_low",
+    "range_position_pct",
+    "volume_to_market_cap",
+    "pct_from_ath",
+    "reserve_in_usd",
+    "volume_24h_usd",
+  ];
+  for (const name of columnNames) {
+    assert.equal(body.includes(name), false, `a column name reached the prompt body: ${name}`);
+  }
 });
 
 test("the system prompt frames reported facts honestly", () => {
