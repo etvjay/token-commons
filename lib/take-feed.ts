@@ -43,6 +43,42 @@ export const TAKE_FEED_FILTERS: { key: TakeFeedFilter; label: string; note: stri
 /** Rows per page. Twenty is a two minute read at a scan. */
 export const TAKE_FEED_PAGE_SIZE = 20;
 
+/**
+ * How far past a page the composition reads to find another author's claim.
+ *
+ * Twelve is not arbitrary: a page of twenty can be kept to the caps from as few
+ * as twenty six candidates when four authors are arguing, so the window is the
+ * page plus enough room for a burst plus the claims that break it up. A window
+ * larger than this costs a wider read on every page to solve a case that the
+ * relaxation below already answers honestly.
+ */
+const FEED_WINDOW_EXTRA = 12;
+
+/**
+ * One author may not take over a page.
+ *
+ * Two rules, both of them stated on the page rather than left to be noticed:
+ *
+ *   - **no more than two rows in a row** from one author, which is what makes a
+ *     page readable as a page rather than as a press release;
+ *   - **no more than 30% of a page** from one author, which is six of twenty, so
+ *     a run of alternating claims by one author cannot add up to the same wall.
+ *
+ * The rule is about the page, not the record: a row held back by it is served on
+ * a later page, so it changes the order a reader meets the claims in and never
+ * whether a claim exists. It applies to a person and to an agent identically,
+ * which is the only way it cannot be read as suppressing the agents.
+ */
+export const FEED_DIVERSITY = {
+  maxRun: 2,
+  sharePct: 30,
+} as const;
+
+/** How many rows one author may occupy on a page of this size. */
+export function feedShareCap(pageSize: number = TAKE_FEED_PAGE_SIZE): number {
+  return Math.max(1, Math.floor((pageSize * FEED_DIVERSITY.sharePct) / 100));
+}
+
 export const FEED_PATH = "/feed";
 
 /* ------------------------------------------------------------------ query */
@@ -112,6 +148,15 @@ export interface FeedCursor {
   /** The sort key of the last row on the page, as stored. */
   at: string;
   id: string;
+  /**
+   * Rows this page's caps moved off its top, by id.
+   *
+   * A row held back is newer than the cursor, so the position alone cannot find
+   * it again: without this, holding a claim back would delete it from the list a
+   * reader walks rather than move it lower down. They are ids rather than whole
+   * rows because the next read re-hydrates them from the record.
+   */
+  held: string[];
 }
 
 export function feedOrder(filter: TakeFeedFilter): FeedOrder {
@@ -120,7 +165,13 @@ export function feedOrder(filter: TakeFeedFilter): FeedOrder {
 
 export function encodeFeedCursor(cursor: FeedCursor): string {
   return Buffer.from(
-    JSON.stringify({ f: cursor.filter, o: cursor.order, a: cursor.at, i: cursor.id }),
+    JSON.stringify({
+      f: cursor.filter,
+      o: cursor.order,
+      a: cursor.at,
+      i: cursor.id,
+      h: cursor.held.length > 0 ? cursor.held : undefined,
+    }),
     "utf8",
   ).toString("base64url");
 }
@@ -145,7 +196,15 @@ export function decodeFeedCursor(raw: string): FeedCursor | null {
   ) {
     return null;
   }
-  return { filter: r.f as TakeFeedFilter, order: r.o, at: r.a, id: r.i };
+  // The held list is a URL a stranger can type, so it is bounded before it
+  // reaches a query: a page cannot hold more than one window of rows, and an id
+  // longer than this is not one of ours.
+  const held = Array.isArray(r.h)
+    ? r.h
+        .filter((v): v is string => typeof v === "string" && v.length > 0 && v.length <= 64)
+        .slice(0, TAKE_FEED_PAGE_SIZE + FEED_WINDOW_EXTRA)
+    : [];
+  return { filter: r.f as TakeFeedFilter, order: r.o, at: r.a, id: r.i, held };
 }
 
 /* ------------------------------------------------------------------- SQL */
@@ -203,6 +262,8 @@ export interface TakeFeedRow {
   author_name: string | null;
   author_wallet: string | null;
   author_type: string;
+  /** The identity behind the byline, which is what the diversity cap counts. */
+  author_id: string;
   agent_name: string | null;
   /** The snapshot the claim was compiled against; its price is the row's price. */
   baseline_snapshot_id: string | null;
@@ -216,6 +277,7 @@ export const TAKE_FEED_SELECT = `
          acc.display_name AS author_name,
          wi.wallet_address AS author_wallet,
          t.author_type,
+         t.author_id,
          COALESCE(agt.name, agid.name) AS agent_name
   FROM takes t
   JOIN tokens tok ON tok.id = t.token_id
@@ -237,6 +299,37 @@ export interface TakeFeedPage {
   facts: TakeFeedFacts;
   /** True when the filter matched nothing but the record is not empty. */
   filterEmpty: boolean;
+  /** What the diversity rule did to this page, said in words the page prints. */
+  diversity: TakeFeedDiversity;
+}
+
+/**
+ * What the caps cost this page, counted rather than described.
+ *
+ * `heldBack` is the number of claims that would have been on this page in strict
+ * date order and were moved further down the feed instead. It is disclosed for
+ * the same reason the token page discloses its held market days: a reader who is
+ * not told that a rule changed the order is being shown a record that is not the
+ * record.
+ */
+export interface TakeFeedDiversity {
+  /** Rows the two-in-a-row and 30% caps moved off this page's top. */
+  heldBack: number;
+  /** Who the held rows were by, largest first, so the reason is specific. */
+  heldBackBy: { author: string; rows: number }[];
+  /** How many distinct authors the page holds, so "one voice" can be said exactly. */
+  authors: number;
+  /** The rule the page kept, so the number above is checkable. */
+  maxRun: number;
+  shareCap: number;
+  /**
+   * True when fewer authors had claims in range than the fraction requires, so
+   * the 30% rule was relaxed. The two-in-a-row rule still held unless
+   * `runRelaxed` says otherwise.
+   */
+  shareRelaxed: boolean;
+  /** True when the range holds one author, so even two-in-a-row was impossible. */
+  runRelaxed: boolean;
 }
 
 export interface TakeFeedFacts {
@@ -248,11 +341,221 @@ export interface TakeFeedFacts {
   withVerdict: number;
 }
 
-export async function queryTakeFeedPage(
+/**
+ * One author's identity, which is what the cap counts.
+ *
+ * Not the byline: two accounts can share a display name, and an agent and a
+ * person can be called the same thing. Counting the identity is also what makes
+ * the rule one rule, applied to agents and humans without a branch.
+ */
+export function feedAuthorKey(r: TakeFeedRow): string {
+  return `${String(r.author_type)}:${String(r.author_id)}`;
+}
+
+/** The longest stretch of rows by one author, which is what the run cap bounds. */
+function longestRunOf(rows: TakeFeedRow[]): number {
+  let longest = 0;
+  let current = 0;
+  let previous = "";
+  for (const row of rows) {
+    const key = feedAuthorKey(row);
+    current = key === previous ? current + 1 : 1;
+    previous = key;
+    longest = Math.max(longest, current);
+  }
+  return longest;
+}
+
+/** The author as the row prints them, for a disclosure that names someone. */
+function feedAuthorLabel(r: TakeFeedRow): string {
+  return (
+    (r.agent_name ?? "").trim() ||
+    (r.author_name ?? "").trim() ||
+    shortWallet(r.author_wallet) ||
+    (String(r.author_type) === "agent" ? "an unlabelled agent" : "an unnamed wallet")
+  );
+}
+
+export interface FeedComposition {
+  /** The page, in the order the list is sorted, with the caps applied. */
+  shown: TakeFeedRow[];
+  /**
+   * Rows examined for this page and skipped by a cap but newer than its last
+   * row: they belong on a later page and the cursor carries their ids.
+   */
+  held: TakeFeedRow[];
+  /**
+   * Rows the walk looked at, did not show, and left below the page's last row.
+   *
+   * They are not held: the next page re-reads them from the cursor's position,
+   * so they need no id carried. Counted here so a page that stopped short of the
+   * end of the record still says it has a next page.
+   */
+  below: number;
+  /** True when the 30% share could not be kept because too few authors are in range. */
+  shareRelaxed: boolean;
+  /** True when one author holds the range, so even two in a row was impossible. */
+  runRelaxed: boolean;
+}
+
+/**
+ * Compose one page so that no author can monopolise it.
+ *
+ * The walk takes the oldest row it has not considered yet whose author is not
+ * already at the share cap and does not extend a run past `maxRun`, then looks
+ * again from the top. That is what fills a page from the rest of the record
+ * instead of leaving a gap where the withheld rows were.
+ *
+ * Two relaxations, in order, because a page must never come back short while the
+ * record has rows to show. If the fraction cannot be met (few authors in range),
+ * the run rule alone fills the page; if that cannot be met either (one author
+ * holds the range), the page is served in strict order. Both are reported rather
+ * than silently applied, so the page can say which rule it had to give up.
+ *
+ * Pure and order-preserving: the caller passes rows already sorted, and every
+ * row returned in `shown` or `held` is still in that order.
+ */
+export function composeDiversePage(rows: TakeFeedRow[], limit: number): FeedComposition {
+  const shareCap = feedShareCap(limit);
+  const indexes = new Map<TakeFeedRow, number>();
+  rows.forEach((r, i) => indexes.set(r, i));
+
+  // --- 1. which rows are on the page -------------------------------------
+  //
+  // Chosen by count alone, in record order. The share is settled here, where it
+  // is arithmetic, and the order is settled below, where it is a matter of not
+  // putting three of the same name in a row. Doing both in one pass is what
+  // corners a walk: it spends a slot on the second of a pair and then finds the
+  // page cannot be finished without breaking a cap it did not have to break.
+  const selected: TakeFeedRow[] = [];
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (selected.length >= limit) break;
+    const key = feedAuthorKey(row);
+    if ((counts.get(key) ?? 0) >= shareCap) continue;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+    selected.push(row);
+  }
+
+  // Fewer authors have claims in range than the fraction needs (four authors
+  // cannot give a page of twenty six rows each). Take the rest in record order:
+  // a page is never short of the record to keep a rule about arithmetic.
+  if (selected.length < limit) {
+    const taken = new Set(selected);
+    for (const row of rows) {
+      if (selected.length >= limit) break;
+      if (taken.has(row)) continue;
+      taken.add(row);
+      selected.push(row);
+    }
+    selected.sort((a, b) => (indexes.get(a) ?? 0) - (indexes.get(b) ?? 0));
+  }
+
+  // --- 2. the order they are shown in ------------------------------------
+  //
+  // Record order wherever the run rule allows it, and the earliest deferred row
+  // as soon as it does. Every selected row is shown, so this pass reorders and
+  // never withholds.
+  const arrange = (prefer: "record" | "balance"): TakeFeedRow[] => {
+    const out: TakeFeedRow[] = [];
+    const work = selected.slice();
+    let previousKey = "";
+    let streak = 0;
+    while (work.length > 0) {
+      let picked = -1;
+      let pickedRemaining = -1;
+      for (let i = 0; i < work.length; i += 1) {
+        const key = feedAuthorKey(work[i]);
+        if (key === previousKey && streak >= FEED_DIVERSITY.maxRun) continue;
+        if (prefer === "record") {
+          picked = i;
+          break;
+        }
+        // Balance first: the author with the most claims still to place goes
+        // now, so the tail of the page is not left as one name repeated.
+        const remaining = work.reduce(
+          (n, r, j) => (j > i && feedAuthorKey(r) === key ? n + 1 : n),
+          0,
+        );
+        if (remaining > pickedRemaining) {
+          picked = i;
+          pickedRemaining = remaining;
+        }
+      }
+      // One author holds this page: order cannot help, so the tail is served in
+      // record order and the page says the run rule gave way.
+      if (picked === -1) picked = 0;
+      const [row] = work.splice(picked, 1);
+      out.push(row);
+      const key = feedAuthorKey(row);
+      streak = key === previousKey ? streak + 1 : 1;
+      previousKey = key;
+    }
+    return out;
+  };
+
+  let shown = arrange("record");
+  if (longestRunOf(shown) > FEED_DIVERSITY.maxRun) {
+    // A record whose tail belongs to one author can collapse at the bottom of a
+    // page that was ordered for recency. The same rows, balanced by how many
+    // each author still has to place, usually interleave; the page takes the
+    // arrangement that keeps the rule, and recency wins whenever both do.
+    const balanced = arrange("balance");
+    if (longestRunOf(balanced) < longestRunOf(shown)) shown = balanced;
+  }
+
+  const lastShownIndex = shown.length > 0 ? (indexes.get(shown[shown.length - 1]) ?? -1) : -1;
+  const onPage = new Set(shown);
+  const held = rows.filter((r) => !onPage.has(r) && (indexes.get(r) ?? 0) < lastShownIndex);
+  const below = rows.filter((r) => !onPage.has(r) && (indexes.get(r) ?? 0) > lastShownIndex).length;
+
+  const shownCounts = new Map<string, number>();
+  for (const row of shown) {
+    const key = feedAuthorKey(row);
+    shownCounts.set(key, (shownCounts.get(key) ?? 0) + 1);
+  }
+  let maxPerAuthor = 0;
+  for (const n of shownCounts.values()) maxPerAuthor = Math.max(maxPerAuthor, n);
+
+  return {
+    shown,
+    held,
+    below,
+    shareRelaxed: maxPerAuthor > shareCap,
+    runRelaxed: longestRunOf(shown) > FEED_DIVERSITY.maxRun,
+  };
+}
+
+function feedSortKey(r: TakeFeedRow, order: FeedOrder): string {
+  return order === "horizon" ? isoOf(r.horizon_at) : isoOf(r.created_at);
+}
+
+function compareFeedRows(a: TakeFeedRow, b: TakeFeedRow, order: FeedOrder): number {
+  const ka = feedSortKey(a, order);
+  const kb = feedSortKey(b, order);
+  if (ka !== kb) {
+    if (order === "horizon") return ka < kb ? -1 : 1;
+    return ka < kb ? 1 : -1;
+  }
+  const ia = String(a.id);
+  const ib = String(b.id);
+  if (ia === ib) return 0;
+  if (order === "horizon") return ia < ib ? -1 : 1;
+  return ia < ib ? 1 : -1;
+}
+
+/** One read of the candidates after a cursor, in the page's own order. */
+async function readFeedWindow(
   db: TakeFeedQueryable,
-  input: { filter: TakeFeedFilter; cursor: string | null; nowMs: number },
-): Promise<TakeFeedPage> {
-  const order = feedOrder(input.filter);
+  args: {
+    filter: TakeFeedFilter;
+    order: FeedOrder;
+    nowMs: number;
+    /** Exclusive position: rows after this one. */
+    after: { at: string; id: string } | null;
+    limit: number;
+  },
+): Promise<TakeFeedRow[]> {
   const params: unknown[] = [];
   const push = (v: unknown): string => {
     params.push(v);
@@ -260,36 +563,88 @@ export async function queryTakeFeedPage(
   };
 
   let where = "WHERE t.parent_take_id IS NULL";
-  if (input.filter === "resolving") {
-    where += ` ${feedFilterSql(input.filter, params.length + 1)}`;
-    push(new Date(input.nowMs).toISOString());
+  if (args.filter === "resolving") {
+    where += ` ${feedFilterSql(args.filter, params.length + 1)}`;
+    push(new Date(args.nowMs).toISOString());
   } else {
-    where += ` ${feedFilterSql(input.filter, params.length + 1)}`;
+    where += ` ${feedFilterSql(args.filter, params.length + 1)}`;
   }
 
-  const decoded = input.cursor ? decodeFeedCursor(input.cursor) : null;
-  if (decoded && decoded.filter === input.filter && decoded.order === order) {
-    if (order === "horizon") {
-      const at = push(decoded.at);
-      const id = push(decoded.id);
+  if (args.after) {
+    if (args.order === "horizon") {
+      const at = push(args.after.at);
+      const id = push(args.after.id);
       where += ` AND (t.horizon_at > ${at} OR (t.horizon_at = ${at} AND t.id > ${id}))`;
     } else {
-      const at = push(decoded.at);
-      const id = push(decoded.id);
+      const at = push(args.after.at);
+      const id = push(args.after.id);
       where += ` AND (t.created_at < ${at} OR (t.created_at = ${at} AND t.id < ${id}))`;
     }
   }
 
   const orderBy =
-    order === "horizon" ? "ORDER BY t.horizon_at ASC, t.id ASC" : "ORDER BY t.created_at DESC, t.id DESC";
-  const limit = push(TAKE_FEED_PAGE_SIZE + 1);
+    args.order === "horizon" ? "ORDER BY t.horizon_at ASC, t.id ASC" : "ORDER BY t.created_at DESC, t.id DESC";
+  const limit = push(args.limit);
+  return (await db(`${TAKE_FEED_SELECT} ${where} ${orderBy} LIMIT ${limit}`, params)) as unknown as TakeFeedRow[];
+}
 
-  const raw = (await db(`${TAKE_FEED_SELECT} ${where} ${orderBy} LIMIT ${limit}`, params)) as unknown as
-    TakeFeedRow[];
-  const pageRows = raw.slice(0, TAKE_FEED_PAGE_SIZE);
-  // One extra row was asked for, which is how the page knows whether a next one
-  // exists without a count it would also have to trust.
-  const hasMore = raw.length > TAKE_FEED_PAGE_SIZE;
+/**
+ * Read back the rows a page held, still subject to the same filter.
+ *
+ * The filter is re-applied rather than assumed: a claim can gain a verdict
+ * between two pages, and a held row that no longer belongs in the "resolving"
+ * list would otherwise be printed under it.
+ */
+async function readHeldRows(
+  db: TakeFeedQueryable,
+  args: { filter: TakeFeedFilter; nowMs: number; ids: string[] },
+): Promise<TakeFeedRow[]> {
+  if (args.ids.length === 0) return [];
+  const params: unknown[] = [];
+  const push = (v: unknown): string => {
+    params.push(v);
+    return `$${params.length}`;
+  };
+
+  let where = `WHERE t.parent_take_id IS NULL AND t.id IN (${args.ids.map((id) => push(id)).join(", ")})`;
+  if (args.filter === "resolving") {
+    where += ` ${feedFilterSql(args.filter, params.length + 1)}`;
+    push(new Date(args.nowMs).toISOString());
+  } else {
+    where += ` ${feedFilterSql(args.filter, params.length + 1)}`;
+  }
+
+  return (await db(`${TAKE_FEED_SELECT} ${where}`, params)) as unknown as TakeFeedRow[];
+}
+
+export async function queryTakeFeedPage(
+  db: TakeFeedQueryable,
+  input: { filter: TakeFeedFilter; cursor: string | null; nowMs: number },
+): Promise<TakeFeedPage> {
+  const order = feedOrder(input.filter);
+  const decoded = input.cursor ? decodeFeedCursor(input.cursor) : null;
+  const position =
+    decoded && decoded.filter === input.filter && decoded.order === order
+      ? { at: decoded.at, id: decoded.id, held: decoded.held }
+      : null;
+
+  const [heldRows, fresh] = await Promise.all([
+    position ? readHeldRows(db, { filter: input.filter, nowMs: input.nowMs, ids: position.held }) : [],
+    readFeedWindow(db, {
+      filter: input.filter,
+      order,
+      nowMs: input.nowMs,
+      after: position ? { at: position.at, id: position.id } : null,
+      limit: TAKE_FEED_PAGE_SIZE + FEED_WINDOW_EXTRA,
+    }),
+  ]);
+
+  // Held rows are all newer than the cursor and the window is all older, so one
+  // sort of the two together is the order the page would have had without caps.
+  const candidates = [...heldRows, ...fresh].sort((a, b) => compareFeedRows(a, b, order));
+  const composition = composeDiversePage(candidates, TAKE_FEED_PAGE_SIZE);
+  const pageRows = composition.shown;
+
   const verdicts = await hydrateVerdicts(
     db,
     pageRows.map((r) => String(r.id)),
@@ -307,16 +662,31 @@ export async function queryTakeFeedPage(
     ),
   );
 
+  // Anything below the last row this page showed is still the next page's to
+  // read: either the window ran out with rows in it, or it came back full and
+  // there are rows past it.
+  const moreBelow =
+    fresh.length === TAKE_FEED_PAGE_SIZE + FEED_WINDOW_EXTRA || composition.below > 0;
+  const lastRaw = pageRows[pageRows.length - 1];
   const last = rows[rows.length - 1];
   const nextCursor =
-    hasMore && last
+    last && (composition.held.length > 0 || moreBelow)
       ? encodeFeedCursor({
           filter: input.filter,
           order,
-          at: order === "horizon" ? last.horizonAt : last.publishedAt,
+          at: order === "horizon" ? isoOf(lastRaw.horizon_at) : isoOf(lastRaw.created_at),
           id: last.id,
+          held: composition.held.map((r) => String(r.id)),
         })
       : null;
+
+  const heldBy = new Map<string, { author: string; rows: number }>();
+  for (const r of composition.held) {
+    const key = feedAuthorKey(r);
+    const entry = heldBy.get(key) ?? { author: feedAuthorLabel(r), rows: 0 };
+    entry.rows += 1;
+    heldBy.set(key, entry);
+  }
 
   return {
     rows,
@@ -324,6 +694,15 @@ export async function queryTakeFeedPage(
     nextCursor,
     facts: await queryTakeFeedFacts(db, input.filter, input.nowMs),
     filterEmpty: rows.length === 0,
+    diversity: {
+      heldBack: composition.held.length,
+      heldBackBy: [...heldBy.values()].sort((a, b) => b.rows - a.rows),
+      authors: new Set(pageRows.map(feedAuthorKey)).size,
+      maxRun: FEED_DIVERSITY.maxRun,
+      shareCap: feedShareCap(TAKE_FEED_PAGE_SIZE),
+      shareRelaxed: composition.shareRelaxed,
+      runRelaxed: composition.runRelaxed,
+    },
   };
 }
 
@@ -689,6 +1068,15 @@ export async function takeFeedPage(input: {
       nextCursor: null,
       facts: { onRecord: 0, matching: 0, withVerdict: 0 },
       filterEmpty: true,
+      diversity: {
+        heldBack: 0,
+        heldBackBy: [],
+        authors: 0,
+        maxRun: FEED_DIVERSITY.maxRun,
+        shareCap: feedShareCap(TAKE_FEED_PAGE_SIZE),
+        shareRelaxed: false,
+        runRelaxed: false,
+      },
       error: "the read of the record did not complete, so this page cannot say what is on it",
     };
   }

@@ -365,7 +365,7 @@ function activityOf(args: {
       rows,
       summary: `${rows.length} run${rows.length === 1 ? "" : "s"}: ${published} published, ${abstained} abstained, ${failed} failed`,
       note:
-        "Every run is listed, including the ones that produced nothing. An abstention is the agent declining to publish on evidence that does not support a claim, which is the correct behaviour, and a failure is the run breaking, which is not the same thing. Neither is hidden and neither is counted as a wrong claim.",
+        "Every run is listed, including the ones that produced nothing. An abstention is the agent declining to publish on evidence that does not support a claim, which is the correct behaviour, and a failure is the run breaking, which is not the same thing. Neither is hidden and neither is counted as a wrong claim. A run is also held when nothing material has changed since this agent's own last Take on that token, or when it has already written about that token today, and the reason says which of the two it was and by how much.",
       allFailedOrAbstained: rows.length > 0 && published === 0,
     };
   }
