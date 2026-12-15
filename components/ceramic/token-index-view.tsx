@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { Disclosure } from "./disclosure";
 import { abbreviateAddr, pct, relativeTime, usd } from "@/lib/format";
 import { stampLabel } from "@/lib/landing";
 import {
@@ -61,12 +62,15 @@ export function TokenIndexBody({
   query,
   nowMs = Date.now(),
   children,
+  briefs,
 }: {
   view: TokenIndexLive;
   query: IndexQuery;
   nowMs?: number;
   /** The provenance line, composed by the page so the attributions live with it. */
   children?: ReactNode;
+  /** News briefs, rendered after the list: they are not why a reader is here. */
+  briefs?: ReactNode;
 }) {
   const selection = selectIndexRows(view.rows, query);
   const rows = selection.rows;
@@ -170,6 +174,14 @@ export function TokenIndexBody({
                 {INDEX_SORTS.find((s) => s.key === query.sort)?.note}. Market figures are CoinGecko reads,
                 pool figures are GeckoTerminal reads, and each cell states when its own figure was read.
               </p>
+              {briefs ? (
+                <Disclosure
+                  summary="The news briefs"
+                  count="what a model read about these tokens, and the items it cited"
+                >
+                  {briefs}
+                </Disclosure>
+              ) : null}
             </>
           )}
         </>
@@ -269,9 +281,6 @@ function EntryPoint({
           <Link className="cj-btn cj-btn-primary cja-btn-sm" href={`/token/${row.network}/${row.address}`}>
             Read the Takes
           </Link>
-          <Link className="cj-btn cj-btn-ghost cja-btn-sm" href="/new">
-            Add one
-          </Link>
         </div>
       </div>
     );
@@ -335,7 +344,7 @@ function IndexRow({ row, nowMs }: { row: TokenIndexRow; nowMs: number }) {
               </span>
               <span className="cja-clock">
                 {row.read.fixture ? (
-                  <>app fixture, observed {shortStamp(row.read.observedAt)}</>
+                  <>embedded app fixture, observed {shortStamp(row.read.observedAt)}</>
                 ) : (
                   <>
                     via <Provider source="market" />, read {shortStamp(row.read.retrievedAt)}

@@ -53,21 +53,18 @@ export function TakePageBody({
   nowMs?: number;
   reportReasons?: ReportReasonOption[];
 }) {
-  const stance = STANCE[view.claim.stance];
-
   return (
     <div className="cjt cjtk">
       <header className="cjtk-head">
         <h1>{view.claim.title}</h1>
 
         <p className="cjtk-meta">
-          <span className="cj-stance">
-            {view.claim.stanceWord.toLowerCase()}
-            <i className={stance.dot} aria-hidden="true" />
-          </span>{" "}
-          on <Link className="cjtk-tag-link" href={view.token.href}>{view.token.symbol}</Link>,{" "}
-          {view.claim.kind === "fork" ? "a fork" : view.claim.kind === "revision" ? "a revision" : "a root Take"} by{" "}
-          <span className="cjtk-author-name">{view.claim.author.name}</span>,{" "}
+          {view.claim.stanceWord.toLowerCase()} on{" "}
+          <Link className="cjtk-tag-link" href={view.token.href}>
+            {view.token.symbol}
+          </Link>
+          , {view.claim.kind === "fork" ? "a fork" : view.claim.kind === "revision" ? "a revision" : "a root Take"}{" "}
+          written by <span className="cjtk-author-name">{view.claim.author.name}</span>,{" "}
           {view.claim.author.type === "agent" ? "an AI agent" : "a person"}, published{" "}
           {relativeTime(view.claim.publishedAt, nowMs)}. {view.claim.horizon.sentence}
           {view.claim.fixture ? " A demo fixture." : ""}
@@ -403,7 +400,7 @@ function TheEvidence({ view }: { view: TakePageView }) {
     <section className="cjt-sec" id="evidence">
       <div className="cj-sechead">
         <div className="cj-l">
-          <h2>What the author read before writing</h2>
+          <h2>Evidence the author read</h2>
           <p className="cj-lede">
             Each row is a source the author cited: what it said, who said it, and when this app read
             it. A provider metric is a figure someone else published. A quoted source is somebody

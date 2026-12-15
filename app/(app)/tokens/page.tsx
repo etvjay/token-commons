@@ -34,8 +34,11 @@ export default async function TokensPage({
 
   return (
     <AppShell current="/tokens" search={query.q}>
-      <TokenIndexBody view={view} query={query}>
-        <NewsBriefFeed briefs={briefs} />
+      <TokenIndexBody
+        view={view}
+        query={query}
+        briefs={briefs.length > 0 ? <NewsBriefFeed briefs={briefs} /> : null}
+      >
         <IndexProvenance facts={view.facts} capturedAt={view.capturedAt}>
           <DataAttribution source="market" tone="ceramic" />
           <DataAttribution source="onchain" tone="ceramic" />

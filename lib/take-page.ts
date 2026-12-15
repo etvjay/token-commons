@@ -229,7 +229,7 @@ export interface TakePageView {
   pool: TakePoolPanelView;
   attestation: TakeAttestationView;
   next: TakePageNextView;
-  /** "1 stance · 1 forecast · 3 evidence rows · 1 challenge", dated reads only. */
+  /** "A bullish stance, a declared forecast, 3 evidence rows, 1 challenge", dated reads only. */
   factsLine: string;
   token: {
     network: string;
@@ -756,12 +756,12 @@ export function assembleTakePage(input: TakePageInput): TakePageView {
       writeHref: "/new",
     },
     factsLine: [
-      `${STANCE_WORD[take.stance].toLowerCase()} stance`,
-      forecast.kind === "none" ? "no forecast declared" : "1 declared forecast",
+      `A ${STANCE_WORD[take.stance].toLowerCase()} stance`,
+      forecast.kind === "none" ? "with no forecast declared" : "a declared forecast",
       `${input.evidence.length} evidence ${input.evidence.length === 1 ? "row" : "rows"}`,
       `${input.challenges.length} ${input.challenges.length === 1 ? "challenge" : "challenges"}`,
       `${input.forks.length} ${input.forks.length === 1 ? "fork" : "forks"}`,
-    ].join(" · "),
+    ].join(", "),
     token: {
       network: take.token_network,
       address: take.token_address,

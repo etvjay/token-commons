@@ -61,8 +61,8 @@ test("the token strip carries the brief, the label and a link per source", () =>
   assert.match(text, /Nvidia gave Amazon 364 days/);
   assert.ok(text.includes(BRIEF_LABEL), "the label saying what a brief is must render");
   assert.match(text, /Summarised by a model from the sources listed/);
-  assert.match(text, /covers 2026-12-15 00:00 UTC to 2026-12-15 15:00 UTC/);
-  assert.match(text, /written 2026-12-15 15:00 UTC/);
+  assert.match(text, /over 2026-12-15 00:00 UTC to 2026-12-15 15:00 UTC/);
+  assert.match(text, /Written 2026-12-15 15:00 UTC/);
   assert.equal(renderedEmDashes(text), 0);
 
   assert.match(html, /href="https:\/\/example\.com\/nvidia-amazon"/);

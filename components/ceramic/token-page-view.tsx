@@ -157,7 +157,6 @@ function MarketRead({ view }: { view: TokenPageView }) {
             {view.name}
             {view.equity && view.underlying ? `, a token that wraps ${view.underlying}` : ""}
           </p>
-          <p className="cjt-mint cjt-mono">{view.address}</p>
         </div>
 
         <div className="cjt-deltas">

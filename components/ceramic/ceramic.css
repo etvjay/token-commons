@@ -2746,12 +2746,19 @@ body:has(.ceramic) {
   justify-content: space-between;
   gap: 8px 28px;
 }
+/* The provenance line used to be set in tracked capitals because it was four
+   dot separated fragments. It reads as a sentence now, so it is set as one:
+   capitalising a sentence in this position is the eyebrow by another route. */
 .ceramic .cja-prov-facts {
-  font-size: 9.5px;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+  text-transform: none;
   color: var(--ink-3);
-  line-height: 1.9;
+  line-height: 1.8;
+  max-width: 74ch;
+}
+.ceramic .cja-prov-facts .cja-mono {
+  letter-spacing: 0;
 }
 .ceramic .cja-dot {
   color: var(--ink-4);
@@ -8969,4 +8976,90 @@ a.cjt-row-head:hover {
   .ceramic .cja-disclosure-label {
     white-space: normal;
   }
+}
+
+/* ---- caption ladder ------------------------------------------------------
+   The page had fourteen sizes between 6.5px and 10.5px doing the same job:
+   saying a small true thing under a figure. That is why it read as noise. Every
+   caption on a content surface now uses one of two sizes, 11px for a label and
+   12px for a sentence, and nothing below 11px is text a reader has to read.
+
+   The mock app window in the landing hero is the one exception: it is an
+   illustration of a UI at a fraction of its size, marked aria-hidden, and
+   scaling its type up would break the illusion the material depends on. */
+.ceramic :is(
+  .cja-prov-facts, .cja-attr, .cja-clock, .cja-clock-lbl, .cja-kind, .cja-addr,
+  .cja-rowfoot, .cja-absent, .cja-record-k, .cja-record-foot, .cja-entry-foot,
+  .cja-sorts-label, .cja-searchline, .cja-void-foot, .cja-rail-note, .cja-rail-foot,
+  .cjt-src, .cjt-note, .cjt-row-src, .cjt-kind, .cjt-tag, .cjt-author, .cjt-eval-k,
+  .cjt-notional-label, .cjt-pool-k, .cjt-pool-foot, .cjt-fig-clock,
+  .cjt-disc-meta, .cjt-disc-reply-k, .cjt-next-absent, .cjt-conv-key, .cjt-wrapper-note,
+  .cjtk-meta, .cjtk-note, .cjtk-mono-note, .cjtk-sub-k, .cjtk-count, .cjtk-eval-k,
+  .cjtk-obs-caption, .cjtk-disc-meta, .cjtk-reply-k, .cjtk-fork-meta, .cjtk-lineage-k,
+  .cjtk-side-type, .cjtk-hidden-k, .cjtk-tag-link,
+  .cj-src, .cj-feednote, .cj-tag, .cjd-tag,
+  .cjf-meta, .cjf-detail, .cjf-tail, .cjf-agent,
+  .cjq-eyebrow, .cjq-stance-label, .cjq-field-label, .cjq-supplied-head
+) {
+  font-size: 11.5px;
+}
+.ceramic :is(.cjt-note, .cja-rowfoot, .cjtk-note, .cjf-tail, .cj-feednote) {
+  font-size: 12px;
+  line-height: 1.75;
+}
+.ceramic .cj-claim .cj-foot,
+.ceramic .cj-counts,
+.ceramic .cj-stance,
+.ceramic .cja-stat span,
+.ceramic .cjt-fig-k,
+.ceramic .cj-kv .cj-k,
+.ceramic .cjtk-kv .cj-k,
+.ceramic .cja-rowhead {
+  font-size: 11px;
+}
+
+/* Prose keeps a readable measure. Nothing a reader settles into runs past
+   about 70 characters, and nothing drops under 45. */
+.ceramic .cj-lede,
+.ceramic .cjt-conv-lede,
+.ceramic .cjtk-lede,
+.ceramic .cj-product-copy p,
+.ceramic .cj-basis-copy p,
+.ceramic .cj-copy p,
+.ceramic .cja-title .cj-lede {
+  max-width: 64ch;
+}
+.ceramic .cjt-sec .cj-sechead .cj-l,
+.ceramic .cj-sechead .cj-l {
+  max-width: 68ch;
+}
+
+/* ---- one body size -------------------------------------------------------
+   Prose was set at five sizes between 13 and 16.5 depending on which block it
+   was in: paragraphs at 13, ledes at 16.5, the interior title lede at 15.5.
+   Everything a reader settles into is now 16px, and form fields are 16px so a
+   phone does not zoom when one is focused. */
+.ceramic .cj-lede,
+.ceramic .cja-title .cj-lede,
+.ceramic .cjt-void p,
+.ceramic .cjt-absentline,
+.ceramic .cjt-profile-text,
+.ceramic .cjt-table td,
+.ceramic .cjt-fact dd,
+.ceramic .cj-product-copy,
+.ceramic .cjc-lede,
+.ceramic .cjtk-hidden-body,
+.ceramic .cjs-empty-say,
+.ceramic .cjv-take-gone {
+  font-size: 16px;
+  line-height: 1.65;
+}
+.ceramic .cjtk-kv .cj-v,
+.ceramic .cjt-row-head,
+.ceramic .cjm-take,
+.ceramic .cjs-hit-title {
+  font-size: 15px;
+}
+.ceramic :is(.cjtk-input, .cjo-input, .cjp-input, .cjag-field textarea, .cjq-textarea) {
+  font-size: 16px;
 }
