@@ -807,7 +807,7 @@ function attestationView(
       state: "none",
       txSignature: null,
       sentence:
-        `No attestation transaction exists for this Take. The hash above is reproducible from the public attestation endpoint, which is a check on the record, not a proof that anything was broadcast. An attestation of it would be recorded on ${cluster}.`,
+        "No attestation transaction exists for this Take. The hash above is reproducible from the public attestation endpoint, which is a check on the record, not a proof that anything was broadcast.",
       ...control,
     };
   }
