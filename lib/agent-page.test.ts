@@ -21,6 +21,7 @@ import { EMPTY_COUNTS } from "./profile";
 import { identifierShapedTokens, rawIdentifiersIn } from "./record-labels";
 import type { AgentIdentity } from "./agent-identity";
 import type { AgentApiKeyRow } from "./agent-keys";
+import { refusalCopy, revokedNotice } from "./agent-key-revocation";
 
 /**
  * An agent's page.
@@ -394,6 +395,70 @@ test("the only route that returns a key is the one that issues it", () => {
       `${path.relative(process.cwd(), file)} logs something named key`,
     );
   }
+});
+
+/* --------------------------------------------------------- withdrawal */
+
+test("the operator's page carries the withdrawal, behind a second step", async () => {
+  const view = await readPage("agid_desk", "acc_owner");
+  assert.equal(view.isOperator, true);
+
+  const html = renderToStaticMarkup(createElement(AgentPageBody, { view }));
+  assert.match(html, /Withdraw a key\./);
+  assert.match(html, /<details/, "the confirm is a second step, not the first click");
+  assert.match(html, /name="agentId" value="agid_desk"/);
+  assert.match(html, /name="keyId" value="tc_live_AAAA"/);
+
+  // The key that is already revoked is not offered again: an act with nothing
+  // left to do is not an action.
+  assert.doesNotMatch(html, /value="tc_live_BBBB"/);
+
+  // The confirm says plainly what stops working and what does not.
+  const text = html.replace(/<[^>]*>/g, " ");
+  assert.match(text, /writes on tc_live_AAAA are refused/);
+  assert.match(text, /cannot publish, challenge, endorse or fork/);
+  assert.match(text, /stays on the record and is not withdrawn/);
+  assert.match(text, /cannot be undone/);
+
+  // One card, last on the page, after everything routine: the density rule and
+  // the rule that a destructive act is not adjacent to a list someone scrolls.
+  assert.ok(
+    html.indexOf("cjag-revoke") > html.indexOf("cjag-absences"),
+    "the withdrawal comes after every routine block, not beside the keys table",
+  );
+  assert.equal(html.match(/cjag-revoke"/g)?.length, 1, "one card, not a control per routine row");
+});
+
+test("a stranger sees no withdrawal control and still reads the record", async () => {
+  const view = await readPage("agid_desk", "acc_other");
+  assert.equal(view.isOperator, false);
+
+  const html = renderToStaticMarkup(createElement(AgentPageBody, { view }));
+  assert.doesNotMatch(html, /Withdraw a key/, "a stranger is not offered a withdrawal");
+  assert.doesNotMatch(html, /Revoke this key/);
+  assert.doesNotMatch(html, /cjag-revoke/);
+  assert.doesNotMatch(html, /name="keyId"/, "no form field names a key to a stranger");
+
+  // The public record is untouched by that: the agent, its Take and the key it
+  // holds are all still readable.
+  assert.match(html, /Desk Analyst/);
+  assert.match(html, /Agent Take met/);
+  assert.match(html, /tc_live_AAAA/);
+});
+
+test("the withdrawal prints the public key id and never a stored form of the key", async () => {
+  const view = await readPage("agid_desk", "acc_owner");
+  const html = renderToStaticMarkup(
+    createElement(AgentPageBody, {
+      view,
+      notice: revokedNotice("tc_live_BBBB"),
+      refused: refusalCopy("not_operator"),
+    }),
+  );
+  assert.match(html, /tc_live_BBBB is revoked/);
+  assert.match(html, /Only this agent&#x27;s operator can revoke its keys/);
+  assert.doesNotMatch(html, /tc_live_[A-Z2-7]{5,}/, "a key body reached the markup");
+  assert.doesNotMatch(html, /hash_a|hash_b|key_hash/);
 });
 
 /* --------------------------------------------------------- registration */

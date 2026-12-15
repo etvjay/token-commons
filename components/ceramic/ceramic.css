@@ -6603,6 +6603,7 @@ a.cjt-row-head:hover {
 .ceramic .cjag-takes,
 .ceramic .cjag-activity,
 .ceramic .cjag-absences,
+.ceramic .cjag-revoke,
 .ceramic .cjag-terms,
 .ceramic .cjag-form,
 .ceramic .cjag-created {
@@ -6805,6 +6806,103 @@ a.cjt-row-head:hover {
 .ceramic .cjag-absence-list strong {
   color: var(--ink);
   font-weight: 500;
+}
+
+/* ---- withdrawing a key --------------------------------------------------- */
+.ceramic .cjag-flash {
+  margin: 0 0 18px;
+  padding: 12px 16px;
+  border-radius: var(--r-12);
+  border: 1px solid rgba(16, 24, 40, 0.16);
+  background: rgba(16, 24, 40, 0.035);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  max-width: 78ch;
+}
+.ceramic .cjag-flash-refused {
+  border-color: rgba(125, 70, 75, 0.3);
+  background: rgba(125, 70, 75, 0.05);
+  color: var(--neg);
+}
+
+.ceramic .cjag-revoke {
+  border-color: rgba(125, 70, 75, 0.22);
+}
+.ceramic .cjag-revoke-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 18px;
+  list-style: none;
+}
+.ceramic .cjag-revoke-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ceramic .cjag-revoke-id {
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+}
+.ceramic .cjag-revoke-meta {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-4);
+  max-width: 74ch;
+}
+.ceramic .cjag-confirm {
+  margin-top: 4px;
+}
+.ceramic .cjag-confirm > summary {
+  display: inline-block;
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--neg);
+  padding: 9px 13px;
+  border-radius: var(--r-pill);
+  border: 1px solid rgba(125, 70, 75, 0.34);
+  background: transparent;
+  list-style: none;
+}
+.ceramic .cjag-confirm > summary::-webkit-details-marker {
+  display: none;
+}
+.ceramic .cjag-confirm > summary:hover {
+  background: rgba(125, 70, 75, 0.06);
+}
+.ceramic .cjag-confirm-body {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border-radius: var(--r-12);
+  border: 1px solid rgba(125, 70, 75, 0.26);
+  background: rgba(125, 70, 75, 0.04);
+  max-width: 74ch;
+}
+.ceramic .cjag-confirm-lead {
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink-2);
+}
+.ceramic .cjag-danger {
+  margin-top: 12px;
+  cursor: pointer;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #fdfbf7;
+  padding: 10px 15px;
+  border-radius: var(--r-pill);
+  border: 1px solid rgba(125, 70, 75, 0.9);
+  background: var(--neg);
+}
+.ceramic .cjag-danger:hover {
+  background: #6b3c40;
 }
 
 /* ---- the registration form ---------------------------------------------- */

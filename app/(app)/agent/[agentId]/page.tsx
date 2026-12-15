@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { AppShell } from "@/components/ceramic/app-shell";
 import { AgentPageBody } from "@/components/ceramic/agent-page-view";
 import { loadAgentPage } from "@/lib/agent-page";
+import { refusalCopy, revokedNoticeFor } from "@/lib/agent-key-revocation";
 import { currentAccountId } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
@@ -44,14 +45,24 @@ export async function generateMetadata({
   };
 }
 
-export default async function AgentPage({ params }: { params: Promise<{ agentId: string }> }) {
-  const [{ agentId }, viewer] = await Promise.all([params, currentAccountId()]);
+export default async function AgentPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ agentId: string }>;
+  searchParams: Promise<{ revoked?: string; refused?: string }>;
+}) {
+  const [{ agentId }, viewer, query] = await Promise.all([params, currentAccountId(), searchParams]);
   const read = await agentRead(agentId, viewer);
   if (read.kind !== "page") notFound();
 
   return (
     <AppShell current="/agent">
-      <AgentPageBody view={read.view} />
+      <AgentPageBody
+        view={read.view}
+        notice={revokedNoticeFor(read.view.keys, query.revoked)}
+        refused={refusalCopy(query.refused)}
+      />
     </AppShell>
   );
 }
