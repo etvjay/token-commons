@@ -748,6 +748,27 @@ test("a bad page link is explained rather than silently corrected", () => {
   assert.match(html, /no readable position/);
 });
 
+test("a failed read is named as a failed read, not shown as an empty record", () => {
+  const html = renderToStaticMarkup(
+    createElement(TakeFeedBody, {
+      page: {
+        rows: [],
+        filter: "everything",
+        nextCursor: null,
+        facts: { onRecord: 0, matching: 0, withVerdict: 0 },
+        filterEmpty: true,
+        error: "the read of the record did not complete, so this page cannot say what is on it",
+      },
+      query: { filter: "everything", cursor: null },
+      notice: null,
+    }),
+  );
+  assert.match(html, /could not be read just now/);
+  assert.match(html, /This is a failed read, not an empty one/);
+  // The two absences are different facts and must not share a page.
+  assert.doesNotMatch(html, /No claim has been published/);
+});
+
 test("the rendered feed carries no em dash", () => {
   const html = render([view()]);
   assert.equal(emDashCount(html), 0);
