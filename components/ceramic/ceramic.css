@@ -6724,3 +6724,687 @@ a.cjt-row-head:hover {
 .ceramic .cjag-key-table td {
   overflow-wrap: anywhere;
 }
+
+/* ============================================================================
+   Page seven: `/vault`
+   ----------------------------------------------------------------------------
+   The vault is where the rake accumulates. The page has to read as a statement,
+   not a balance sheet of an account that holds money, so the material is the
+   same ceramic card used everywhere and the only large figure on it is the
+   balance. Everything else is a row of the entry it came from.
+   ========================================================================== */
+.ceramic .cjv {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.ceramic .cjv .cja-title h1 {
+  max-width: 28ch;
+}
+.ceramic .cjv-h2 {
+  font-family: var(--serif);
+  font-size: 22px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  margin-top: 8px;
+}
+.ceramic .cjv-note {
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink-2);
+  max-width: 78ch;
+  margin-top: 10px;
+}
+.ceramic .cjv-note + .cjv-note {
+  margin-top: 8px;
+}
+
+/* ---- the balance --------------------------------------------------------- */
+.ceramic .cjv-balance {
+  padding: 26px 30px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.ceramic .cjv-balance-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px 28px;
+}
+.ceramic .cjv-balance-v {
+  font-family: var(--serif);
+  font-size: 52px;
+  line-height: 1.02;
+  letter-spacing: -0.035em;
+  color: var(--ink);
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+}
+.ceramic .cjv-balance-n {
+  font-variant-numeric: tabular-nums;
+}
+.ceramic .cjv-balance-u {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.ceramic .cjv-notional,
+.ceramic .cjv-fig-n {
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1.6;
+  letter-spacing: 0.04em;
+  color: var(--ink-4);
+  display: block;
+  margin-top: 4px;
+}
+.ceramic .cjv-balance-aside {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  text-align: left;
+}
+.ceramic .cjv-state {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  border: 1px solid var(--hair);
+  background: var(--surface-inset);
+  border-radius: var(--r-pill);
+  padding: 4px 10px;
+}
+.ceramic .cjv-account {
+  font-size: 9.5px;
+  letter-spacing: 0.03em;
+  color: var(--ink-3);
+  overflow-wrap: anywhere;
+  max-width: 34ch;
+}
+
+/* the three reads that prove the ledger, kept as a row of facts */
+.ceramic .cjv-checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px 22px;
+  margin: 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--hair);
+}
+.ceramic .cjv-checks dt {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  line-height: 1.6;
+}
+.ceramic .cjv-checks dd {
+  margin: 8px 0 0;
+}
+.ceramic .cjv-fig {
+  display: inline-flex;
+  flex-direction: column;
+}
+.ceramic .cjv-fig-v {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.ceramic .cjv-fig-v i {
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 400;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  margin-left: 5px;
+}
+.ceramic .cjv-check {
+  display: block;
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1.6;
+  letter-spacing: 0.03em;
+  margin-top: 5px;
+  max-width: 34ch;
+}
+.ceramic .cjv-ok {
+  color: var(--pos);
+}
+.ceramic .cjv-bad {
+  color: var(--neg);
+}
+
+/* ---- what it holds, what it never does ---------------------------------- */
+.ceramic .cjv-limits {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  align-items: start;
+}
+.ceramic .cjv-limit {
+  padding: 24px 26px 26px;
+}
+.ceramic .cjv-list {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.ceramic .cjv-list li {
+  position: relative;
+  padding-left: 16px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink-2);
+}
+.ceramic .cjv-list li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ink-4);
+}
+.ceramic .cjv-list-no li::before {
+  background: var(--neg);
+}
+
+/* ---- contributions ------------------------------------------------------- */
+.ceramic .cjv-contributions,
+.ceramic .cjv-refunds {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ceramic .cjv-sec-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px 20px;
+}
+.ceramic .cjv-sec-count {
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.ceramic .cjv-settles,
+.ceramic .cjv-refund-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ceramic .cjv-settle {
+  padding: 22px 24px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ceramic .cjv-settle-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 18px;
+}
+.ceramic .cjv-settle-take {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+.ceramic .cjv-take-link {
+  font-family: var(--serif);
+  font-size: 19px;
+  line-height: 1.25;
+  color: var(--ink);
+  border-bottom: 1px solid rgba(16, 24, 40, 0.2);
+  padding-bottom: 1px;
+}
+.ceramic .cjv-take-link:hover {
+  border-bottom-color: var(--ink);
+}
+.ceramic .cjv-take-gone {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.ceramic .cjv-take-sym {
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.ceramic .cjv-settle-meta {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  line-height: 1.7;
+}
+.ceramic .cjv-pool-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 8px 10px;
+  border-radius: var(--r-8);
+  background: var(--surface-well);
+  border: 1px solid var(--hair-2);
+}
+.ceramic .cjv-pool-k {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.ceramic .cjv-pool-id {
+  font-size: 10.5px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+/* one posted entry: a debit or credit, its account, and the notional sentence */
+.ceramic .cjv-entries {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ceramic .cjv-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 20px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--hair-2);
+  align-items: start;
+}
+.ceramic .cjv-entry:last-child {
+  border-bottom: 0;
+}
+.ceramic .cjv-entry dt b {
+  display: block;
+  font-weight: 500;
+  font-size: 12.5px;
+  color: var(--ink);
+  line-height: 1.4;
+}
+.ceramic .cjv-entry dt span {
+  display: block;
+  font-size: 9.5px;
+  letter-spacing: 0.03em;
+  color: var(--ink-3);
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+.ceramic .cjv-entry dd {
+  margin: 0;
+  text-align: right;
+}
+.ceramic .cjv-entry-tot {
+  margin-top: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--hair);
+  border-radius: var(--r-12);
+  background: var(--surface-inset);
+}
+.ceramic .cjv-entry-tot dt b {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.ceramic .cjv-entry-tot dt span {
+  font-family: var(--mono);
+  font-size: 9px;
+}
+
+/* ---- a refunded settlement ----------------------------------------------- */
+.ceramic .cjv-refund {
+  padding: 20px 24px 22px;
+  border-left: 2px solid rgba(125, 70, 75, 0.45);
+}
+.ceramic .cjv-refund-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+.ceramic .cjv-refund-head > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+.ceramic .cjv-refund-why {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  line-height: 1.75;
+  letter-spacing: 0.02em;
+  color: var(--ink-2);
+  margin-top: 8px;
+  max-width: 92ch;
+}
+.ceramic .cjv-reason-code {
+  color: var(--ink-3);
+}
+.ceramic .cjv-empty {
+  padding: 26px 30px 28px;
+}
+
+@media (max-width: 900px) {
+  .ceramic .cjv-limits {
+    grid-template-columns: 1fr;
+  }
+  .ceramic .cjv-balance-v {
+    font-size: 40px;
+  }
+}
+@media (max-width: 560px) {
+  .ceramic .cjv-balance {
+    padding: 22px 20px 20px;
+  }
+  .ceramic .cjv-balance-v {
+    font-size: 32px;
+  }
+  .ceramic .cjv-entry {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .ceramic .cjv-entry dd {
+    text-align: left;
+  }
+  .ceramic .cjv-settle {
+    padding: 18px 16px 16px;
+  }
+}
+
+/* ============================================================================
+   Page eight: `/notifications`
+   ----------------------------------------------------------------------------
+   A list of things that happened, and a legend that keeps the two kinds of item
+   from passing for each other. Rows are ruled rather than carded: forty nested
+   ceramic cards on one page is a stack of objects, not a list.
+   ========================================================================== */
+.ceramic .cjm {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.ceramic .cjm .cja-title h1 {
+  max-width: 26ch;
+}
+.ceramic .cjm-h2 {
+  font-family: var(--serif);
+  font-size: 22px;
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  margin-top: 8px;
+  max-width: 44ch;
+}
+.ceramic .cjm-note {
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink-2);
+  max-width: 84ch;
+  margin-top: 8px;
+}
+.ceramic .cjm-warn {
+  color: var(--neg);
+}
+.ceramic .cjm-panel {
+  padding: 24px 0 8px;
+}
+.ceramic .cjm-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 24px;
+  padding: 0 26px;
+}
+.ceramic .cjm-unread-count {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  border: 1px solid var(--hair);
+  background: var(--surface-inset);
+  border-radius: var(--r-pill);
+  padding: 4px 10px;
+  height: fit-content;
+}
+.ceramic .cjm-unread-on {
+  color: var(--ink);
+  border-color: rgba(36, 53, 67, 0.35);
+}
+.ceramic .cjm-list {
+  list-style: none;
+  margin: 16px 0 0;
+  padding: 0;
+}
+.ceramic .cjm-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 20px;
+  align-items: start;
+  padding: 16px 26px;
+  border-top: 1px solid var(--hair-2);
+}
+.ceramic .cjm-item-main {
+  min-width: 0;
+}
+.ceramic .cjm-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.ceramic .cjm-kind {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  border: 1px solid var(--hair);
+  background: var(--surface-well);
+  border-radius: var(--r-pill);
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+.ceramic .cjm-kind-verdict {
+  color: var(--pos);
+  border-color: rgba(34, 96, 74, 0.34);
+}
+.ceramic .cjm-kind-support {
+  border-color: rgba(36, 53, 67, 0.34);
+}
+.ceramic .cjm-kind-endorsement {
+  border-color: rgba(16, 24, 40, 0.2);
+}
+.ceramic .cjm-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--acid);
+  display: inline-block;
+}
+.ceramic .cjm-what b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.ceramic .cjm-take-line {
+  margin-top: 6px;
+}
+.ceramic .cjm-take {
+  font-family: var(--serif);
+  font-size: 16.5px;
+  line-height: 1.32;
+  color: var(--ink);
+  border-bottom: 1px solid rgba(16, 24, 40, 0.2);
+  padding-bottom: 1px;
+  overflow-wrap: anywhere;
+}
+.ceramic .cjm-take:hover {
+  border-bottom-color: var(--ink);
+}
+.ceramic .cjm-take-gone {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  border-left: 2px solid #c9ced6;
+  padding-left: 10px;
+  display: inline-block;
+}
+.ceramic .cjm-meta {
+  display: block;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  margin-top: 6px;
+}
+.ceramic .cjm-item-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  text-align: right;
+}
+.ceramic .cjm-count {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.ceramic .cjm-count b {
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--ink);
+}
+.ceramic .cjm-amount {
+  font-size: 10px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  max-width: 26ch;
+}
+.ceramic .cjm-verdict {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  border: 1px solid var(--hair);
+  border-radius: var(--r-pill);
+  padding: 3px 9px;
+  white-space: nowrap;
+}
+.ceramic .cjm-verdict-met {
+  color: var(--pos);
+  border-color: rgba(34, 96, 74, 0.34);
+}
+.ceramic .cjm-verdict-not_met {
+  color: var(--neg);
+  border-color: rgba(125, 70, 75, 0.34);
+}
+.ceramic .cjm-absent {
+  margin: 16px 26px 8px;
+  border-left: 2px solid #c9ced6;
+  padding-left: 14px;
+}
+.ceramic .cjm-absent-h {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ink);
+  line-height: 1.5;
+}
+.ceramic .cjm-truncated {
+  padding: 0 26px 10px;
+}
+.ceramic .cjm-legend {
+  padding: 24px 26px 26px;
+}
+.ceramic .cjm-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 18px 24px;
+  margin: 16px 0 0;
+}
+.ceramic .cjm-facts dt {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.ceramic .cjm-facts dd {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink-2);
+}
+.ceramic .cjm-signin {
+  padding: 24px 26px 26px;
+}
+
+@media (max-width: 640px) {
+  .ceramic .cjm-item {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 14px 18px;
+  }
+  .ceramic .cjm-item-side {
+    align-items: flex-start;
+    text-align: left;
+  }
+  .ceramic .cjm-panel-head,
+  .ceramic .cjm-absent,
+  .ceramic .cjm-truncated {
+    padding-left: 18px;
+    padding-right: 18px;
+    margin-left: 0;
+    margin-right: 0;
+  }
+  .ceramic .cjm-absent {
+    margin-left: 18px;
+    margin-right: 18px;
+    padding-left: 0;
+  }
+  .ceramic .cjm-legend {
+    padding: 20px 18px 22px;
+  }
+}

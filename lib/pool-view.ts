@@ -198,7 +198,7 @@ const REFUND_REASONS: Record<string, string> = {
     "The claim resolved, but no one had deposited on the winning side, so there is no one to sweep to. Every deposit is refunded in full.",
 };
 
-function refundReason(code: string | null): string | null {
+export function refundReason(code: string | null): string | null {
   if (!code) return null;
   return REFUND_REASONS[code] ?? `The settlement refunded every deposit. Stored reason: "${code}".`;
 }

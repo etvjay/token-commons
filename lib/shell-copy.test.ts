@@ -106,17 +106,19 @@ function reachableModules(entry: string): string[] {
 
 test("every page in the ceramic shell is found by the scan", () => {
   const pages = shellPages();
-  assert.ok(pages.length >= 9, `expected nine rebuilt page routes, found ${pages.length}`);
+  assert.ok(pages.length >= 11, `expected eleven rebuilt page routes, found ${pages.length}`);
   const patterns = pages.map((p) => p.pattern).sort();
   assert.deepEqual(patterns, [
     "/agent/[agentId]",
     "/agent/new",
     "/new",
+    "/notifications",
     "/onboarding",
     "/take/[takeId]",
     "/token/[network]/[address]",
     "/tokens",
     "/u/[handle]",
+    "/vault",
     "/wallet",
   ]);
 });
