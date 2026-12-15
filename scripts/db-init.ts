@@ -21,12 +21,19 @@
  *      than a claim.
  *
  * Run: npm run db:init
+ *
+ * This is the only command that takes a blank database to a seeded one. Two
+ * neighbours do different jobs and are not alternatives: `npm run db:migrate`
+ * applies the schema alone, inside a transaction under an advisory lock, for a
+ * deployment whose app role has no `CREATE`; `npm run db:load-capture` rewrites the
+ * captured market rows in place on a database that already holds real accounts.
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { Client } from "pg";
 import { config as loadEnv } from "dotenv";
+import { connectionOptions } from "../lib/db";
 import { decideSeed, describeSeedDecision } from "../lib/deploy-guard";
 import { applyMigrations } from "../lib/db";
 
@@ -60,7 +67,10 @@ function connectionString(): string {
 }
 
 async function connect(): Promise<Client> {
-  const client = new Client({ connectionString: connectionString(), connectionTimeoutMillis: 15_000 });
+  // `connectionOptions` is the one place TLS is decided, so this step verifies the
+  // database's certificate exactly the way the app does. It matters off the compose
+  // network, where `sslmode=verify-ca` and `DATABASE_SSL_CA` are in play.
+  const client = new Client({ ...connectionOptions(connectionString()), connectionTimeoutMillis: 15_000 });
   await client.connect();
   return client;
 }

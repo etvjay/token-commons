@@ -334,6 +334,10 @@ are the server's arithmetic over snapshot fields. A published Take's forecast is
 |---|---|---|
 | `DATABASE_URL` | yes | PostgreSQL connection string. No fallback is hardcoded. |
 | `SESSION_SECRET` | yes | 32+ random bytes, signs session cookies. |
+| `AGENT_KEY_PEPPER` | yes to issue agent keys | 16+ random bytes. Agent keys are stored as `sha256(key ‖ pepper)`; without it, issuing or verifying a key fails loudly. |
+| `TOKEN_COMMONS_AUTO_MIGRATE` | yes in a deployment | `off`. The app otherwise applies the schema on its first query, which needs DDL the app role should not have. |
+| `sslmode` in `DATABASE_URL` | yes off loopback | `require`, `verify-ca` or `verify-full`. A production process refuses a plaintext connection to a host that is not loopback. |
+| `DATABASE_SSL_CA` | with `verify-ca` / `verify-full` | The CA to verify the database certificate against. PEM text or a path. |
 | `COINGECKO_PLAN` | no | `demo` (default) or `pro`. Selects the host **and** the auth header together: `demo` → `api.coingecko.com` with `x-cg-demo-api-key`; `pro` → `pro-api.coingecko.com` with `x-cg-pro-api-key`. `analyst` and `paid` are aliases for `pro`. A Pro/Analyst key **requires** `pro` — a mismatched plan sends the key to the wrong host and gets a 401. |
 | `COINGECKO_API_KEY` | no | Raises rate limits; works without it on the free tier. The header it is sent under follows `COINGECKO_PLAN` — a Pro key needs `COINGECKO_PLAN=pro`. |
 | `COINGECKO_BASE_URL` | no | Optional host override for either plan (e.g. a proxy). The auth-header pairing still follows `COINGECKO_PLAN`. |
@@ -348,44 +352,49 @@ The full table, required vs optional, is in [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Deploy
 
-The repository ships everything needed to run this as a container: `Dockerfile`
-(multi-stage, Node 22, non-root, port 3000), `.dockerignore`, and `railway.json`
-(Dockerfile builder, `npm run start`, health check `/api/health`, restart on
-failure). `.env` is never copied into the image — every value comes from the
-platform at runtime.
+The chosen deployment is **the app on Vercel with PostgreSQL on the owner's VPS**. The
+step by step runbook, including the two database roles, TLS with a certificate, why an
+IP allowlist does not work from Vercel, PgBouncer in transaction mode and the region
+decision, is [docs/DEPLOY-VPS.md](docs/DEPLOY-VPS.md). The environment contract that
+every shape shares is [docs/DEPLOY.md](docs/DEPLOY.md).
+
+The database commands, run from a checkout. `db:init` is the only one that takes a blank
+database all the way to seeded; the other two do different jobs and are not alternatives
+to it:
 
 ```bash
-# 1. Build
-docker build -t token-commons .
-
-# 2. Run — the only two values without a safe default
-docker run --rm -p 3000:3000 \
-  -e DATABASE_URL='postgresql://user:pass@host:5432/db' \
-  -e SESSION_SECRET="$(openssl rand -hex 32)" \
-  token-commons
+npm run db:init           # apply the schema, then seed only if the database is empty
+                          # and unmarked. The compose deploy runs this on every deploy.
+npm run db:migrate        # apply lib/schema.sql only, in one transaction under an
+                          # advisory lock. For a role that may change the schema while
+                          # the app role may not. `-- --check` applies and rolls back.
+npm run db:load-capture   # load the captured market dataset into an existing database,
+                          # rewriting those rows in place. Safe on live data, never
+                          # deletes, and the way to refresh the captured profile text.
 ```
 
-On Railway:
+`npm run seed` truncates the tables it owns, so it is a demo reset and not something to
+run against a database somebody is using. `db:load-capture` is the command for that.
+Both `db:init` and `db:load-capture` are proven to leave identical row counts when run
+twice.
 
-1. *New Project* → *Deploy from GitHub* → `etvjay/token-commons`. `railway.json`
-   is picked up automatically.
-2. Add the **PostgreSQL** plugin. The schema is created on first connection.
-3. On the app service, set `DATABASE_URL` to the variable reference
-   `${{Postgres.DATABASE_URL}}`, `SESSION_SECRET` to `openssl rand -hex 32`,
-   `PORT=3000`, and (optionally) `COINGECKO_PLAN` / `COINGECKO_API_KEY`.
-4. Redeploy, then seed the managed database once from a local checkout:
+Then check the deployment:
 
-   ```bash
-   DATABASE_URL='<Postgres public URL>?sslmode=require' npm run seed
-   ```
+```bash
+npm run smoke -- --base-url https://your-deployment.example
+```
 
-5. Open `https://<domain>/api/health` — HTTP 200 with `"database": "ok"`.
+That is 35 checks: every public page, every read endpoint, the refusals, and one write
+path that needs no wallet. It exits non zero if anything fails.
 
-**Swap and contribution support are devnet only** in this build: a Raydium CPMM
-devnet pool and a devnet stablecoin mint. No mainnet venue and no real funds are
-involved, and the UI labels both as devnet. The full runbook — every variable,
-how to generate the secret, seeding, verification and failure modes — is in
-[docs/DEPLOY.md](docs/DEPLOY.md).
+The repository also ships a multi-stage `Dockerfile` (non-root, port 3000),
+`.dockerignore` (no `.env`, no `data/`), and `railway.json`, so the same image runs on
+any host that takes one. `.env` is never copied into the image; every value comes from
+the platform at runtime.
+
+**Swap and contribution support are devnet only** in this build: a Raydium CPMM devnet
+pool and a devnet stablecoin mint. No mainnet venue and no real funds are involved, and
+the UI labels both as devnet.
 
 ---
 
