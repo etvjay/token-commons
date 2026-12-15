@@ -31,8 +31,6 @@ export function abbreviateAddr(a: string): string {
   return `${a.slice(0, 4)}…${a.slice(-4)}`;
 }
 
-export const shortAddr = abbreviateAddr;
-
 export function relativeTime(iso: string | null | undefined, nowMs: number = Date.now()): string {
   if (!iso) return "–";
   const then = new Date(iso).getTime();

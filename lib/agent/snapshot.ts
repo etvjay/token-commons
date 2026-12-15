@@ -158,10 +158,3 @@ export function gradeEvidence(
 
   return { verdict: "ok", reason: null, ageMs, requiredMissing: [] };
 }
-
-/** Every numeric value the agent is permitted to state, in any rendering. */
-export function allowedNumbersOf(snapshot: BoundedSnapshot): number[] {
-  return Object.values(snapshot.numbers).filter(
-    (v): v is number => typeof v === "number" && Number.isFinite(v),
-  );
-}

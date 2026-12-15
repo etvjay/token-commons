@@ -229,18 +229,6 @@ export function readQuoteAmounts(quote: unknown): QuoteAmounts {
   };
 }
 
-/**
- * The cluster a trade quote was priced on.
- *
- * A receipt link must name the cluster the transaction actually landed on;
- * when the quote carries no cluster this returns null and the caller must not
- * link an explorer at all rather than defaulting to one.
- */
-export function readQuoteCluster(quote: unknown): string | null {
-  const q = (quote ?? {}) as Record<string, unknown>;
-  return typeof q.cluster === "string" && q.cluster.length > 0 ? q.cluster : null;
-}
-
 /** Render a recorded atomic amount, or "–" when the exact shape is missing. */
 export function formatRecordedAmount(atoms: bigint | null, decimals: number | null): string {
   if (atoms === null || decimals === null) return "–";

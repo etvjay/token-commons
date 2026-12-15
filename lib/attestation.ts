@@ -240,14 +240,6 @@ export function toHex(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString("hex");
 }
 
-export function fromHex32(hex: string): Uint8Array {
-  const cleaned = hex.trim().toLowerCase();
-  if (!/^[0-9a-f]{64}$/.test(cleaned)) {
-    throw new Error(`expected 64-character hex string, received length ${cleaned.length}`);
-  }
-  return Uint8Array.from(Buffer.from(cleaned, "hex"));
-}
-
 export function bytesEqual(a: Uint8Array | null, b: Uint8Array | null): boolean {
   if (a === null && b === null) return true;
   if (a === null || b === null) return false;
