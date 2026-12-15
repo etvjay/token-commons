@@ -18,6 +18,11 @@ REPO_URL="${REPO_URL:-https://github.com/etvjay/token-commons.git}"
 SSH_PORT="${SSH_PORT:-22}"
 SKIP_FIREWALL="${SKIP_FIREWALL:-0}"
 SKIP_PROXY="${SKIP_PROXY:-0}"
+# The name clients dial for the database, for the certificate's subject
+# alternative names. Vercel reaches this database over the internet, so the
+# certificate has to name it if you intend to use sslmode=verify-full; verify-ca
+# checks the chain and not the name, and needs no value here.
+DB_TLS_HOSTNAME="${DB_TLS_HOSTNAME:-}"
 
 [ "$(id -u)" -eq 0 ] || die "bootstrap installs packages, so it needs root: sudo DOMAIN=... bash deploy/bootstrap.sh"
 
@@ -93,6 +98,10 @@ else
     echo "APP_PORT=3000"
     echo "APP_IMAGE=token-commons:current"
     echo
+    echo "# Host port the database is published on, because the Vercel deployment"
+    echo "# reaches it over the internet. 5432 unless a pooler already holds it."
+    echo "DB_PORT=5432"
+    echo
     echo "SESSION_SECRET=${session_secret}"
     echo "AGENT_KEY_PEPPER=${pepper}"
     echo
@@ -109,6 +118,17 @@ else
   chmod 0600 "$ENV_FILE"
   info "generated $ENV_FILE with fresh POSTGRES_PASSWORD, SESSION_SECRET and AGENT_KEY_PEPPER"
   info "add COINGECKO_API_KEY (and set COINGECKO_PLAN to match) when you have one"
+fi
+
+log "database tls certificate"
+# PostgreSQL starts with ssl=on and a named key pair, so a host without these
+# files cannot bring the database up and deploy.sh refuses before it touches the
+# app. Generated once here; a new host needs nothing but this step.
+if [ -s "$APP_DIR/certs/server.crt" ] && [ -s "$APP_DIR/certs/server.key" ]; then
+  info "certificates already present in $APP_DIR/certs; leaving them alone"
+  info "(re-run with --force through deploy/certs.sh to rotate them)"
+else
+  DB_TLS_HOSTNAME="$DB_TLS_HOSTNAME" bash "$APP_DIR/deploy/certs.sh"
 fi
 
 log "firewall"

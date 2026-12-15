@@ -396,6 +396,13 @@ decision, is [docs/DEPLOY-VERCEL.md](docs/DEPLOY-VERCEL.md). The compose deploym
 one server is [docs/DEPLOY-VPS.md](docs/DEPLOY-VPS.md). The environment contract that
 every shape shares is [docs/DEPLOY.md](docs/DEPLOY.md).
 
+Because Vercel reaches the database over the internet, PostgreSQL serves TLS from the
+tracked `docker-compose.yml` (`ssl=on`, a certificate from `certs/`, a `pg_hba.conf`
+that refuses plaintext off loopback), and `deploy/deploy.sh` refuses to deploy unless it
+can prove the database is serving TLS on the published port. Those settings lived in a
+host-local override once, and a redeploy dropped them silently while the site kept
+answering 200.
+
 The database commands, run from a checkout. `db:init` is the only one that takes a blank
 database all the way to seeded; the other two do different jobs and are not alternatives
 to it:

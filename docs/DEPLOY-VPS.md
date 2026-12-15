@@ -91,11 +91,15 @@ Each step is a check followed by an action, so a half-finished run can be re-run
    database password, a 64-hex-character `SESSION_SECRET`, and a 64-hex-character
    `AGENT_KEY_PEPPER`. **They are written to the file and never printed.** An
    existing `.env` is never overwritten.
-6. **The firewall**: `ufw` denies inbound by default and allows only the SSH
+6. **The database certificate** under `certs/`, through `deploy/certs.sh`: a CA,
+   and a server certificate for the names PostgreSQL is dialled by. The key is
+   `0600` and owned by the uid PostgreSQL runs as. Section 6.2 explains why the
+   database has one at all.
+7. **The firewall**: `ufw` denies inbound by default and allows only the SSH
    port, 80/tcp, 443/tcp and 443/udp.
-7. **Caddy**, terminating TLS for `$DOMAIN` and proxying to `127.0.0.1:3000`.
-8. **`deploy/deploy.sh`**, as the deploy user: build, schema, seed once, start,
-   health check.
+8. **Caddy**, terminating TLS for `$DOMAIN` and proxying to `127.0.0.1:3000`.
+9. **`deploy/deploy.sh`**, as the deploy user: build, schema, seed once, start,
+   health check, with the database TLS guard in front of all of it.
 
 Variables you can pass to override the defaults:
 
@@ -108,26 +112,36 @@ Variables you can pass to override the defaults:
 | `SSH_PORT` | `22` | Port kept open in the firewall |
 | `SKIP_FIREWALL=1` | unset | Do not touch `ufw` |
 | `SKIP_PROXY=1` | unset | Do not install or configure Caddy |
+| `DB_TLS_HOSTNAME` | empty | Comma-separated names the database certificate carries, for example `db.tc.example.com`. Needed only if a client will use `sslmode=verify-full`, which compares the name. `verify-ca` compares the chain and needs nothing here. |
 
 ### Firewall, and the one Docker fact that matters
 
 `ufw` and Docker do not compose the way people assume. When a container
 publishes a port, Docker writes its own `iptables` rules in the `DOCKER` chain,
 which are evaluated **before** `ufw`'s. A published port is therefore reachable
-even if `ufw` denies it. Two decisions follow from that, and both are in
+even if `ufw` denies it. Two consequences follow, and both are in
 `docker-compose.yml`:
 
-- **Postgres publishes no port at all.** It is reachable only as `db:5432` on a
-  compose network marked `internal`, which has no route off the host.
+- **Postgres publishes 5432, deliberately.** The Vercel deployment runs on
+  machines that have no route to the compose network, so the database has to be
+  reachable over the internet or that deployment has no data. What protects the
+  port is not the network but PostgreSQL itself: `ssl=on`, a certificate from
+  `certs/`, a password login, and a `pg_hba.conf` (section 6.2) that refuses any
+  connection that did not negotiate TLS. An IP allowlist was considered and
+  rejected: Vercel's function addresses are shared and change, so an allowlist
+  that admits Vercel admits most of a cloud region.
 - **The app publishes on `127.0.0.1:3000` only**, not `0.0.0.0`, so even Docker's
   bypass cannot expose it. The only way in is Caddy, on 443.
 
-Verify it after a deploy, from a machine that is not the server:
+Verify the loopback side after a deploy, from a machine that is not the server:
 
 ```bash
 nc -vz tc.example.com 3000     # must fail / time out
-nc -vz tc.example.com 5432     # must fail / time out
 ```
+
+Port 5432 answers, and that is expected. It should answer with a TLS handshake and
+refuse anything else (the `openssl` and `psql` commands in section 6.2 are the
+check that it is the database answering, and that plaintext is refused).
 
 ---
 
@@ -187,6 +201,8 @@ is the reference; the code reads exactly these keys (`grep -rhoE
 | `AGENT_KEY_PEPPER` | `bootstrap.sh`, random | Issuing or verifying an agent API key fails loudly. Keys are stored as `sha256(key || pepper)` and cannot be re-derived, so **changing the pepper invalidates every issued agent key**. |
 | `APP_PORT` | `bootstrap.sh`, `3000` | Defaults to 3000. It is the host loopback port the proxy targets. |
 | `APP_IMAGE` | `bootstrap.sh`, `token-commons:current` | Defaults to that tag; rollback depends on the same default. |
+| `DB_PORT` | `bootstrap.sh`, `5432` | Host port the database is published on. Change it only if something else already holds 5432; the Vercel connection string has to name the same port. |
+| `DATABASE_SSL_CERT_FILE`, `DATABASE_SSL_KEY_FILE` | `server.crt`, `server.key` | File names inside `certs/` for the database's certificate and key. Defaults are what `deploy/certs.sh` writes; the values exist for a host that already had a pair under other names. |
 
 ### Affects capability, not startup
 
@@ -206,13 +222,16 @@ is the reference; the code reads exactly these keys (`grep -rhoE
 
 ### Only read when the database is reached over a network
 
-Part one builds `DATABASE_URL` for a database on the compose network, so these
-four are unset there. The Vercel deployment uses all of them;
-[DEPLOY-VERCEL.md](DEPLOY-VERCEL.md) section 4 is the full explanation.
+Part one builds `DATABASE_URL` itself, and since the database serves TLS it appends
+`?sslmode=require`, so the private hop is encrypted as well. `DATABASE_TLS=off` is
+therefore **not** set by this path any more; an existing `.env` that still carries
+`DATABASE_TLS=off` is inert, because `sslmode=require` wins. The Vercel deployment
+uses the rest of this table; [DEPLOY-VERCEL.md](DEPLOY-VERCEL.md) section 4 is the
+full explanation.
 
 | Variable | Default | If absent |
 |---|---|---|
-| `sslmode` in `DATABASE_URL` | none | A production process refuses a plaintext connection to anything that is not loopback, and says which mode it expected. |
+| `sslmode` in `DATABASE_URL` | none | A production process refuses a plaintext connection to anything that is not loopback, and says which mode it expected. Compose sets `require` for the app and the tools container. |
 | `DATABASE_SSL_CA` | unset | `sslmode=verify-ca` and `verify-full` refuse to connect rather than silently not verifying. PEM text, the same text single-line with literal `\n`, or a path. |
 | `DATABASE_TLS=off` | unset | The one documented way to allow an unencrypted production connection on a trusted private network. Logs a warning on every start. |
 | `TOKEN_COMMONS_AUTO_MIGRATE` | on | Set `off` wherever the app role has no `CREATE`, so the first query of a cold function does not try to apply the schema. Part one runs the migration as the owner, so it can stay on. |
@@ -232,6 +251,14 @@ runtime.
 ---
 
 ## 6. TLS
+
+There are two TLS surfaces on this host and they are independent. The site's
+certificate is Caddy's job (6.1). The database's certificate is PostgreSQL's own,
+because the database is reachable from the internet and Vercel connects to it
+directly (6.2). A failure of the second is invisible to the first, which is exactly
+how a redeploy once took the data reads down while every page still returned 200.
+
+### 6.1 The site, on Caddy
 
 **Caddy**, and here is the reason it is not nginx. Caddy obtains, serves and
 **renews** the certificate on its own: one config file, no `certbot`, no cron
@@ -275,6 +302,106 @@ Behind a CDN or another TLS terminator, set `SKIP_PROXY=1` and proxy to
 `127.0.0.1:3000` yourself. The app needs the `X-Forwarded-For` header set by that
 proxy for the v1 rate limiter to see real client IPs; Caddy sets it by default.
 
+### 6.2 The database, on PostgreSQL itself
+
+The database publishes 5432 because the Vercel deployment needs it (section 3).
+Those bytes cross the public internet, in both directions: a function sends a
+password, and rows come back. So the database serves TLS itself, from
+`docker-compose.yml`, and the acl for who may connect is a tracked file rather than
+a container image default.
+
+**Where the settings live.** In the tracked `docker-compose.yml`, on the `db`
+service: `ssl=on`, `ssl_cert_file` and `ssl_key_file` under `/certs`,
+`listen_addresses=*`, `hba_file=/etc/token-commons/pg_hba.conf`, the `5432:5432`
+publish, and the `edge` network membership that Docker requires before it will
+publish a port for a container. Each line carries a comment saying why it exists.
+They used to live in a host-local `docker-compose.override.yml`, and that is the
+whole failure: a file that exists on one machine cannot be load bearing for a
+production guarantee. When `deploy.sh` ran `compose up -d db` without it, the
+database came back with SSL off, `pg_hba` logged `hostssl record cannot match
+because SSL is disabled`, Vercel's connections were refused, and the deploy
+reported success because the app on this host reaches the database over the
+private network.
+
+**The certificate.** `deploy/certs.sh` creates it, and `bootstrap.sh` runs it on a
+new host:
+
+```bash
+cd /opt/token-commons
+sudo DB_TLS_HOSTNAME=db.tc.example.com bash deploy/certs.sh
+```
+
+It writes `certs/ca.key` (0600, root), `certs/ca.crt`, `certs/server.crt` and
+`certs/server.key` (0600, owned by the uid PostgreSQL runs as, `70` in the
+`postgres:16-alpine` image). PostgreSQL refuses to start if the key is readable by
+group or other, so the mode is set by the script and checked by the guard rather
+than discovered later. `certs/` is in `.gitignore` and `.dockerignore`: no key can
+reach a commit or an image layer. The certificate always carries
+`DNS:localhost` and `IP:127.0.0.1`, plus every name you pass in
+`DB_TLS_HOSTNAME`.
+
+Rotating it is one command and a redeploy:
+
+```bash
+sudo DB_TLS_HOSTNAME=db.tc.example.com bash deploy/certs.sh --force
+sudo -u tokencommons bash deploy/deploy.sh
+```
+
+Clients that pin `certs/ca.crt` keep working across a server certificate rotation
+as long as the CA is kept. Deleting `certs/` and re-running the script makes a new
+CA, and every client that pinned the old one has to be updated.
+
+**The acl.** `deploy/postgres/pg_hba.conf`, mounted read only. First match wins:
+
+```
+local   all  all                   trust            # unix socket inside the db container
+host    all  all  127.0.0.1/32     scram-sha-256    # loopback inside the container
+host    all  all  ::1/128          scram-sha-256
+hostssl all  all  0.0.0.0/0        scram-sha-256    # everything else, TLS only
+host    all  all  0.0.0.0/0        reject           # a plaintext client lands here
+hostssl all  all  ::/0             scram-sha-256
+host    all  all  ::/0             reject
+```
+
+`hostssl` matches only a connection that completed an SSL handshake, so a client
+that skipped TLS falls through to `reject`. The database a plaintext client reaches
+is not a weaker session, it is no session. That includes the app and the tools
+container on the compose network, which is why their `DATABASE_URL` carries
+`?sslmode=require`.
+
+**The guard.** `deploy/check-db-tls.sh` runs inside `deploy.sh` after the database
+is up and before anything is built or restarted. It fails the deploy, and restarts
+nothing, unless all three of these hold:
+
+1. `SHOW ssl` inside the container answers `on`.
+2. A client on the host connects to the published port with `sslmode=require`,
+   authenticates with the database password, and the server says that session is
+   encrypted (`pg_stat_ssl.ssl` is true).
+3. The certificate served on that port has the same SHA-256 fingerprint as
+   `certs/server.crt`, so the port is serving this deployment's certificate.
+
+The same three reads by hand, without deploying:
+
+```bash
+cd /opt/token-commons
+docker compose exec -T db psql -U tokencommons -d token_commons -Atc 'show ssl'
+openssl s_client -starttls postgres -connect 127.0.0.1:5432 </dev/null 2>/dev/null   | openssl x509 -noout -subject -enddate -fingerprint -sha256
+PGPASSWORD='<the value in .env>' docker run --rm --network host -e PGPASSWORD postgres:16-alpine   psql "host=127.0.0.1 port=5432 dbname=token_commons user=tokencommons sslmode=require"   -Atc 'select ssl from pg_stat_ssl where pid = pg_backend_pid()'
+```
+
+And the refusal, which is the point of the `reject` records:
+
+```bash
+# from another machine: this must be refused, not downgraded
+psql "host=db.tc.example.com port=5432 dbname=token_commons user=tokencommons sslmode=disable"
+# FATAL: no pg_hba.conf entry for host "...", no encryption
+```
+
+The guard checks the published port from the host itself, so it cannot see a
+hairpin-NAT or provider-firewall difference between the host and the internet. The
+real check of that path is the Vercel deployment reading rows; section 14 and
+[DEPLOY-VERCEL.md](DEPLOY-VERCEL.md) section 10 cover it.
+
 ---
 
 ## 7. Updating
@@ -288,16 +415,27 @@ In order, and stopping at the first failure:
 
 1. **Pull** `origin` for the checked-out branch (fast-forward only; it refuses to
    pull over local changes rather than clobbering them).
-2. **Start and wait for Postgres** to report healthy.
-3. **Tag the running image as `token-commons:previous`**, the rollback target.
+2. **Start and wait for Postgres** to report healthy. If `certs/` is missing the
+   script stops here and names the command that creates it.
+3. **Refuse to continue unless the database is serving TLS on the published
+   port**: `SHOW ssl` inside the container, an authenticated TLS session on the
+   published port, and the served certificate's fingerprint against
+   `certs/server.crt` (section 6.2). Nothing has been rebuilt or restarted at this
+   point, so a failure here leaves the running app exactly as it was.
+   Immediately after, the app container is recreated **from the current image** on
+   the new environment, because the database now refuses a plaintext client and the
+   container that is running still carries the old `DATABASE_URL`. That restart
+   takes a couple of seconds; without it the site's data reads would fail for the
+   length of the build.
+4. **Tag the running image as `token-commons:previous`**, the rollback target.
    This happens *before* the build, so a failed build cannot destroy it.
-4. **Build** the new image.
-5. **Apply the schema and seed**: `db-init` runs every statement in
+5. **Build** the new image.
+6. **Apply the schema and seed**: `db-init` runs every statement in
    `lib/schema.sql` (all `CREATE ... IF NOT EXISTS`) and then seeds **only if the
    database holds no tokens and no seed marker**. A second deploy therefore
    changes no row. See section 8.
-6. **Restart** the app container from the new image.
-7. **Wait for `/api/health`**. If it does not come up, the script rolls back to
+7. **Restart** the app container from the new image.
+8. **Wait for `/api/health`**. If it does not come up, the script rolls back to
    `token-commons:previous` automatically and exits non-zero.
 
 Timings on a 2 vCPU box: a code-only update is roughly 90 seconds (mostly the
@@ -369,8 +507,12 @@ sudo -u tokencommons bash deploy/deploy.sh
 
 ## 9. Backups
 
-The database is the state. `.env` is the only other thing worth keeping: it holds
-the database password and the session key.
+The database is the state. Two other things on the host are worth keeping: `.env`,
+which holds the database password and the session key, and `certs/ca.key` plus
+`certs/server.key`, which are the database's TLS identity. Losing the key pair means
+customers that pin `certs/ca.crt` have to be updated after a rotation; losing
+`ca.key` means the next certificate comes from a new CA. Keep both off this machine
+alongside the dumps.
 
 **Back up** to a file outside the compose volume:
 
@@ -482,6 +624,16 @@ the configuration, not observed on a real VPS:
   verification container the seed ran with no key and logged `fetch failed` for
   profiles and event sources; those sections stay empty until a key is set.
 - **Restoring a real backup** onto a second machine.
+- **`deploy/certs.sh` and the database TLS guard against a live stack.** The
+  decision logic behind the guard is covered by tests that need no database, and
+  the compose facts (publish, `ssl=on`, mounts, the acl file) are asserted from the
+  YAML, but no certificate has been issued by this script on a real host yet. The
+  first host to run it is the one that proves it.
+- **The plaintext refusal through the public path.** The `reject` records in
+  `pg_hba.conf` are the behaviour PostgreSQL documents for `hostssl` and a
+  following `host`, and the guard proves a TLS client gets through the published
+  port. What was not run here is a plaintext client arriving from another machine
+  and being refused; a NAT hairpin on the provider's network is also untested.
 - **Vercel itself.** The Vercel runbook is written from Vercel's documentation and
   from the behaviour measured here, not from a deployment. Nothing was run on
   Vercel: [DEPLOY-VERCEL.md](DEPLOY-VERCEL.md) section 14 is the list of what is
@@ -506,6 +658,10 @@ fresh database, migrated, seeded, answered `/api/health`, and served `/`,
 | Deploy fails at "health" and rolls back | The new image cannot serve | The rollback already restored service; `docker compose logs app` shows why |
 | Seed produced no takes | It never ran (marker present) or the provider was unreachable | The seed says which; delete the `seeded_at` row to force a reseed |
 | `permission denied` on the docker socket | Shell is older than the group change | Log out and back in, or run through `sudo -u tokencommons` |
+| `the database certificate is missing (certs/server.crt)` | `certs/` is empty on this host | `sudo DB_TLS_HOSTNAME=db.YOUR-DOMAIN bash deploy/certs.sh`, then deploy again |
+| `db` exits with `could not load private key file "/certs/server.key"` or `private key file ... has group or world access` | The key is missing, or its mode or owner is wrong | `sudo chown 70:70 certs/server.key && sudo chmod 600 certs/server.key`, or re-run `deploy/certs.sh --force` |
+| Deploy stops at "database tls" | The database is not serving TLS on the published port, or it is serving a different certificate | The guard printed which of the three reads failed. `SHOW ssl` off means the container was recreated without the tracked settings; a fingerprint mismatch means `certs/` is not what this checkout deploys. Nothing was restarted |
+| Vercel pages load but every data read fails | The connection from Vercel is refused: TLS is off at the database, or `pg_hba` has no matching record | Run the three reads in section 6.2 on the host, then `docker compose logs db` for `hostssl record cannot match` |
 
 ---
 

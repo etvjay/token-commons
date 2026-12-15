@@ -201,6 +201,15 @@ DATABASE_SSL_CA=-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----
 or a path to a file on the machine reading it. A dashboard keeps it on one line, so
 the `\n` form is the one you will paste.
 
+**If the database is the compose stack on the VPS**, which is how this deployment is
+running, you do not create the certificate yourself: `docker-compose.yml` serves TLS
+from `certs/` on port 5432, and [DEPLOY-VPS.md](DEPLOY-VPS.md) section 6.2 is where
+that certificate comes from and how it is checked after every deploy. Point
+`DATABASE_URL` at `db.YOUR-DOMAIN.example:5432` with `?sslmode=verify-ca`, and set
+`DATABASE_SSL_CA` to the contents of `certs/ca.crt` from the VPS. The port is
+published by the tracked compose file precisely so this works, and the database
+refuses any connection that is not TLS.
+
 One implementation note, because it silently undoes all of the above if you try to
 fix it another way: the driver merges the parsed connection string over any `ssl`
 option the code passes, and it reads `sslrootcert` off the local disk while parsing,

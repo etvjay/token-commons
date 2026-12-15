@@ -5,6 +5,9 @@ node_modules
 .gitignore
 .env
 .env.*
+# Never let a key into an image layer: the database mounts certs/ read only from
+# the host instead.
+certs
 !.env.example
 data/*
 !data/tokenized-stocks-capture-2026-12-15.json

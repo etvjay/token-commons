@@ -37,9 +37,29 @@ info "commit $(git -C "$REPO_DIR" rev-parse --short HEAD 2>/dev/null || echo 'un
 
 # ---- 2. database ---------------------------------------------------------
 log "database"
+require_database_certificates
 compose up -d db
 wait_for_db "$HEALTH_TIMEOUT" || die "the database did not become healthy; see 'docker compose logs db'"
 info "database healthy"
+
+# The database must be serving TLS on the published port before the app is
+# rebuilt or restarted. A redeploy once brought it back with SSL off, Vercel's
+# reads failed, and the deploy still reported success because the app on this
+# host only uses the private network. Refusing here is the fix: a deployment that
+# silently weakens production is worse than one that does not complete.
+log "database tls"
+if ! bash "$REPO_DIR/deploy/check-db-tls.sh"; then
+  compose logs --tail 20 db >&2 || true
+  die "the database is not serving TLS on the published port; nothing was restarted, and the running app is untouched"
+fi
+
+# The database now refuses any client that is not on TLS, and the container that
+# is running right now still carries the DATABASE_URL this deploy replaced. Bring
+# it onto the new environment from the same image before the build, so the private
+# connection is encrypted for the minutes the build takes instead of failing. The
+# image does not change here; step 5 replaces it.
+compose up -d --no-build --force-recreate app
+wait_for_health 60 || warn "the running image did not answer /api/health on the new environment; continuing to the build"
 
 # ---- 3. image ------------------------------------------------------------
 # The fallback is recorded before the build, so a broken build cannot destroy the

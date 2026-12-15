@@ -59,6 +59,22 @@ require_env() {
   fi
 }
 
+# The database's certificate is part of the deployment: docker-compose.yml starts
+# PostgreSQL with `ssl=on` and a named key pair, so a host without them cannot
+# bring the database up at all. Checked here, before `compose up -d db`, so the
+# failure is one sentence with the command that fixes it rather than a container
+# that exits on a missing file.
+require_database_certificates() {
+  local cert key missing=()
+  cert="$(env_value DATABASE_SSL_CERT_FILE server.crt)"
+  key="$(env_value DATABASE_SSL_KEY_FILE server.key)"
+  [ -s "$REPO_DIR/certs/$cert" ] || missing+=("certs/$cert")
+  [ -s "$REPO_DIR/certs/$key" ] || missing+=("certs/$key")
+  if [ "${#missing[@]}" -gt 0 ]; then
+    die "the database certificate is missing (${missing[*]}). PostgreSQL serves TLS from certs/ and refuses to start without it. Create it with: sudo DB_TLS_HOSTNAME=db.YOUR-DOMAIN bash deploy/certs.sh"
+  fi
+}
+
 wait_for_health() {
   local deadline=$((SECONDS + ${1:-180}))
   while [ "$SECONDS" -lt "$deadline" ]; do
