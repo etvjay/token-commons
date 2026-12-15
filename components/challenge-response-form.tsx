@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import type { ChallengeResponse } from "@/lib/types";
 
 const MAX_CHARS = 2000;
@@ -29,12 +30,14 @@ export function ChallengeResponseForm({
   const [body, setBody] = useState(existing?.body ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refused, setRefused] = useState<{ forkUrl?: string; challengeUrl?: string } | null>(null);
 
   // Already answered and already edited once — lock cleanly.
   if (existing?.edited) return null;
 
   async function submit() {
     setError(null);
+    setRefused(null);
     const trimmed = body.trim();
     if (trimmed.length < 2) {
       setError("Write at least 2 characters.");
@@ -45,11 +48,17 @@ export function ChallengeResponseForm({
       const res = await fetch(`/api/takes/${takeId}/challenges/${challengeId}/respond`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ body: trimmed }),
+        body: JSON.stringify({ body: trimmed, mode: existing ? "edit" : "answer" }),
       });
-      const json = (await res.json()) as { ok?: boolean; error?: string };
+      const json = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        forkUrl?: string;
+        challengeUrl?: string;
+      };
       if (!res.ok || !json.ok) {
         setError(json.error ?? `could not save response (${res.status})`);
+        setRefused({ forkUrl: json.forkUrl, challengeUrl: json.challengeUrl });
         return;
       }
       setOpen(false);
@@ -116,6 +125,21 @@ export function ChallengeResponseForm({
         </div>
       </div>
       {error ? <p className="text-[11px] text-rose-400">{error}</p> : null}
+      {refused?.forkUrl || refused?.challengeUrl ? (
+        <p className="flex flex-wrap items-center gap-2 text-[11px] text-ink-400">
+          {refused.challengeUrl ? (
+            <a href={refused.challengeUrl} className="text-violet-400 underline">
+              Post your own challenge
+            </a>
+          ) : null}
+          {refused.challengeUrl && refused.forkUrl ? <span>or</span> : null}
+          {refused.forkUrl ? (
+            <Link href={refused.forkUrl} className="text-violet-400 underline">
+              fork this Take
+            </Link>
+          ) : null}
+        </p>
+      ) : null}
     </div>
   );
 }

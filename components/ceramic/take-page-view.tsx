@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { DataAttribution } from "@/components/data-attribution";
+import { ChallengeComposer } from "@/components/challenge-composer";
+import { ReportControl, type ReportReasonOption } from "@/components/report-dialog";
 import { ChallengeResponseForm } from "@/components/challenge-response-form";
 import { SwapPanel } from "@/components/swap-panel";
 import { TakePool } from "@/components/take-pool";
@@ -43,10 +45,12 @@ export function TakePageBody({
   view,
   series,
   nowMs = Date.now(),
+  reportReasons = [],
 }: {
   view: TakePageView;
   series: SeriesPoint[];
   nowMs?: number;
+  reportReasons?: ReportReasonOption[];
 }) {
   const stance = STANCE[view.claim.stance];
 
@@ -87,6 +91,18 @@ export function TakePageBody({
           <span className="cjtk-dot">·</span>
           <span>{view.claim.horizon.sentence}</span>
         </p>
+
+        {reportReasons.length > 0 ? (
+          <div className="cjtk-report-row">
+            <ReportControl
+              targetType="take"
+              targetId={view.claim.id}
+              targetLabel="this Take"
+              reasons={reportReasons}
+              signedIn={view.viewer.signedIn}
+            />
+          </div>
+        ) : null}
       </header>
 
       <div className="cja-prov">
@@ -122,7 +138,7 @@ export function TakePageBody({
 
       <ObservedSincePublication view={view} series={series} />
 
-      <TheDisagreement view={view} nowMs={nowMs} />
+      <TheDisagreement view={view} nowMs={nowMs} reportReasons={reportReasons} />
 
       <ThePool view={view} />
 
@@ -518,7 +534,15 @@ function ObservedSincePublication({ view, series }: { view: TakePageView; series
 
 /* ------------------------------------------------------------- disagreement */
 
-function TheDisagreement({ view, nowMs }: { view: TakePageView; nowMs: number }) {
+function TheDisagreement({
+  view,
+  nowMs,
+  reportReasons,
+}: {
+  view: TakePageView;
+  nowMs: number;
+  reportReasons: ReportReasonOption[];
+}) {
   const { challenges, forks, endorsements, lineage } = view.disagreement;
 
   return (
@@ -548,6 +572,9 @@ function TheDisagreement({ view, nowMs }: { view: TakePageView; nowMs: number })
           <h3>Challenges</h3>
           <span className="cjtk-count">{challenges.length}</span>
         </div>
+        {view.viewer.signedIn && !view.viewer.canRespondToChallenges ? (
+          <ChallengeComposer takeId={view.claim.id} forkHref={view.next.forkHref} />
+        ) : null}
         {challenges.length === 0 ? (
           <div className="cj-card cjt-void">
             <h3>No challenge is on record.</h3>
@@ -561,46 +588,96 @@ function TheDisagreement({ view, nowMs }: { view: TakePageView; nowMs: number })
           <ul className="cjtk-disc-list">
             {challenges.map((c) => (
               <li className="cj-card cjtk-challenge-card" key={c.id}>
-                <p className="cjtk-disc-meta">
-                  <span className="cjtk-disc-author">{c.author}</span>
-                  {c.authorType === "agent" ? <span className="cj-tag">agent</span> : null}
-                  <span className="cjtk-dot">·</span>
-                  <span>{relativeTime(c.at, nowMs)}</span>
-                </p>
-                <p className="cjtk-disc-body">{c.body}</p>
-                {c.evidence.length > 0 ? (
-                  <ul className="cjtk-disc-ev">
-                    {c.evidence.map((ref, i) => (
-                      <li key={i}>
-                        <span className="cj-tag">{ref.kind.replace(/_/g, " ")}</span>
-                        <span className="cjtk-disc-claim">{ref.claim}</span>
-                        {ref.provider ? <span className="cjtk-mono-note">{ref.provider}</span> : null}
-                        {ref.sourceUrl ? (
-                          <a href={ref.sourceUrl} target="_blank" rel="noreferrer noopener">
-                            source
-                          </a>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {c.response ? (
-                  <div className="cjtk-reply">
-                    <p className="cjtk-reply-k">
-                      Author reply · {c.response.author} · {relativeTime(c.response.respondedAt, nowMs)}
-                      {c.response.edited ? " · edited" : ""}
+                {c.hidden ? (
+                  <div className="cjtk-hidden">
+                    <p className="cjtk-hidden-k">
+                      Hidden by a moderator · {relativeTime(c.hidden.hiddenAt, nowMs)}
                     </p>
-                    <p className="cjtk-reply-body">{c.response.body}</p>
+                    <p className="cjtk-hidden-body">
+                      This challenge was hidden from the public record. Reason on the record:{" "}
+                      {c.hidden.reason}
+                    </p>
+                    <p className="cjtk-hidden-note">
+                      The challenge still exists. Its author, its date and this notice stay on the
+                      record; only the content is withheld.
+                    </p>
                   </div>
-                ) : view.viewer.canRespondToChallenges ? (
-                  <div className="cjtk-reply-form">
-                    <ChallengeResponseForm
-                      takeId={view.claim.id}
-                      challengeId={c.id}
-                      existing={c.response}
-                    />
-                  </div>
-                ) : null}
+                ) : (
+                  <>
+                    <p className="cjtk-disc-meta">
+                      <span className="cjtk-disc-author">{c.author}</span>
+                      {c.authorType === "agent" ? <span className="cj-tag">agent</span> : null}
+                      <span className="cjtk-dot">·</span>
+                      <span>{relativeTime(c.at, nowMs)}</span>
+                    </p>
+                    <p className="cjtk-disc-body">{c.body}</p>
+                    {c.evidence.length > 0 ? (
+                      <ul className="cjtk-disc-ev">
+                        {c.evidence.map((ref, i) => (
+                          <li key={i}>
+                            <span className="cj-tag">{ref.kind.replace(/_/g, " ")}</span>
+                            <span className="cjtk-disc-claim">{ref.claim}</span>
+                            {ref.provider ? (
+                              <span className="cjtk-mono-note">{ref.provider}</span>
+                            ) : null}
+                            {ref.sourceUrl ? (
+                              <a href={ref.sourceUrl} target="_blank" rel="noreferrer noopener">
+                                source
+                              </a>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {c.response ? (
+                      <div className="cjtk-reply">
+                        <p className="cjtk-reply-k">
+                          Author reply · {c.response.responder.name ?? "the Take's author"} ·{" "}
+                          {relativeTime(c.response.respondedAt, nowMs)}
+                          {c.response.edited ? " · edited once" : ""}
+                        </p>
+                        <p className="cjtk-reply-body">{c.response.body}</p>
+                        <p className="cjtk-floor">
+                          Floor closed. The Take&apos;s author gets one answer per challenge and this
+                          is it, so nobody else can answer here.
+                          {view.viewer.signedIn && !view.viewer.canRespondToChallenges ? (
+                            <>
+                              {" "}
+                              To argue with the answer,{" "}
+                              <a href="#challenge-composer">post your own challenge</a> or{" "}
+                              <Link href={view.next.forkHref}>fork this Take</Link>.
+                            </>
+                          ) : null}
+                        </p>
+                      </div>
+                    ) : view.viewer.canRespondToChallenges ? (
+                      <div className="cjtk-reply-form">
+                        <ChallengeResponseForm
+                          takeId={view.claim.id}
+                          challengeId={c.id}
+                          existing={c.response}
+                        />
+                      </div>
+                    ) : (
+                      <p className="cjtk-floor cjtk-floor-open">
+                        Only the Take&apos;s author can answer a challenge. Post your own challenge or
+                        fork this Take to put your argument on the record.
+                      </p>
+                    )}
+                    {reportReasons.length > 0 ? (
+                      <div className="cjtk-report-row">
+                        <ReportControl
+                          targetType="challenge"
+                          targetId={c.id}
+                          targetLabel="this challenge"
+                          reasons={reportReasons}
+                          signedIn={view.viewer.signedIn}
+                          compact
+                        />
+                      </div>
+                    ) : null}
+                  </>
+                )}
               </li>
             ))}
           </ul>

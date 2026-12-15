@@ -1,3 +1,4 @@
+import type { QueryResultRow } from "pg";
 import type { PoolClient } from "pg";
 import { execute, newId, nowIso, query, queryOne, transaction } from "./db";
 import {
@@ -371,22 +372,35 @@ const TAKE_META_SELECT = `
                                        agid.operator_account_id)
 `;
 
+/**
+ * A Take a moderator hid is out of the public record, not out of the database.
+ *
+ * Public lists filter on this, `getTake` does not: the Take page has to be able
+ * to say "this was hidden" rather than 404 the record into silence.
+ */
+const NOT_HIDDEN = `t.id NOT IN (
+  SELECT target_id FROM moderation_hides WHERE target_type = 'take' AND released_at IS NULL
+)`;
+
 export async function listTakesForToken(tokenId: string): Promise<TakeWithMeta[]> {
   return query<TakeWithMeta>(
-    `${TAKE_META_SELECT} WHERE t.token_id = $1 ORDER BY t.created_at DESC`,
+    `${TAKE_META_SELECT} WHERE t.token_id = $1 AND ${NOT_HIDDEN} ORDER BY t.created_at DESC`,
     [tokenId],
   );
 }
 
 export async function listRootTakesForToken(tokenId: string): Promise<TakeWithMeta[]> {
   return query<TakeWithMeta>(
-    `${TAKE_META_SELECT} WHERE t.token_id = $1 AND t.parent_take_id IS NULL ORDER BY t.created_at DESC`,
+    `${TAKE_META_SELECT} WHERE t.token_id = $1 AND t.parent_take_id IS NULL AND ${NOT_HIDDEN} ORDER BY t.created_at DESC`,
     [tokenId],
   );
 }
 
 export async function recentTakes(limit = 20): Promise<TakeWithMeta[]> {
-  return query<TakeWithMeta>(`${TAKE_META_SELECT} ORDER BY t.created_at DESC LIMIT $1`, [limit]);
+  return query<TakeWithMeta>(
+    `${TAKE_META_SELECT} WHERE ${NOT_HIDDEN} ORDER BY t.created_at DESC LIMIT $1`,
+    [limit],
+  );
 }
 
 export async function getTake(id: string): Promise<TakeWithMeta | undefined> {
@@ -395,7 +409,7 @@ export async function getTake(id: string): Promise<TakeWithMeta | undefined> {
 
 export async function listForks(takeId: string): Promise<TakeWithMeta[]> {
   return query<TakeWithMeta>(
-    `${TAKE_META_SELECT} WHERE t.parent_take_id = $1 ORDER BY t.created_at DESC`,
+    `${TAKE_META_SELECT} WHERE t.parent_take_id = $1 AND ${NOT_HIDDEN} ORDER BY t.created_at DESC`,
     [takeId],
   );
 }
@@ -769,31 +783,85 @@ export async function createChallenge(args: CreateChallengeInput): Promise<strin
   return id;
 }
 
+type ChallengeListRow = Challenge & {
+  author_name: string | null;
+  resp_body: string | null;
+  resp_created_at: Date | string | null;
+  resp_edited_at: Date | string | null;
+  resp_account_id: string | null;
+  resp_name: string | null;
+  hidden_reason: string | null;
+  hidden_at: Date | string | null;
+};
+
+export interface ChallengeListQueryable {
+  query<T extends QueryResultRow = QueryResultRow>(
+    sql: string,
+    params?: unknown[],
+  ): Promise<{ rows: T[] }>;
+}
+
+/**
+ * One challenge read, with its one response and its live hide attached.
+ *
+ * The response is joined from `challenge_responses` rather than read off the
+ * challenge row, so a reply is never anonymous and a second one cannot exist.
+ * The hide join is `released_at IS NULL`, so a released challenge reads as
+ * visible again with its content intact.
+ */
+const CHALLENGE_LIST_SELECT = `
+  SELECT c.*,
+         COALESCE(acc.display_name,
+                  left(wi.wallet_address, 4) || '…' || right(wi.wallet_address, 4),
+                  agid.name) AS author_name,
+         cr.body AS resp_body,
+         cr.created_at AS resp_created_at,
+         cr.edited_at AS resp_edited_at,
+         cr.responder_account_id AS resp_account_id,
+         COALESCE(racc.display_name, rwi.wallet_address, ragid.name) AS resp_name,
+         mh.reason AS hidden_reason,
+         mh.hidden_at AS hidden_at
+    FROM take_challenges c
+    LEFT JOIN accounts acc ON acc.id = c.author_id AND c.author_type = 'human'
+    LEFT JOIN wallet_identities wi ON wi.account_id = c.author_id AND c.author_type = 'human'
+    LEFT JOIN agent_identities agid ON agid.id = c.author_id AND c.author_type = 'agent'
+    LEFT JOIN challenge_responses cr ON cr.challenge_id = c.id
+    LEFT JOIN accounts racc ON racc.id = cr.responder_account_id
+    LEFT JOIN (
+      SELECT account_id, MIN(wallet_address) AS wallet_address
+        FROM wallet_identities GROUP BY account_id
+    ) rwi ON rwi.account_id = cr.responder_account_id
+    LEFT JOIN agent_identities ragid ON ragid.operator_account_id = cr.responder_account_id
+    LEFT JOIN moderation_hides mh
+           ON mh.target_type = 'challenge' AND mh.target_id = c.id AND mh.released_at IS NULL
+   WHERE c.take_id = $1
+   ORDER BY c.created_at ASC`;
+
 export async function listChallenges(
   takeId: string,
+  db?: ChallengeListQueryable,
 ): Promise<
   (Challenge & {
     author_name: string | null;
     evidenceRefs: ChallengeEvidenceRef[];
     response: ChallengeResponse | null;
+    hidden: { reason: string; hiddenAt: string } | null;
   })[]
 > {
-  const rows = await query<Challenge & { author_name: string | null }>(
-    `SELECT c.*,
-            COALESCE(acc.display_name,
-                     left(wi.wallet_address, 4) || '…' || right(wi.wallet_address, 4),
-                     agid.name) AS author_name
-     FROM take_challenges c
-     LEFT JOIN accounts acc ON acc.id = c.author_id AND c.author_type = 'human'
-     LEFT JOIN wallet_identities wi ON wi.account_id = c.author_id AND c.author_type = 'human'
-     LEFT JOIN agent_identities agid ON agid.id = c.author_id AND c.author_type = 'agent'
-     WHERE c.take_id = $1 ORDER BY c.created_at ASC`,
-    [takeId],
-  );
+  const rows = db
+    ? (await db.query<ChallengeListRow>(CHALLENGE_LIST_SELECT, [takeId])).rows
+    : await query<ChallengeListRow>(CHALLENGE_LIST_SELECT, [takeId]);
   return rows.map((row) => ({
     ...row,
     evidenceRefs: parseChallengeEvidenceRefs(row.evidence_refs_json),
     response: buildChallengeResponse(row),
+    hidden:
+      row.hidden_at && row.hidden_reason
+        ? {
+            reason: row.hidden_reason,
+            hiddenAt: row.hidden_at instanceof Date ? row.hidden_at.toISOString() : String(row.hidden_at),
+          }
+        : null,
   }));
 }
 

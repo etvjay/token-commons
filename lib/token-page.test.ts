@@ -572,8 +572,6 @@ test("a challenge is listed against the Take it answers, one level deep", () => 
       body: "The volume comparison uses a 30 day mean that includes the launch week.",
       evidence_refs_json: null,
       evidenceRefs: [],
-      response_body: null,
-      responded_at: null,
       response: null,
       is_demo: false,
       created_at: "2026-12-14T11:00:00Z",

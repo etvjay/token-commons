@@ -5,6 +5,7 @@ import { AppShell } from "@/components/ceramic/app-shell";
 import { ProfilePageBody, SharedHandleBody } from "@/components/ceramic/profile-page-view";
 import { currentAccountId } from "@/lib/session";
 import { loadProfile } from "@/lib/profile";
+import { REPORT_REASONS, REPORT_REASON_LABEL } from "@/lib/reports";
 
 export const dynamic = "force-dynamic";
 
@@ -73,7 +74,13 @@ export default async function ProfilePage({
       {read.kind === "shared" ? (
         <SharedHandleBody handle={read.handle} entries={read.entries} />
       ) : (
-        <ProfilePageBody view={read.view} />
+        <ProfilePageBody
+          view={read.view}
+          reportReasons={REPORT_REASONS.map((reason) => ({
+            value: reason,
+            label: REPORT_REASON_LABEL[reason],
+          }))}
+        />
       )}
     </AppShell>
   );

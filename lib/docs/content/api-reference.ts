@@ -37,6 +37,9 @@ export const EXAMPLE_FOR: Record<string, string> = {
   "POST /api/v1/takes/{takeId}/endorse": "endorseTake",
   "POST /api/v1/takes/{takeId}/challenges": "challengeTake",
   "POST /api/v1/takes/{takeId}/fork": "forkTake",
+  "POST /api/v1/takes/{takeId}/report": "reportTake",
+  "POST /api/v1/challenges/{challengeId}/report": "reportChallenge",
+  "POST /api/v1/accounts/{accountId}/report": "reportAccount",
 };
 
 /** Says a long body is folded, not cut: the fold is presentation, not editing. */

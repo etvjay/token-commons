@@ -460,6 +460,19 @@ export function parseFeedQueryParams(searchParams: URLSearchParams): ParseFeedQu
  */
 const MARKET_DAY_EXPR = "COALESCE(s.observed_at, s.retrieved_at)";
 
+/**
+ * A hidden item is out of the public stream, not out of the database.
+ *
+ * Expressed as `NOT IN (subquery)` rather than a correlated `NOT EXISTS` so the
+ * fragment works inside a UNION branch on every engine this query runs on. The
+ * subquery selects `target_id`, which is NOT NULL by schema, so the NULL trap
+ * that makes `NOT IN` return nothing cannot occur here.
+ */
+const NOT_HIDDEN_TAKE = `t.id NOT IN (SELECT target_id FROM moderation_hides WHERE target_type = 'take' AND released_at IS NULL)`;
+const NOT_HIDDEN_FORK = `f.id NOT IN (SELECT target_id FROM moderation_hides WHERE target_type = 'take' AND released_at IS NULL)`;
+const NOT_HIDDEN_CHALLENGE = `c.id NOT IN (SELECT target_id FROM moderation_hides WHERE target_type = 'challenge' AND released_at IS NULL)
+  AND t.id NOT IN (SELECT target_id FROM moderation_hides WHERE target_type = 'take' AND released_at IS NULL)`;
+
 export const FEED_STREAM_LATEST_SQL = `
   SELECT 'token_event'::text AS kind,
          e.id AS id,
@@ -482,7 +495,7 @@ export const FEED_STREAM_LATEST_SQL = `
          t.id AS id,
          t.created_at AS at
     FROM takes t
-   WHERE t.token_id = $1 AND t.parent_take_id IS NULL
+   WHERE t.token_id = $1 AND t.parent_take_id IS NULL AND ${NOT_HIDDEN_TAKE}
 
   UNION ALL
 
@@ -490,7 +503,7 @@ export const FEED_STREAM_LATEST_SQL = `
          f.id AS id,
          f.created_at AS at
     FROM takes f
-   WHERE f.token_id = $1 AND f.parent_take_id IS NOT NULL
+   WHERE f.token_id = $1 AND f.parent_take_id IS NOT NULL AND ${NOT_HIDDEN_FORK}
 
   UNION ALL
 
@@ -499,7 +512,7 @@ export const FEED_STREAM_LATEST_SQL = `
          c.created_at AS at
     FROM take_challenges c
     JOIN takes t ON t.id = c.take_id
-   WHERE t.token_id = $1
+   WHERE t.token_id = $1 AND ${NOT_HIDDEN_CHALLENGE}
 `;
 
 /**
@@ -549,7 +562,7 @@ export const FEED_STREAM_ACTIVE_SQL = `
        WHERE child.token_id = $1 AND child.parent_take_id IS NOT NULL
        GROUP BY child.parent_take_id
     ) fk ON fk.parent_take_id = t.id
-   WHERE t.token_id = $1 AND t.parent_take_id IS NULL
+   WHERE t.token_id = $1 AND t.parent_take_id IS NULL AND ${NOT_HIDDEN_TAKE}
 
   UNION ALL
 
@@ -574,7 +587,7 @@ export const FEED_STREAM_ACTIVE_SQL = `
        WHERE child.token_id = $1 AND child.parent_take_id IS NOT NULL
        GROUP BY child.parent_take_id
     ) fk ON fk.parent_take_id = f.id
-   WHERE f.token_id = $1 AND f.parent_take_id IS NOT NULL
+   WHERE f.token_id = $1 AND f.parent_take_id IS NOT NULL AND ${NOT_HIDDEN_FORK}
 
   UNION ALL
 
@@ -583,7 +596,7 @@ export const FEED_STREAM_ACTIVE_SQL = `
          c.created_at AS at
     FROM take_challenges c
     JOIN takes t ON t.id = c.take_id
-   WHERE t.token_id = $1
+   WHERE t.token_id = $1 AND ${NOT_HIDDEN_CHALLENGE}
 `;
 
 /* -------------------------------------------------------- queryable helpers */
@@ -849,6 +862,11 @@ interface HydratedTakeRow extends Omit<TakeWithMeta, "author_name" | "baseline_p
 
 interface HydratedChallengeRow extends Omit<Challenge, "is_demo"> {
   is_demo: boolean;
+  resp_body: string | null;
+  resp_created_at: Date | string | null;
+  resp_edited_at: Date | string | null;
+  resp_account_id: string | null;
+  resp_name: string | null;
   take_title: string;
   take_stance: Stance;
   author_display_name: string | null;
@@ -1205,9 +1223,21 @@ async function hydrateChallenges(
             wi.wallet_address AS author_wallet,
             COALESCE(agt.name, agid.name) AS agent_name,
             opacc.display_name AS agent_operator_display_name,
-            opwi.wallet_address AS agent_operator_wallet
+            opwi.wallet_address AS agent_operator_wallet,
+            cr.body AS resp_body,
+            cr.created_at AS resp_created_at,
+            cr.edited_at AS resp_edited_at,
+            cr.responder_account_id AS resp_account_id,
+            COALESCE(racc.display_name, raw.wallet_address) AS resp_name
        FROM take_challenges c
        JOIN takes t ON t.id = c.take_id
+       LEFT JOIN challenge_responses cr ON cr.challenge_id = c.id
+       LEFT JOIN accounts racc ON racc.id = cr.responder_account_id
+       LEFT JOIN (
+         SELECT account_id, MIN(wallet_address) AS wallet_address
+           FROM wallet_identities
+          GROUP BY account_id
+       ) raw ON raw.account_id = cr.responder_account_id
        LEFT JOIN accounts acc ON acc.id = c.author_id AND c.author_type = 'human'
        LEFT JOIN (
          SELECT account_id, MIN(wallet_address) AS wallet_address
@@ -1249,9 +1279,6 @@ async function hydrateChallenges(
         body: row.body,
         evidence_refs_json: row.evidence_refs_json,
         evidenceRefs: parseChallengeEvidenceRefs(row.evidence_refs_json),
-        response_body: row.response_body,
-        responded_at: toIsoOrNull(row.responded_at as unknown as Date | string | null),
-        response_edited_at: toIsoOrNull(row.response_edited_at as unknown as Date | string | null),
         response: buildChallengeResponse(row),
         is_demo: Boolean(row.is_demo),
         created_at: toIsoRequired(row.created_at as unknown as Date | string),

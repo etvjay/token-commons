@@ -334,7 +334,7 @@ test("a page of the feed carries all five kinds with lineage and provenance inta
   // All 5 kinds appear on the page, ordered newest-first, with zero duplicate rows.
   // The single 2026-12-12 snapshot is one day entry, and it sits where its
   // observation does (#70).
-  assert.equal(feed.timeline.length, 6);
+    assert.equal(feed.timeline.length, 6);
   const kinds = new Set(feed.timeline.map((i) => i.kind));
   assert.deepEqual(
     kinds,

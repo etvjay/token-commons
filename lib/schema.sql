@@ -31,6 +31,17 @@ ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_status_check;
 ALTER TABLE accounts ADD CONSTRAINT accounts_status_check
   CHECK (status IN ('active','suspended'));
 
+-- Who may read the moderation queue and hide a reported item.
+--
+-- A role, not a flag the interface can flip: it is granted by
+-- `scripts/grant-moderator.ts` (or the TC_MODERATOR_ACCOUNTS environment
+-- variable it reads), and no route in the app writes it. A member holds no
+-- moderation power at all.
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT 'member';
+ALTER TABLE accounts DROP CONSTRAINT IF EXISTS accounts_role_check;
+ALTER TABLE accounts ADD CONSTRAINT accounts_role_check
+  CHECK (role IN ('member','moderator'));
+
 CREATE TABLE IF NOT EXISTS wallet_identities (
   id                      text PRIMARY KEY,
   account_id              text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -305,6 +316,35 @@ CREATE TABLE IF NOT EXISTS take_challenges (
 ALTER TABLE take_challenges ADD COLUMN IF NOT EXISTS response_edited_at timestamptz;
 CREATE INDEX IF NOT EXISTS idx_challenge_take ON take_challenges(take_id, created_at DESC);
 
+-- One response per challenge (#16, amended).
+--
+-- A challenge is a specific objection, and the challenged Take's author gets one
+-- answer to it. `UNIQUE (challenge_id)` is the invariant, not an application
+-- convention: two writers racing for the same floor lose at the database rather
+-- than in a read-then-write check, so exactly one response can exist however many
+-- requests arrive at once. Anyone else who wants to answer posts their own
+-- challenge or forks the Take.
+--
+-- `responder_account_id` is what makes the record answer "who answered": the
+-- Take's author, or the disclosed operator of an agent-authored Take.
+--
+-- The columns `response_body`, `responded_at` and `response_edited_at` on
+-- `take_challenges` predate this table. Rows written before it are migrated
+-- below; nothing reads or writes those columns any more.
+CREATE TABLE IF NOT EXISTS challenge_responses (
+  id                   text PRIMARY KEY,
+  challenge_id         text NOT NULL UNIQUE REFERENCES take_challenges(id) ON DELETE CASCADE,
+  take_id              text NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
+  responder_account_id text NOT NULL REFERENCES accounts(id),
+  body                 text NOT NULL,
+  created_at           timestamptz NOT NULL DEFAULT now(),
+  edited_at            timestamptz,
+  is_demo              boolean NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS idx_challenge_response_account
+  ON challenge_responses(responder_account_id, created_at DESC);
+
+
 -- PRODUCT §9: an in-app indication that someone challenged, forked, or answered
 -- your challenge on a Take. Deliberately not email or push: the record lives
 -- with the recipient account, and a reader can only mark their own rows read.
@@ -324,6 +364,60 @@ ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check
   CHECK (kind IN ('challenge','fork','challenge_response'));
 CREATE INDEX IF NOT EXISTS idx_notifications_recipient
   ON notifications(recipient_account_id, created_at DESC);
+
+-- A reader's objection to an item, not a verdict on it.
+--
+-- Anyone signed in can say "this is spam, abuse, or a market manipulation
+-- attempt". Nothing here authorises removal: a report is a claim a moderator
+-- reads, and the item stays on the public record until a moderator acts.
+--
+-- `target_id` is polymorphic (a Take, a challenge, or an account) because the
+-- three share the same queue, so it carries no foreign key. The write path
+-- checks the row exists in the same transaction that inserts the report.
+--
+-- `UNIQUE (target, reporter)` means one report per account per item: a rate
+-- limit can be waited out, a constraint cannot be doubled past.
+CREATE TABLE IF NOT EXISTS reports (
+  id                   text PRIMARY KEY,
+  target_type          text NOT NULL CHECK (target_type IN ('take','challenge','account')),
+  target_id            text NOT NULL,
+  reporter_account_id  text NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  reason               text NOT NULL CHECK (reason IN
+                         ('spam','abuse','market_manipulation','impersonation','other')),
+  detail               text,
+  created_at           timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (target_type, target_id, reporter_account_id)
+);
+CREATE INDEX IF NOT EXISTS idx_reports_target ON reports(target_type, target_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_reports_reporter ON reports(reporter_account_id, created_at DESC);
+
+-- A moderator's takedown, and its reversal.
+--
+-- Hiding never deletes a row and never edits the author's words: the item keeps
+-- its id, its author and its place in the record, and every surface reads this
+-- table to decide whether to show the content or say it was hidden. A release
+-- sets `released_at` and leaves the original row intact, so the audit trail runs
+-- both ways and a mistaken takedown is reversible without losing the fact it
+-- happened.
+--
+-- The partial unique index allows exactly one *live* hide per target while
+-- keeping every past hide and release in the history.
+CREATE TABLE IF NOT EXISTS moderation_hides (
+  id                      text PRIMARY KEY,
+  target_type             text NOT NULL CHECK (target_type IN ('take','challenge','account')),
+  target_id               text NOT NULL,
+  moderator_account_id    text NOT NULL REFERENCES accounts(id),
+  reason                  text NOT NULL,
+  hidden_at               timestamptz NOT NULL DEFAULT now(),
+  released_at             timestamptz,
+  released_by_account_id  text REFERENCES accounts(id),
+  release_reason          text
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uniq_live_hide_per_target
+  ON moderation_hides(target_type, target_id)
+  WHERE released_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_hides_target
+  ON moderation_hides(target_type, target_id, hidden_at DESC);
 
 CREATE TABLE IF NOT EXISTS agents (
   id                   text PRIMARY KEY,
@@ -731,9 +825,40 @@ CREATE UNIQUE INDEX IF NOT EXISTS uniq_ledger_posting_line
 CREATE INDEX IF NOT EXISTS idx_ledger_postings_account
   ON ledger_postings(account_id, created_at DESC);
 
+
 -- A database created before the reserve could be drawn on has the four-role constraint.
 -- Dropped and re-added rather than assumed, so an existing book accepts the `draw` line a
 -- shortfall writes and a fresh one gets the same constraint either way.
 ALTER TABLE ledger_postings DROP CONSTRAINT IF EXISTS ledger_postings_role_check;
 ALTER TABLE ledger_postings ADD CONSTRAINT ledger_postings_role_check
   CHECK (role IN ('payout','refund','rake','pot','draw'));
+
+-- Carry any response written against the legacy columns into the new table.
+-- Idempotent (the NOT EXISTS is the guard) and skipped when a responder cannot be
+-- resolved, because a response with nobody's name on it is not a record.
+INSERT INTO challenge_responses
+  (id, challenge_id, take_id, responder_account_id, body, created_at, edited_at, is_demo)
+SELECT 'cr_' || c.id,
+       c.id,
+       c.take_id,
+       COALESCE(CASE WHEN t.author_type = 'human' THEN t.author_id END,
+                t.author_operator_account_id,
+                ag.operator_account_id,
+                agid.operator_account_id),
+       c.response_body,
+       c.responded_at,
+       c.response_edited_at,
+       c.is_demo
+  FROM take_challenges c
+  JOIN takes t ON t.id = c.take_id
+  LEFT JOIN agents ag ON ag.id = t.author_id AND t.author_type = 'agent'
+  LEFT JOIN agent_identities agid ON agid.id = t.author_id AND t.author_type = 'agent'
+  LEFT JOIN challenge_responses r ON r.challenge_id = c.id
+ WHERE c.response_body IS NOT NULL
+   AND c.responded_at IS NOT NULL
+   AND COALESCE(CASE WHEN t.author_type = 'human' THEN t.author_id END,
+                t.author_operator_account_id,
+                ag.operator_account_id,
+                agid.operator_account_id) IS NOT NULL
+   AND r.id IS NULL;
+

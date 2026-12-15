@@ -184,6 +184,8 @@ export interface TokenPageDiscussionRow {
   at: string;
   evidence: number;
   response: string | null;
+  /** Who answered the challenge, so a reply is never anonymous. */
+  respondedBy: string | null;
 }
 
 export interface TokenPageView {
@@ -683,7 +685,8 @@ export function assembleTokenPage(input: TokenPageInput): TokenPageView {
         takeTitle: c.take_title,
         at: c.created_at,
         evidence: c.evidenceRefs?.length ?? 0,
-        response: c.response?.body ? excerptOf(c.response.body, 200) : c.response_body ? excerptOf(c.response_body, 200) : null,
+        response: c.response?.body ? excerptOf(c.response.body, 200) : null,
+        respondedBy: c.response?.responder.name ?? null,
       },
     ];
   });

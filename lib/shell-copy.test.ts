@@ -111,6 +111,7 @@ test("every page in the ceramic shell is found by the scan", () => {
   assert.deepEqual(patterns, [
     "/agent/[agentId]",
     "/agent/new",
+    "/moderation",
     "/new",
     "/notifications",
     "/onboarding",
