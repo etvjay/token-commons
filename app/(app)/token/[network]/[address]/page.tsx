@@ -1,6 +1,11 @@
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/ceramic/app-shell";
 import { TokenPageBody } from "@/components/ceramic/token-page-view";
+import {
+  loadConvictionModel,
+  parseConvictionSeries,
+  parseConvictionWindow,
+} from "@/lib/conviction";
 import { buildTokenFeed } from "@/lib/feed";
 import { priceSeriesForToken } from "@/lib/market";
 import { poolsForToken } from "@/lib/pools";
@@ -35,11 +40,11 @@ export default async function TokenPage({
   searchParams,
 }: {
   params: Promise<{ network: string; address: string }>;
-  searchParams?: Promise<{ sort?: string }>;
+  searchParams?: Promise<{ sort?: string; window?: string; series?: string }>;
 }) {
   const [{ network, address }, query] = await Promise.all([
     params,
-    searchParams ?? Promise.resolve({} as { sort?: string }),
+    searchParams ?? Promise.resolve({} as { sort?: string; window?: string; series?: string }),
   ]);
 
   const token = await resolveTokenForPage(
@@ -50,7 +55,7 @@ export default async function TokenPage({
 
   const sort = parseTakeSort(query.sort);
 
-  const [feed, series, profile, pools, roots, wrapper, pots] = await Promise.all([
+  const [feed, series, profile, pools, roots, wrapper, pots, conviction] = await Promise.all([
     buildTokenFeed(token.network, token.address, sort, { limit: 25 }),
     priceSeriesForToken(token.id, 7),
     getCachedTokenProfile(token),
@@ -58,6 +63,12 @@ export default async function TokenPage({
     listRootTakesForToken(token.id),
     wrapperComparisonForToken(token),
     notionalTotalsForToken(token.id),
+    // The chart reads stored observations only, on the window the reader chose.
+    // It is mounted below the Takes and above the record: the arguments, then
+    // how the room responded to them over time, then what happened.
+    loadConvictionModel(token.id, parseConvictionWindow(query.window), {
+      series: parseConvictionSeries(query.series),
+    }),
   ]);
   if (!feed) notFound();
 
@@ -99,9 +110,27 @@ export default async function TokenPage({
     sort,
   });
 
+  // One URL carries the sort, the chart window and the engagement mode, so
+  // every control on the page builds its link through this function.
+  const base = `/token/${token.network}/${token.address}`;
+  const hrefFor = (patch: { sort?: string; window?: string; series?: string }) => {
+    const params = new URLSearchParams();
+    const current = {
+      sort: sort === "latest" ? undefined : sort,
+      window: query.window,
+      series: query.series,
+      ...patch,
+    };
+    for (const [key, value] of Object.entries(current)) {
+      if (value) params.set(key, String(value));
+    }
+    const qs = params.toString();
+    return qs ? `${base}?${qs}` : base;
+  };
+
   return (
     <AppShell current={`/token/${token.network}/${token.address}`}>
-      <TokenPageBody view={view} />
+      <TokenPageBody view={view} conviction={conviction} hrefFor={hrefFor} />
     </AppShell>
   );
 }

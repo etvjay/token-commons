@@ -607,26 +607,37 @@ test("the loader reads back past the window so the first rolling week is complet
 });
 
 /**
- * The chart was mounted on the token page between the header and the timeline
- * (issue #37). The page was rebuilt onto the ceramic shell in page two, and the
- * chart was not carried across: its component and this model are intact and
- * unused by the route, which is recorded here so the omission is a decision the
- * next pass can pick up rather than a silent disappearance.
+ * The chart is mounted on the token page and must stay mounted (issue #37, #38).
+ *
+ * This is the guard the page-two rebuild needed: the chart was a shipped,
+ * owner-approved feature, and a rebuild that stops rendering it orphans a
+ * working component and a tested model. The route loads the model on the
+ * reader's window and series, and the page's own body renders it between the
+ * Takes and the timeline. `lib/token-page.test.ts` holds the rendered order.
  */
-test("the rebuilt token page no longer mounts the chart, and the model is still here", () => {
+test("the token page mounts the chart on the reader's window", () => {
   const page = fs.readFileSync(
     path.join(process.cwd(), "app", "(app)", "token", "[network]", "[address]", "page.tsx"),
     "utf8",
   );
-  assert.doesNotMatch(page, /<ConvictionChart/);
-  assert.doesNotMatch(page, /loadConvictionModel/);
+  assert.match(page, /loadConvictionModel\(token\.id, parseConvictionWindow\(query\.window\)/);
+  assert.match(page, /parseConvictionSeries\(query\.series\)/);
+  assert.match(page, /<TokenPageBody[\s\S]{0,120}conviction=\{conviction\}/);
+
+  const body = fs.readFileSync(
+    path.join(process.cwd(), "components", "ceramic", "token-page-view.tsx"),
+    "utf8",
+  );
+  assert.match(body, /<ConvictionChart model=\{conviction\} hrefFor=\{href\} \/>/);
+
+  assert.ok(
+    fs.existsSync(path.join(process.cwd(), "components", "conviction-chart.tsx")),
+    "the chart component is kept",
+  );
   assert.match(
     fs.readFileSync(path.join(process.cwd(), "lib", "conviction.ts"), "utf8"),
     /export async function loadConvictionModel/,
-  );
-  assert.ok(
-    fs.existsSync(path.join(process.cwd(), "components", "conviction-chart.tsx")),
-    "the chart component is kept for the pass that carries it over",
+    "and the model is untouched",
   );
 });
 

@@ -3424,6 +3424,11 @@ body:has(.ceramic) {
   flex-direction: column;
 }
 
+/* An in-page link to a heading lands below the sticky bar, never under it. */
+.ceramic [id] {
+  scroll-margin-top: 96px;
+}
+
 .ceramic .cjt-tnum {
   font-variant-numeric: tabular-nums;
 }
@@ -3451,6 +3456,8 @@ body:has(.ceramic) {
 
 .ceramic .cjt-sec {
   padding-top: 68px;
+  /* An in-page link to a section lands below the sticky header, not under it. */
+  scroll-margin-top: 96px;
 }
 
 .ceramic .cjt-sec > .cj-sechead {
@@ -4210,5 +4217,117 @@ a.cjt-row-head:hover {
   }
   .ceramic .cjt-sec h2 {
     font-size: 25px;
+  }
+}
+
+/* ---- the conviction chart, on the same material -------------------------- */
+/* The chart is a card like every other object on the page: one satin surface,
+   one hairline above its caption, the shared shadow stack. Its two lines are
+   the page's ink accent and its second tint, never a profit colour, and the
+   four bar series are distinguished by hatch as well as tint. */
+.ceramic .cjt-conv {
+  margin-top: 34px;
+  scroll-margin-top: 96px;
+  padding: 26px 30px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ceramic .cjt-conv-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px 32px;
+}
+
+.ceramic .cjt-conv-head-l {
+  max-width: 64ch;
+}
+
+.ceramic .cjt-conv-h {
+  margin-top: 10px;
+  font-family: var(--serif);
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.ceramic .cjt-conv-lede {
+  margin-top: 8px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+.ceramic .cjt-conv-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+}
+
+.ceramic .cjt-conv-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ceramic .cjt-conv-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+}
+
+.ceramic .cjt-conv-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-2);
+}
+
+.ceramic .cjt-conv-key b {
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.ceramic .cjt-conv-key-absent {
+  color: var(--ink-3);
+}
+
+.ceramic .cjt-conv-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hair);
+}
+
+.ceramic .cjt-conv-omitted {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  line-height: 1.7;
+  color: var(--neg);
+}
+
+.ceramic .cjt-conv-empty {
+  padding: 20px 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  border-top: 1px solid var(--hair);
+}
+
+@media (max-width: 640px) {
+  .ceramic .cjt-conv {
+    padding: 20px 18px 16px;
+  }
+  .ceramic .cjt-conv-h {
+    font-size: 21px;
   }
 }

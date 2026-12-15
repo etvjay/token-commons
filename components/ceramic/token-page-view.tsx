@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { ConvictionChart } from "@/components/conviction-chart";
 import { DataAttribution } from "@/components/data-attribution";
 import { SwapPanel } from "@/components/swap-panel";
+import type { ConvictionChartModel } from "@/lib/conviction";
 import { isoDate, pct, relativeTime } from "@/lib/format";
 import { NOTIONAL_LABEL } from "@/lib/pool-view";
 import { TEST_MINT_ADDRESS, isDevnetDemoToken } from "@/lib/swap-config";
@@ -29,19 +31,40 @@ const STANCE = {
   neutral: { word: "Neutral", dot: "cj-dot cj-dot-neutral" },
 } as const;
 
-function takeHref(view: TokenPageView, sort: string): string {
-  const base = `/token/${view.network}/${view.address}`;
-  return sort === "latest" ? base : `${base}?sort=${sort}`;
-}
+/**
+ * A link back to this page with one parameter changed.
+ *
+ * The sort, the chart's window and the chart's engagement mode are all query
+ * parameters on one URL, so every control on the page builds its link through
+ * this function. Changing the sort never drops the window, and changing the
+ * window never drops the sort, which is the bug a page with three control
+ * groups gets if each one writes its own URL.
+ */
+export type TokenPageHref = (patch: { sort?: string; window?: string; series?: string }) => string;
 
 export function TokenPageBody({
   view,
+  conviction,
+  hrefFor,
   nowMs = Date.now(),
 }: {
   view: TokenPageView;
+  conviction: ConvictionChartModel;
+  hrefFor?: TokenPageHref;
   nowMs?: number;
 }) {
   const devnetTrade = isDevnetDemoToken(view.network, view.address);
+  const href =
+    hrefFor ??
+    ((patch) => {
+      const base = `/token/${view.network}/${view.address}`;
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(patch)) {
+        if (value) params.set(key, value);
+      }
+      const qs = params.toString();
+      return qs ? `${base}?${qs}` : base;
+    });
 
   return (
     <div className="cjt">
@@ -79,7 +102,9 @@ export function TokenPageBody({
 
       <MarketRead view={view} />
 
-      <TakesSection view={view} nowMs={nowMs} />
+      <TakesSection view={view} nowMs={nowMs} hrefFor={href} />
+
+      <ConvictionChart model={conviction} hrefFor={href} />
 
       <TimelineSection view={view} nowMs={nowMs} />
 
@@ -275,7 +300,15 @@ function TakeCard({ take, symbol, nowMs }: { take: TokenPageTake; symbol: string
   );
 }
 
-function TakesSection({ view, nowMs }: { view: TokenPageView; nowMs: number }) {
+function TakesSection({
+  view,
+  nowMs,
+  hrefFor,
+}: {
+  view: TokenPageView;
+  nowMs: number;
+  hrefFor: TokenPageHref;
+}) {
   const { rows, sort, total, open, forks, challenges, endorsements } = view.takes;
 
   return (
@@ -301,7 +334,7 @@ function TakesSection({ view, nowMs }: { view: TokenPageView; nowMs: number }) {
             {TAKE_SORTS.map((s) => (
               <Link
                 key={s.key}
-                href={takeHref(view, s.key)}
+                href={hrefFor({ sort: s.key === "latest" ? undefined : s.key })}
                 className="cja-sort"
                 aria-current={sort === s.key ? "page" : undefined}
                 title={s.note}

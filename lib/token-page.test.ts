@@ -15,6 +15,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ConvictionChart } from "../components/conviction-chart";
+import { visibleText } from "../eval/visible-text.mjs";
 import { TokenPageBody } from "../components/ceramic/token-page-view";
 import { NOTIONAL_LABEL } from "./pool-view";
 import {
@@ -29,6 +31,7 @@ import {
 import type { FeedItem, TokenFeedCounts } from "./feed";
 import type { Evaluation, TakeWithMeta, Token } from "./types";
 import type { PoolContextView } from "./pools";
+import type { ConvictionChartModel } from "./conviction";
 
 const NOW = Date.parse("2026-12-15T05:00:00Z");
 const EM_DASH = /\u2014/;
@@ -272,8 +275,35 @@ function baseInput(over: Partial<TokenPageInput> = {}): TokenPageInput {
   };
 }
 
-const render = (input: TokenPageInput) =>
-  renderToStaticMarkup(createElement(TokenPageBody, { view: assembleTokenPage(input), nowMs: NOW }));
+/** A conviction model with one price segment and one engagement point. */
+function convictionModel(over: Record<string, unknown> = {}): ConvictionChartModel {
+  const start = "2026-11-16T00:00:00.000Z";
+  const day = "2026-12-14";
+  return {
+    window: { kind: 30, label: "last 30 days", startIso: start, endIso: "2026-12-15T00:00:00.000Z", days: 30, truncatedToHistory: false },
+    empty: false,
+    emptyReason: null,
+    daily: [{ day, takes: 1, endorsements: 2, challenges: 1, forks: 0, total: 4 }],
+    counts: { takes: 1, endorsements: 2, challenges: 1, forks: 0 },
+    price: {
+      segments: [[{ t: Date.parse(start), index: 100 }, { t: Date.parse("2026-12-14T00:00:00.000Z"), index: 96 }]],
+      points: [{ t: Date.parse(start), index: 100 }, { t: Date.parse("2026-12-14T00:00:00.000Z"), index: 96 }],
+      breaks: 0,
+    },
+    engagement: {
+      mode: "rolling",
+      spanDays: 7,
+      points: [{ t: Date.parse("2026-12-14T00:00:00.000Z"), index: 120, value: 4 }],
+      base: 0,
+      leadInDays: 0,
+    },
+    omitted: [],
+    ...over,
+  } as ConvictionChartModel;
+}
+
+const render = (input: TokenPageInput, conviction: ConvictionChartModel = convictionModel()) =>
+  renderToStaticMarkup(createElement(TokenPageBody, { view: assembleTokenPage(input), conviction, nowMs: NOW }));
 
 /* ------------------------------------------------------------------ sorts */
 
@@ -624,4 +654,75 @@ test("a Take's notional chip and the pool total agree on what they count", () =>
   assert.equal(view.takes.rows[0].notional, "500.00");
   assert.equal(view.notional.total, "500.00");
   assert.equal(toTokenPageTake(take("t1"), pots, undefined, NOW).notional, "500.00");
+});
+
+/* ------------------------------------------------------- the conviction chart */
+
+test("the chart is on the token page, between the Takes and the record", () => {
+  const html = render(baseInput());
+  assert.match(html, /Engagement against price/);
+  assert.match(html, /INDEXED · 100 AT FIRST OBSERVATION · LOG/);
+  assert.match(html, /NEW EVENTS PER UTC DAY/);
+  // The order is the argument: the Takes, then how the room responded, then the
+  // dated record. A chart placed after the timeline would answer a question the
+  // reader has already left.
+  const takes = html.indexOf('id="takes"');
+  const chart = html.indexOf("Engagement against price");
+  const record = html.indexOf('id="timeline"');
+  assert.ok(takes > 0 && chart > takes, "the chart follows the Takes");
+  assert.ok(record > chart, "and precedes the timeline");
+});
+
+test("the chart carries the window it covers and attributes its price line", () => {
+  const html = render(baseInput());
+  assert.match(html, /Window: last 30 days/);
+  assert.match(html, /from 2026-11-16T00:00:00\.000Z \(UTC\)/);
+  assert.match(html, /Data provided by[\s\S]{0,120}CoinGecko/);
+});
+
+test("the chart says which series it could not draw rather than leaving a gap unexplained", () => {
+  const model = convictionModel({
+    price: null,
+    omitted: [{ series: "price", reason: "no price observation in the window" }],
+  });
+  const html = render(baseInput(), model);
+  assert.match(html, /price line not drawn: no price observation in the window/);
+  // Read as a person reads it: the legend's "not drawn" sits in its own node.
+  assert.match(visibleText(html), /price \(not drawn\)/);
+
+  // A chart with no price line attributes nothing to CoinGecko: read on the
+  // chart alone, because the page around it carries its own attribution.
+  const chartOnly = renderToStaticMarkup(createElement(ConvictionChart, { model }));
+  assert.doesNotMatch(chartOnly, /Data provided by/);
+  const withPrice = renderToStaticMarkup(createElement(ConvictionChart, { model: convictionModel() }));
+  assert.match(withPrice, /Data provided by[\s\S]{0,120}CoinGecko/);
+});
+
+test("the chart states that engagement is a count and not a score", () => {
+  const html = render(baseInput());
+  assert.match(html, /popularity is not accuracy/);
+  assert.match(html, /it can fall: a quiet week is visible as a fall/);
+});
+
+test("the chart's controls keep the page's sort, and the sort keeps the chart's window", () => {
+  const seen: string[] = [];
+  const html = renderToStaticMarkup(
+    createElement(TokenPageBody, {
+      view: assembleTokenPage(baseInput()),
+      conviction: convictionModel(),
+      nowMs: NOW,
+      hrefFor: (patch: { sort?: string; window?: string; series?: string }) => {
+        const qs = new URLSearchParams(
+          Object.entries(patch).filter(([, v]) => v) as [string, string][],
+        ).toString();
+        seen.push(qs);
+        return `/token/x?${qs}`;
+      },
+    }),
+  );
+  // Three window pills and two engagement pills, plus one sort link per sort.
+  assert.ok(seen.includes("window=7"));
+  assert.ok(seen.includes("window=all"));
+  assert.ok(seen.includes("series=cumulative"));
+  assert.ok(html.includes("?window=7"));
 });
