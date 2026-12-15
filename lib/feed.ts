@@ -5,6 +5,7 @@ import { listLinkedEventsForTakes } from "./event-links";
 import { formatNewsSourceHealthNotes, type NewsSourceHealthRow } from "./news";
 import { getToken, parseJsonColumn, type StoredSnapshot } from "./repo";
 import { marketForToken, type Freshness, type MarketView } from "./market";
+import { samePopulation } from "./market-population";
 import type { MarketSnapshotPayload } from "./coingecko";
 import {
   buildChallengeResponse,
@@ -126,6 +127,12 @@ export interface MarketDaySummary {
   intervalSeconds: number | null;
   /** Close-to-close percent move across `intervalSeconds`; null when unmeasurable. */
   changePct: number | null;
+  /**
+   * True when a `prior` close exists but belongs to a different population
+   * (a demo fixture beside a provider read). No move is measured across that
+   * seam, and the row says so rather than printing a fall that never happened.
+   */
+  priorSeam?: boolean;
 }
 
 export const MARKET_DAY_ID_PREFIX = "market-day:";
@@ -1015,8 +1022,12 @@ async function hydrateMarketDays(
     const intervalSeconds = prior
       ? Math.round((Date.parse(last.observedAt ?? last.retrievedAt) - Date.parse(prior.observedAt ?? prior.retrievedAt)) / 1000)
       : null;
+    // Two observations of different populations are two records, not a move.
+    // A fixture close beside a provider read would otherwise print a crash.
+    const priorSeam = prior !== null && !samePopulation(prior, last);
     const changePct =
       prior &&
+      !priorSeam &&
       intervalSeconds !== null &&
       intervalSeconds > 0 &&
       prior.priceUsd !== null &&
@@ -1035,6 +1046,7 @@ async function hydrateMarketDays(
       prior,
       intervalSeconds,
       changePct,
+      priorSeam,
     });
   }
 

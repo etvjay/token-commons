@@ -1,5 +1,6 @@
 import type { QueryResultRow } from "pg";
 import { query as dbQuery } from "./db";
+import { marketPopulation } from "./market-population";
 
 /**
  * The conviction chart: price against engagement on one indexed axis, with daily
@@ -53,6 +54,11 @@ export interface ConvictionEvent {
 export interface ConvictionPriceObservation {
   t: number;
   p: number;
+  /**
+   * True when the row is a generated fixture rather than a provider read.
+   * Two populations are never joined into one line: the seam is a break.
+   */
+  fixture?: boolean;
 }
 
 /** `COUNT(*) GROUP BY kind, day` as SQL returns it, with the day in UTC. */
@@ -98,6 +104,11 @@ export interface ConvictionChartModel {
     segments: IndexedPricePoint[][];
     points: IndexedPricePoint[];
     breaks: number;
+    /**
+     * How many of `breaks` are the seam between a fixture and a provider read.
+     * Absent on a model assembled outside `buildConvictionModel`, where it is 0.
+     */
+    provenanceBreaks?: number;
   } | null;
   engagement: {
     mode: ConvictionSeries;
@@ -447,8 +458,34 @@ export function buildConvictionModel(input: ConvictionModelInput): ConvictionCha
         t: o.t,
         index: indexed[i],
       }));
-      const segments = segmentSeries(points, priceGapMs(points));
-      price = { points, segments, breaks: Math.max(0, segments.length - 1) };
+      const gapMs = priceGapMs(points);
+      // A change of population is a break for the same reason a gap is: a line
+      // drawn through it would show a move that neither record contains.
+      const segments: IndexedPricePoint[][] = [];
+      let provenanceBreaks = 0;
+      let current: IndexedPricePoint[] = [];
+      let previousFixture: boolean | undefined;
+      for (let i = 0; i < points.length; i += 1) {
+        const point = points[i];
+        const fixture = observations[i].fixture === true;
+        const prior = current[current.length - 1];
+        const gap = prior !== undefined && point.t - prior.t > gapMs;
+        const seam = previousFixture !== undefined && fixture !== previousFixture;
+        if (prior !== undefined && (gap || seam)) {
+          segments.push(current);
+          if (seam) provenanceBreaks += 1;
+          current = [];
+        }
+        current.push(point);
+        previousFixture = fixture;
+      }
+      if (current.length > 0) segments.push(current);
+      price = {
+        points,
+        segments,
+        breaks: Math.max(0, segments.length - 1),
+        provenanceBreaks,
+      };
     }
   }
 
@@ -553,7 +590,9 @@ export const CONVICTION_HISTORY_START_SQL = `
 
 export const CONVICTION_PRICE_SQL = `
   SELECT to_char(timezone('UTC', m.retrieved_at), 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS t,
-         CAST(m.payload_json->>'current_price' AS double precision) AS p
+         CAST(m.payload_json->>'current_price' AS double precision) AS p,
+         m.provider AS provider,
+         m.source_endpoint AS source_endpoint
     FROM market_snapshots m
    WHERE m.token_id = $1
      AND m.retrieved_at >= $2::timestamptz
@@ -602,7 +641,7 @@ export async function loadConvictionModel(
       tokenId,
       window.startIso,
     ]),
-    db.query<{ t: string; p: number | null }>(CONVICTION_PRICE_SQL, [
+    db.query<{ t: string; p: number | null; provider: string; source_endpoint: string }>(CONVICTION_PRICE_SQL, [
       tokenId,
       window.startIso,
       window.endIso,
@@ -624,6 +663,11 @@ export async function loadConvictionModel(
     baseline,
     prices: priceRows.rows
       .filter((row) => row.p !== null)
-      .map((row) => ({ t: Date.parse(row.t), p: Number(row.p) })),
+      .map((row) => ({
+        t: Date.parse(row.t),
+        p: Number(row.p),
+        fixture:
+          marketPopulation({ provider: row.provider, endpoint: row.source_endpoint }) === "fixture",
+      })),
   });
 }

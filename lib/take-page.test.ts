@@ -227,6 +227,62 @@ function input(over: Partial<TakePageInput> = {}): TakePageInput {
   };
 }
 
+test("a Take written against a fixture states no change against a provider read", () => {
+  const view = assembleTakePage(
+    input({
+      baseline: {
+        priceUsd: 0.842,
+        retrievedAt: "2026-12-15T03:35:56Z",
+        observedAt: "2026-12-15T03:35:56Z",
+        provider: "demo-fixture",
+        endpoint: "/coins/markets?ids=jupiter-exchange-solana#demo-backfill",
+      },
+    }),
+  );
+  // Both figures still print, because both are true rows. What is not printed
+  // is a change between them: a fixture and a live read are two records, and
+  // the 78% between them is the size of the seam.
+  assert.equal(view.observation.baseline, "$0.8420");
+  assert.equal(view.observation.current, "$0.1822");
+  assert.equal(view.observation.changePct, null);
+  assert.match(view.observation.absent ?? "", /demo fixture/);
+  assert.match(view.observation.absent ?? "", /provider read/);
+});
+
+test("a baseline captured after the publication is not printed as the publication price", () => {
+  const view = assembleTakePage(
+    input({
+      take: take({ created_at: "2026-11-23T15:04:00Z" }),
+      baseline: {
+        priceUsd: 0.842,
+        retrievedAt: "2026-12-15T03:35:56Z",
+        observedAt: "2026-12-15T03:35:56Z",
+      },
+    }),
+  );
+  assert.equal(view.observation.baseline, null);
+  assert.equal(view.observation.baselineAt, null);
+  assert.equal(view.observation.changePct, null);
+  assert.match(view.observation.absent ?? "", /after this Take was published/);
+});
+
+test("a captured close is dated by its own observation, not by when the capture ran", () => {
+  const view = assembleTakePage(
+    input({
+      take: take({ created_at: "2026-11-25T00:00:00Z" }),
+      // A captured dataset shares one retrieval time across ninety closes, so
+      // the observation is the clock the publication is compared with.
+      baseline: {
+        priceUsd: 0.842,
+        retrievedAt: "2026-12-15T03:35:56Z",
+        observedAt: "2026-11-24T00:00:00Z",
+      },
+    }),
+  );
+  assert.equal(view.observation.baselineAt, "2026-11-24T00:00:00Z");
+  assert.equal(view.observation.changePct, "-78.36%");
+});
+
 /**
  * The page's two interactive surfaces are client components and call
  * `useRouter` inside the app router, which does not exist in a unit test. The

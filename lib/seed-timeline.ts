@@ -104,6 +104,10 @@ export function buildBackdatedDemoSnapshots(
     const priceUsd = roundPrice(anchorPrice * mult);
     const prevMult = i > 0 ? curve[i - 1] : mult;
     const change24h = ((mult - prevMult) / prevMult) * 100;
+    // The 7 day change belongs to this day's place on the curve. Copying the
+    // anchor's figure would have every fixture day claim today's week.
+    const weekMult = i >= 7 ? curve[i - 7] : null;
+    const change7d = weekMult === null ? null : ((mult - weekMult) / weekMult) * 100;
 
     out.push({
       daysAgo,
@@ -122,6 +126,8 @@ export function buildBackdatedDemoSnapshots(
             ? Math.round(anchorMarket.total_volume * (0.75 + (i % 5) * 0.12))
             : null,
         price_change_percentage_24h: Math.round(change24h * 100) / 100,
+        price_change_percentage_7d_in_currency:
+          change7d === null ? null : Math.round(change7d * 100) / 100,
         last_updated: ts,
       },
     });

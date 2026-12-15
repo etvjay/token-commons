@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { MarketSnapshotPayload } from "./coingecko";
 import { marketForToken, priceSeriesForToken, type MarketDeps, type PriceSeriesDeps } from "./market";
+import { marketPopulation, samePopulation, seamSentence } from "./market-population";
 
 /**
  * Freshness rules (BUILD_PLAN §6).
@@ -143,7 +144,7 @@ test("a token with no CoinGecko id is unavailable rather than fetched by ticker"
 function seriesDeps(over: {
   fail?: boolean;
   points?: number;
-  stored?: Array<{ t: number; p: number }>;
+  stored?: Array<{ t: number; p: number; fixture?: boolean }>;
 }): PriceSeriesDeps {
   return {
     getTokenById: async () => TOKEN,
@@ -204,3 +205,81 @@ test("a provider that answers with a single point is not a series either", async
   assert.deepEqual(view.series, []);
 });
 
+
+/* ------------------------------------------------- records and their seams */
+
+test("a generated row and a provider read are told apart by the row's own provenance", () => {
+  assert.equal(marketPopulation({ provider: "demo-fixture" }), "fixture");
+  assert.equal(
+    marketPopulation({ provider: "CoinGecko (demo backfill)", endpoint: "/coins/markets?ids=jup" }),
+    "fixture",
+    "a scaled backfill is still generated, whatever the anchor was",
+  );
+  assert.equal(
+    marketPopulation({ provider: "CoinGecko", endpoint: "/coins/markets?ids=jup#demo-backfill" }),
+    "fixture",
+    "the backfill suffix marks the row even under the provider's name",
+  );
+  assert.equal(marketPopulation({ provider: "CoinGecko", endpoint: "/coins/markets?ids=jup" }), "read");
+});
+
+test("a move is only measured between two observations of one record", () => {
+  const fixture = { provider: "demo-fixture" };
+  const read = { provider: "CoinGecko", endpoint: "/coins/markets?ids=jup" };
+  assert.equal(samePopulation(fixture, fixture), true);
+  assert.equal(samePopulation(read, read), true);
+  assert.equal(samePopulation(fixture, read), false);
+  assert.match(seamSentence(fixture, read), /demo fixture/);
+  assert.match(seamSentence(fixture, read), /provider read/);
+});
+
+test("a live read and a cached read name the same record, so a change stays measurable", async () => {
+  const cached = await marketForToken("tok_1", deps({ cachedAt: "2026-12-11T09:29:30.000Z" }).deps);
+  const live = await marketForToken("tok_1", deps({}).deps);
+  assert.equal(marketPopulation(cached), "read");
+  assert.equal(
+    samePopulation(cached, live),
+    true,
+    "a cached provider read and a fresh one are one record, not two populations",
+  );
+});
+
+test("a stored line is drawn from one record, so a fixture is never joined to a live read", async () => {
+  const view = await priceSeriesForToken(
+    "tok_1",
+    7,
+    seriesDeps({
+      fail: true,
+      stored: [
+        { t: Date.parse("2026-12-09T00:00:00.000Z"), p: 0.83, fixture: true },
+        { t: Date.parse("2026-12-10T00:00:00.000Z"), p: 0.9, fixture: true },
+        { t: Date.parse("2026-12-11T00:00:00.000Z"), p: 0.1845, fixture: false },
+        { t: Date.parse("2026-12-11T03:00:00.000Z"), p: 0.1851, fixture: false },
+      ],
+    }),
+  );
+  assert.equal(view.source, "stored");
+  assert.deepEqual(
+    view.series.map((p) => p.p),
+    [0.1845, 0.1851],
+    "the fixture points are not joined to the provider reads",
+  );
+  assert.equal(view.fixtureObservationsDropped, 2);
+  assert.equal(view.observedFrom, "2026-12-11T00:00:00.000Z");
+
+  // With no provider read after them, the fixtures are the only record and are
+  // drawn as themselves: one record, no seam.
+  const fixturesOnly = await priceSeriesForToken(
+    "tok_1",
+    7,
+    seriesDeps({
+      fail: true,
+      stored: [
+        { t: Date.parse("2026-12-09T00:00:00.000Z"), p: 0.83, fixture: true },
+        { t: Date.parse("2026-12-10T00:00:00.000Z"), p: 0.9, fixture: true },
+      ],
+    }),
+  );
+  assert.equal(fixturesOnly.series.length, 2);
+  assert.equal(fixturesOnly.fixtureObservationsDropped, 0);
+});

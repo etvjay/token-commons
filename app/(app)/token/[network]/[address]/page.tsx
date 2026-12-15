@@ -81,9 +81,13 @@ export default async function TokenPage({
   // has no brief, and the strip says so rather than carrying an empty card.
   const news = await latestBriefForToken(token.id, Date.now());
 
+  const droppedNote =
+    series.fixtureObservationsDropped > 0
+      ? ` ${series.fixtureObservationsDropped} earlier demo fixture observation${series.fixtureObservationsDropped === 1 ? "" : "s"} are not joined to it, because a line through a fixture and a provider read would show a move that neither record contains.`
+      : "";
   const seriesNote =
     series.source === "stored"
-      ? `The 7 day line is drawn from stored observations${series.observedFrom ? ` from ${series.observedFrom.slice(0, 10)}` : ""}, because the live refresh failed. A stored line records past observations; it is not a current price.`
+      ? `The 7 day line is drawn from stored observations${series.observedFrom ? ` from ${series.observedFrom.slice(0, 10)}` : ""}, because the live refresh failed. A stored line records past observations; it is not a current price.${droppedNote}`
       : null;
 
   const view = assembleTokenPage({

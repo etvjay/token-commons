@@ -160,11 +160,20 @@ async function createFeedDb(): Promise<{ db: FeedQueryable; deps: Partial<FeedDe
 
 async function insertSnapshotRow(
   db: FeedQueryable,
-  args: { id: string; tokenId?: string; price?: number; retrievedAt: string; observedAt?: string | null },
+  args: {
+    id: string;
+    tokenId?: string;
+    price?: number;
+    retrievedAt: string;
+    observedAt?: string | null;
+    /** `demo-fixture` marks a generated row; the default is a provider read. */
+    provider?: string;
+    endpoint?: string;
+  },
 ) {
   await db.query(
     `INSERT INTO market_snapshots (id, token_id, provider, payload_json, observed_at, retrieved_at, source_endpoint)
-     VALUES ($1,$2,'CoinGecko',$3::jsonb,$4,$5,'/coins/markets?ids=solana')`,
+     VALUES ($1,$2,$6,$3::jsonb,$4,$5,$7)`,
     [
       args.id,
       args.tokenId ?? TOKEN_1.id,
@@ -176,6 +185,8 @@ async function insertSnapshotRow(
       }),
       args.observedAt ?? args.retrievedAt,
       args.retrievedAt,
+      args.provider ?? "CoinGecko",
+      args.endpoint ?? "/coins/markets?ids=solana",
     ],
   );
 }
@@ -1085,6 +1096,29 @@ function marketEntries(items: readonly FeedItem[]): Extract<FeedItem, { kind: "m
     (item): item is Extract<FeedItem, { kind: "market_update" }> => item.kind === "market_update",
   );
 }
+
+test("a fixture close beside a provider read states no move, because it compares two records", async () => {
+  const { db, deps } = await createFeedDb();
+  await insertSnapshotRow(db, {
+    id: "snap_fixture",
+    price: 0.83,
+    retrievedAt: "2026-12-11T12:00:00.000Z",
+    provider: "demo-fixture",
+    endpoint: "/coins/markets?ids=solana#demo-backfill",
+  });
+  await insertSnapshotRow(db, { id: "snap_read", price: 0.1845, retrievedAt: "2026-12-12T09:00:00.000Z" });
+
+  const feed = await buildTokenFeed(TOKEN_1.network, TOKEN_1.address, "latest", {}, deps);
+  assert.ok(feed);
+  const day = marketEntries(feed.timeline)[0];
+  assert.equal(day.day.prior?.snapshotId, "snap_fixture", "the prior close is still reported");
+  assert.equal(
+    day.day.changePct,
+    null,
+    "a 77% fall between a fixture and a live read is a seam, not a move",
+  );
+  assert.equal(day.day.priorSeam, true);
+});
 
 test("snapshots coalesce to one entry per UTC day, carrying the move its close states", async () => {
   const { db, deps } = await createFeedDb();

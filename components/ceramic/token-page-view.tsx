@@ -104,13 +104,23 @@ export function TokenPageBody({
       <TimelineSection view={view} nowMs={nowMs} />
 
       <Disclosure
-        summary="Everything else about this token"
-        count={`the news brief, liquidity and pools, the wrappers, what the token is, and the ${view.discussion.count} ${view.discussion.count === 1 ? "objection" : "objections"} against its Takes`}
+        summary="Liquidity, pools and wrappers"
+        count={
+          view.wrapper
+            ? `the deepest stored pool, the notional positions, and the other issuers wrapping ${view.wrapper.underlying ?? "the same equity"}`
+            : "the deepest stored pool and the notional positions"
+        }
       >
-        <NewsSection view={view} />
         <PoolSection view={view} dark={!devnetTrade} />
         {view.wrapper ? <WrapperSection view={view} /> : null}
+      </Disclosure>
+
+      <Disclosure
+        summary="What the token is, the news, and the objections"
+        count={`the ${view.symbol} profile, the latest brief, and the ${view.discussion.count} ${view.discussion.count === 1 ? "objection" : "objections"} against its Takes`}
+      >
         <AboutSection view={view} />
+        <NewsSection view={view} />
         <DiscussionSection view={view} nowMs={nowMs} />
       </Disclosure>
 
@@ -397,42 +407,47 @@ function TimelineSection({ view, nowMs }: { view: TokenPageView; nowMs: number }
         </div>
       ) : (
         <>
-          <ol className="cjt-rows">
-            {rows.map((row) => (
-              <li key={row.key} className="cjt-row" data-kind={row.kind}>
-                <div className="cjt-row-top">
-                  <span className="cjt-time cjt-tnum">{relativeTime(row.at, nowMs)}</span>
-                  <span className="cjt-kind">{row.kind}</span>
-                  {row.tags.map((tag) => (
-                    <span className="cjt-tag" key={tag}>
-                      {tag}
-                    </span>
-                  ))}
-                </div>
-                <div className="cjt-row-body">
-                  {row.href ? (
-                    <a className="cjt-row-head" href={row.href}>
-                      {row.head}
-                    </a>
-                  ) : (
-                    <span className="cjt-row-head">{row.head}</span>
-                  )}
-                  {row.detail ? <p className="cjt-row-detail">{row.detail}</p> : null}
-                </div>
-                <p className="cjt-row-src cjt-mono">{row.source}</p>
-              </li>
-            ))}
-          </ol>
-          <p className="cjt-note">
-            {rows.length} {rows.length === 1 ? "row" : "rows"} from {marketDays} market{" "}
-            {marketDays === 1 ? "day" : "days"} and {events} sourced{" "}
-            {events === 1 ? "event" : "events"}.
-            {omitted > 0
-              ? ` ${omitted} market ${omitted === 1 ? "day was" : "days were"} held back from this page so the arguments kept the room; the full daily series is on the feed's own market filter.`
-              : ""}{" "}
-            Market rows are provider observations. Takes, forks and challenges are attributed claims
-            and never verified facts.
-          </p>
+          <Disclosure
+            summary={rows.length === 1 ? "The one dated row" : `The ${rows.length} dated rows`}
+            count={`from ${marketDays} market ${marketDays === 1 ? "day" : "days"} and ${events} sourced ${events === 1 ? "event" : "events"}`}
+          >
+            <ol className="cjt-rows">
+              {rows.map((row) => (
+                <li key={row.key} className="cjt-row" data-kind={row.kind}>
+                  <div className="cjt-row-top">
+                    <span className="cjt-time cjt-tnum">{relativeTime(row.at, nowMs)}</span>
+                    <span className="cjt-kind">{row.kind}</span>
+                    {row.tags.map((tag) => (
+                      <span className="cjt-tag" key={tag}>
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                  <div className="cjt-row-body">
+                    {row.href ? (
+                      <a className="cjt-row-head" href={row.href}>
+                        {row.head}
+                      </a>
+                    ) : (
+                      <span className="cjt-row-head">{row.head}</span>
+                    )}
+                    {row.detail ? <p className="cjt-row-detail">{row.detail}</p> : null}
+                  </div>
+                  <p className="cjt-row-src cjt-mono">{row.source}</p>
+                </li>
+              ))}
+            </ol>
+            <p className="cjt-note">
+              {rows.length} {rows.length === 1 ? "row" : "rows"} from {marketDays} market{" "}
+              {marketDays === 1 ? "day" : "days"} and {events} sourced{" "}
+              {events === 1 ? "event" : "events"}.
+              {omitted > 0
+                ? ` ${omitted} market ${omitted === 1 ? "day was" : "days were"} held back from this page so the arguments kept the room; the full daily series is on the feed's own market filter.`
+                : ""}{" "}
+              Market rows are provider observations. Takes, forks and challenges are attributed claims
+              and never verified facts.
+            </p>
+            </Disclosure>
         </>
       )}
     </section>
@@ -586,6 +601,7 @@ function WrapperSection({ view }: { view: TokenPageView }) {
           </p>
         ))}
         <p className="cjt-wrapper-note">{wrapper.note}</p>
+        {wrapper.timingNote ? <p className="cjt-wrapper-note">{wrapper.timingNote}</p> : null}
         <p className="cjt-wrapper-note cjt-mono">a basis between two issuers is not a share price</p>
       </div>
     </section>

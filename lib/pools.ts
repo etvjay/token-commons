@@ -156,13 +156,16 @@ export async function latestPoolBatchForToken(
     [tokenId, retrievedAt],
   );
 
+  // A pool is observed when this app read its reserves. Rows written before
+  // the fix hold the pool's creation date in `observed_at`, so the read time is
+  // the one value that is true for every batch, old or new.
   const pools: PoolSummary[] = rows.map((r) => ({
     poolAddress: String(r.pool_address),
     poolName: String(r.pool_name),
     dex: String(r.dex),
     reserveInUsd: toNumberOrNull(r.reserve_in_usd),
     volume24hUsd: toNumberOrNull(r.volume_24h_usd),
-    observedAt: toIsoOrNull(r.observed_at),
+    observedAt: retrievedAt,
   }));
 
   return {
@@ -202,7 +205,7 @@ export async function insertPoolSnapshots(
         pool.reserveInUsd,
         pool.volume24hUsd,
         JSON.stringify(pool.raw),
-        pool.observedAt,
+        input.retrievedAt,
         input.retrievedAt,
       ],
     );
@@ -311,7 +314,7 @@ export async function poolsForToken(
         dex: p.dex,
         reserveInUsd: p.reserveInUsd,
         volume24hUsd: p.volume24hUsd,
-        observedAt: p.observedAt,
+        observedAt: retrievedAt,
       }));
 
     return {

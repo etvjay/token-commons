@@ -431,7 +431,11 @@ function TheEvidence({ view }: { view: TakePageView }) {
                 <span className="cjt-row-head">{row.claim}</span>
                 <p className="cjt-row-detail">
                   {row.provider}
-                  {row.observedAt ? `, observed ${isoDate(row.observedAt)}` : ", no observation time stated"}
+                  {row.observedAt === null
+                    ? ", no observation time stated"
+                    : row.observedAt === row.retrievedAt
+                      ? ", observed at the read time below"
+                      : `, observed ${isoDate(row.observedAt)}`}
                 </p>
               </div>
               <p className="cjt-row-src cjtk-mono">

@@ -6,6 +6,7 @@ import type { TakeAttestationRow } from "./attestation-store";
 import { takePoolView, type TakePoolView } from "./pool-view";
 import type { TakeLedger } from "./pool-ledger";
 import { horizonLabel } from "./landing";
+import { POPULATION_WORD, marketPopulation, samePopulation } from "./market-population";
 import { isoDate, pct, relativeTime, usd } from "./format";
 
 /**
@@ -249,6 +250,22 @@ export interface TakePageMarketInput {
   retrievedAt: string | null;
   freshness: "live" | "cached" | "unavailable";
   provider: string;
+  /** The record this read belongs to, so a fixture is never compared with a live read. */
+  endpoint?: string | null;
+}
+
+/** The snapshot a Take was written against, with the record it came from. */
+export interface TakePageBaselineInput {
+  priceUsd: number | null;
+  retrievedAt: string | null;
+  /**
+   * The instant the observation belongs to, when the provider states one. A
+   * captured dataset shares one retrieval time across ninety closes, so the
+   * observation is the clock the publication has to be compared with.
+   */
+  observedAt?: string | null;
+  provider?: string | null;
+  endpoint?: string | null;
 }
 
 export interface TakePageInput {
@@ -262,7 +279,7 @@ export interface TakePageInput {
   })[];
   forks: TakeWithMeta[];
   evaluation: Evaluation | undefined;
-  baseline: { priceUsd: number | null; retrievedAt: string | null } | null;
+  baseline: TakePageBaselineInput | null;
   parent: TakeWithMeta | undefined;
   priorVersion: Pick<TakeWithMeta, "id" | "title" | "created_at"> | undefined;
   laterRevisions: Pick<TakeWithMeta, "id" | "title" | "created_at">[];
@@ -641,18 +658,42 @@ export function assembleTakePage(input: TakePageInput): TakePageView {
   })();
 
   const observation: TakeObservationView = (() => {
-    const base = input.baseline?.priceUsd ?? null;
+    const baselineAt = input.baseline?.observedAt ?? input.baseline?.retrievedAt ?? null;
+    // A baseline captured after the Take was written cannot be what the author
+    // was looking at. It is not a starting price with a strange date; it is the
+    // wrong snapshot, so the page names it instead of printing a comparison.
+    const postDated =
+      baselineAt !== null &&
+      Number.isFinite(Date.parse(baselineAt)) &&
+      Number.isFinite(Date.parse(take.created_at)) &&
+      Date.parse(baselineAt) > Date.parse(take.created_at);
+    const base = postDated ? null : input.baseline?.priceUsd ?? null;
     const current = input.market.priceUsd;
-    const change = base !== null && base !== 0 && current !== null ? ((current - base) / base) * 100 : null;
+    // A change is only a move when both observations come from one record. A
+    // fixture close beside a live read is two records, and the difference
+    // between them is a seam in the data, not something the token did.
+    const seam =
+      base !== null &&
+      input.baseline !== null &&
+      input.baseline !== undefined &&
+      !samePopulation(input.baseline, input.market);
+    const change =
+      base !== null && base !== 0 && current !== null && !seam
+        ? ((current - base) / base) * 100
+        : null;
     const absent =
       input.market.freshness === "unavailable" && current === null
         ? "No market read could be made for this token, so nothing is plotted since publication."
-        : base === null
-          ? "No baseline snapshot was captured at publication, so there is no starting price to measure against."
-          : null;
+        : postDated
+          ? `The stored baseline was captured ${isoDate(baselineAt!)}, after this Take was published, so it is not the price the author wrote against and no comparison is drawn.`
+          : base === null
+            ? "No baseline snapshot was captured at publication, so there is no starting price to measure against."
+            : seam
+              ? `The price at publication is ${POPULATION_WORD[marketPopulation(input.baseline!)]} and the latest read is ${POPULATION_WORD[marketPopulation(input.market)]}, so the change across that seam is not measured.`
+              : null;
     return {
       baseline: base === null ? null : usd(base),
-      baselineAt: input.baseline?.retrievedAt ?? null,
+      baselineAt: postDated ? null : baselineAt,
       current: current === null ? null : usd(current),
       currentAt: input.market.retrievedAt,
       changePct: change === null ? null : pct(change),
