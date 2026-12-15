@@ -1,6 +1,7 @@
 import { Pool, type PoolClient, type QueryResultRow } from "pg";
 import fs from "node:fs";
 import path from "node:path";
+import { autoMigrate, poolLimits, resolveTls, splitTlsParams } from "./db-config";
 
 /**
  * PostgreSQL access.
@@ -10,7 +11,16 @@ import path from "node:path";
  * receives plain objects.
  *
  * The schema is applied idempotently on first use so a fresh database boots from
- * an empty instance, which is what makes the demo reproducible (§9).
+ * an empty instance, which is what makes the demo reproducible (§9). A production
+ * deployment turns that off (`TOKEN_COMMONS_AUTO_MIGRATE=off`) and runs
+ * `npm run db:migrate` as a role that may change the schema, so the role this
+ * process runs as never needs DDL.
+ *
+ * The pool is built once per process and kept on `globalThis`, because the module
+ * scope is re-evaluated on a dev hot reload while the previously opened sockets
+ * are still alive. On a serverless platform that same pool is what a warm
+ * instance reuses between requests, which is the point: one pool per process, never
+ * one per request.
  */
 
 /**
@@ -30,23 +40,133 @@ function connectionString(): string {
   return url;
 }
 
-let _pool: Pool | null = null;
-let _schemaReady: Promise<void> | null = null;
+/**
+ * Raised when the database cannot be reached or the connection it was using died.
+ *
+ * The distinction matters at the edge: this is a 503 (the deployment is up, the
+ * dependency is not), not a 500 which would read as a bug in the app.
+ */
+export class DatabaseUnavailableError extends Error {
+  readonly cause: unknown;
+  constructor(message: string, cause?: unknown) {
+    super(message);
+    this.name = "DatabaseUnavailableError";
+    this.cause = cause;
+  }
+}
+
+/**
+ * Error codes that mean "there is no usable connection", split by whether the
+ * statement could have reached the server.
+ *
+ * Before the connection: the pool never got a socket, so nothing was executed and
+ * repeating the statement is safe. After the connection: the server may have run
+ * it, so a write must never be repeated automatically. This is why only reads are
+ * retried, and only on the first list.
+ */
+const CONNECT_FAILURE_CODES = new Set(["ECONNREFUSED", "ENOTFOUND", "EHOSTUNREACH", "ENETUNREACH", "ETIMEDOUT", "EAI_AGAIN"]);
+const SESSION_ENDED_CODES = new Set(["ECONNRESET", "EPIPE", "57P01", "57P02", "57P03", "08000", "08003", "08006", "08001", "08004"]);
+
+function errorCode(err: unknown): string {
+  const code = (err as { code?: unknown })?.code;
+  return typeof code === "string" ? code : "";
+}
+
+export function isConnectFailure(err: unknown): boolean {
+  return CONNECT_FAILURE_CODES.has(errorCode(err));
+}
+
+/** True when an established connection went away, so the pool must be rebuilt. */
+export function isSessionFailure(err: unknown): boolean {
+  if (SESSION_ENDED_CODES.has(errorCode(err))) return true;
+  const message = err instanceof Error ? err.message : String(err);
+  return /connection terminated|Connection terminated|client has encountered a connection error|server closed the connection/i.test(message);
+}
+
+type PoolState = { pool: Pool | null; schemaReady: Promise<void> | null };
+
+/**
+ * One state object per process, reachable across module re-evaluation.
+ *
+ * `Symbol.for` is a registry keyed by string, so a second copy of this module (a
+ * dev hot reload, or the same app bundled twice) finds the pool that already
+ * exists instead of opening a second one.
+ */
+const STATE_KEY = Symbol.for("token-commons.db.pool");
+
+function state(): PoolState {
+  const bag = globalThis as typeof globalThis & { [STATE_KEY]?: PoolState };
+  if (!bag[STATE_KEY]) bag[STATE_KEY] = { pool: null, schemaReady: null };
+  return bag[STATE_KEY];
+}
+
+/**
+ * The connection options for any client built from `DATABASE_URL`.
+ *
+ * Exported because the operator scripts open their own clients (`scripts/db-init.ts`
+ * does, so a seed failure cannot look like success here). Without this they would
+ * reach the database with the driver's own reading of `sslmode`, which ignores
+ * `DATABASE_SSL_CA` and treats `require` as a full verification. There is one TLS
+ * decision in this repository and this is it.
+ */
+export function connectionOptions(url?: string): { connectionString: string; ssl: ReturnType<typeof resolveTls>["ssl"] } {
+  const raw = url ?? connectionString();
+  const tls = resolveTls(process.env, { exists: fs.existsSync, read: (p) => fs.readFileSync(/*turbopackIgnore: true*/ p, "utf8") });
+  if (tls.warning) console.warn(`[db] ${tls.warning}`);
+  const { connectionString: cleaned } = splitTlsParams(raw);
+  return { connectionString: cleaned, ssl: tls.ssl };
+}
+
+function buildPool(): Pool {
+  const limits = poolLimits(process.env);
+  const pool = new Pool({
+    ...connectionOptions(),
+    max: limits.max,
+    idleTimeoutMillis: limits.idleTimeoutMillis,
+    connectionTimeoutMillis: limits.connectionTimeoutMillis,
+    statement_timeout: limits.statementTimeoutMs,
+    query_timeout: limits.queryTimeoutMs,
+    allowExitOnIdle: limits.allowExitOnIdle,
+    keepAlive: true,
+  });
+
+  // A pool emits this for a connection that failed while idle, which has no
+  // request to carry the error to. Without a listener it is an unhandled `error`
+  // event and the process dies. If it happens outside `pg_advisory` land the fix is
+  // to forget the pool so the next query dials a fresh one.
+  pool.on("error", (err) => {
+    console.error(`[db] idle connection failed (${errorCode(err) || "no code"}): ${err.message}`);
+    resetPool();
+  });
+
+  return pool;
+}
+
+/**
+ * Drop the pool. The next query builds a new one.
+ *
+ * Called when a connection turned out to be dead, and by scripts before exit.
+ * `end()` on a pool with open clients resolves only once they are released, so it
+ * is deliberately not awaited here; the failed sockets are already unusable.
+ */
+export function resetPool(): void {
+  const s = state();
+  const stale = s.pool;
+  s.pool = null;
+  s.schemaReady = null;
+  if (stale) void stale.end().catch(() => undefined);
+}
 
 function pool(): Pool {
-  if (_pool) return _pool;
-  _pool = new Pool({
-    connectionString: connectionString(),
-    max: 10,
-    // A short timeout keeps a misconfigured database from hanging a page render.
-    connectionTimeoutMillis: 10_000,
-    idleTimeoutMillis: 30_000,
-  });
-  return _pool;
+  const s = state();
+  if (!s.pool) s.pool = buildPool();
+  return s.pool;
 }
 
 function schemaSql(): string {
   // Resolve relative to this module so the schema is found regardless of cwd.
+  // A serverless bundle has to carry this file explicitly (next.config.ts
+  // `outputFileTracingIncludes`); when it does not, this is the message that says so.
   const candidates = [
     path.join(process.cwd(), "lib", "schema.sql"),
     path.join(process.cwd(), "token-commons", "lib", "schema.sql"),
@@ -54,18 +174,27 @@ function schemaSql(): string {
   for (const p of candidates) {
     if (fs.existsSync(p)) return fs.readFileSync(/*turbopackIgnore: true*/ p, "utf8");
   }
-  throw new Error("lib/schema.sql not found");
+  throw new Error(
+    `lib/schema.sql not found under ${process.cwd()}. The app must run with the project root as its working directory. ` +
+      "On a bundled platform this also means the file was not traced into the build " +
+      "(see outputFileTracingIncludes in next.config.ts). Run `npm run db:migrate` from a checkout instead.",
+  );
 }
 
 /**
  * Apply the schema once per process.
  *
  * Every statement is `CREATE ... IF NOT EXISTS`, so this is safe to run on an
- * already-migrated database and safe when two requests race.
+ * already-migrated database and safe when two requests race. `db:migrate` runs the
+ * same file inside a transaction under an advisory lock, which is what a
+ * deployment should use; this in-process path exists so a fresh local database
+ * boots without a separate command.
  */
 async function ensureSchema(): Promise<void> {
-  if (!_schemaReady) {
-    _schemaReady = (async () => {
+  if (!autoMigrate(process.env)) return;
+  const s = state();
+  if (!s.schemaReady) {
+    s.schemaReady = (async () => {
       const sql = schemaSql();
       const client = await pool().connect();
       try {
@@ -74,18 +203,61 @@ async function ensureSchema(): Promise<void> {
         client.release();
       }
     })();
+    // A failed apply must not be cached: the next request should try again rather
+    // than remember a transient failure forever.
+    s.schemaReady.catch(() => {
+      s.schemaReady = null;
+    });
   }
-  return _schemaReady;
+  return s.schemaReady;
 }
 
-/** Run a parameterised query and return the rows as typed objects. */
+function unavailable(what: string, err: unknown): DatabaseUnavailableError {
+  const detail = err instanceof Error ? err.message : String(err);
+  return new DatabaseUnavailableError(`database unavailable while running ${what}: ${detail}`, err);
+}
+
+/**
+ * Only a connection failure becomes `DatabaseUnavailableError`. A constraint
+ * violation, a bad cast or a rejected statement is the caller's error and travels
+ * unchanged, because the code above this module branches on those codes.
+ */
+function classify(what: string, err: unknown): never {
+  if (isSessionFailure(err) || isConnectFailure(err)) {
+    resetPool();
+    throw unavailable(what, err);
+  }
+  throw err;
+}
+
+/**
+ * Run a parameterised query and return the rows as typed objects.
+ *
+ * One retry, and only when the pool never established a connection: nothing was
+ * sent, so repeating it cannot apply a statement twice. A query that failed after
+ * the socket was up is reported, never retried, because a `SELECT` may call a
+ * function and the driver cannot know that.
+ */
 export async function query<T extends QueryResultRow = QueryResultRow>(
   sql: string,
   params: unknown[] = [],
 ): Promise<T[]> {
-  await ensureSchema();
-  const res = await pool().query<T>(sql, params as unknown[]);
-  return res.rows;
+  try {
+    await ensureSchema();
+    const res = await pool().query<T>(sql, params as unknown[]);
+    return res.rows;
+  } catch (err) {
+    if (isConnectFailure(err)) {
+      resetPool();
+      try {
+        const res = await pool().query<T>(sql, params as unknown[]);
+        return res.rows;
+      } catch (retryErr) {
+        classify("a read", retryErr);
+      }
+    }
+    classify("a read", err);
+  }
 }
 
 /** Return the first row, or undefined. Reads better than `rows[0]` at call sites. */
@@ -97,11 +269,20 @@ export async function queryOne<T extends QueryResultRow = QueryResultRow>(
   return rows[0];
 }
 
-/** Number of rows affected by an INSERT/UPDATE/DELETE. */
+/**
+ * Number of rows affected by an INSERT/UPDATE/DELETE.
+ *
+ * Not retried. A write whose connection died mid flight may have committed, and
+ * repeating it is how a ledger gets two of everything.
+ */
 export async function execute(sql: string, params: unknown[] = []): Promise<number> {
-  await ensureSchema();
-  const res = await pool().query(sql, params as unknown[]);
-  return res.rowCount ?? 0;
+  try {
+    await ensureSchema();
+    const res = await pool().query(sql, params as unknown[]);
+    return res.rowCount ?? 0;
+  } catch (err) {
+    classify("a write", err);
+  }
 }
 
 /**
@@ -111,16 +292,25 @@ export async function execute(sql: string, params: unknown[] = []): Promise<numb
  * never exist.
  */
 export async function transaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {
-  await ensureSchema();
-  const client = await pool().connect();
+  let client: PoolClient;
+  try {
+    await ensureSchema();
+    client = await pool().connect();
+  } catch (err) {
+    classify("a transaction", err);
+  }
   try {
     await client.query("BEGIN");
     const result = await fn(client);
     await client.query("COMMIT");
     return result;
   } catch (err) {
-    await client.query("ROLLBACK");
-    throw err;
+    try {
+      await client.query("ROLLBACK");
+    } catch {
+      // The connection is what failed; there is nothing left to roll back on.
+    }
+    classify("a transaction", err);
   } finally {
     client.release();
   }
@@ -141,9 +331,11 @@ export async function isDbSeeded(): Promise<boolean> {
 
 /** Close the pool. Used by one-shot scripts so they exit instead of hanging. */
 export async function closePool(): Promise<void> {
-  if (_pool) {
-    await _pool.end();
-    _pool = null;
-    _schemaReady = null;
+  const s = state();
+  if (s.pool) {
+    const pool = s.pool;
+    s.pool = null;
+    s.schemaReady = null;
+    await pool.end();
   }
 }
