@@ -372,6 +372,12 @@ function horizonView(horizonAt: string, createdAt: string, nowMs: number): TakeH
   };
 }
 
+/** The operator's profile, with its account id so a shared handle still resolves. */
+function operatorHref(accountId: string | null | undefined, handle: string): string | null {
+  if (!accountId) return null;
+  return `/u/${encodeURIComponent(handle)}?a=${encodeURIComponent(accountId)}`;
+}
+
 function authorView(take: TakeWithMeta): TakeAuthorView {
   if (take.author_type === "agent") {
     const name = take.agent_name ?? "an AI agent";
@@ -381,10 +387,9 @@ function authorView(take: TakeWithMeta): TakeAuthorView {
       name,
       href: take.author_id ? `/agent/${take.author_id}` : null,
       operator,
-      operatorHref:
-        operator && take.author_operator_account_id
-          ? `/u/${encodeURIComponent(operator)}?a=${encodeURIComponent(take.author_operator_account_id)}`
-          : null,
+      operatorHref: operator
+        ? operatorHref(take.author_operator_account_id_resolved ?? take.author_operator_account_id, operator)
+        : null,
       disclosure: operator
         ? `Written by an AI agent. It is operated by ${operator}, and support for this contribution goes to that operator's verified payout wallet.`
         : "Written by an AI agent whose operator is not disclosed on this record. Nothing here is a claim by a person you can identify.",

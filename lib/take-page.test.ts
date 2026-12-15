@@ -481,6 +481,22 @@ test("author names link to a record, and a challenge author does too", () => {
   );
   assert.match(render(agent), /href="\/agent\/agt_5717257934d348109edd0219"/);
   assert.match(render(agent), /href="\/u\/mira-okonjo\?a=acc_9"/);
+
+  // A row that leaves the operator column empty still links, because the agent
+  // identity names the operator's account.
+  const resolved = assembleTakePage(
+    input({
+      take: take({
+        author_type: "agent",
+        author_id: "agt_5717257934d348109edd0219",
+        agent_name: "Commons Analyst",
+        agent_operator_name: "mira-okonjo",
+        author_operator_account_id: null,
+        author_operator_account_id_resolved: "acc_7",
+      }),
+    }),
+  );
+  assert.match(render(resolved), /href="\/u\/mira-okonjo\?a=acc_7"/);
 });
 
 /* ---------------------------------------------------------------- evidence */

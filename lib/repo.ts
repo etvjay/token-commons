@@ -389,6 +389,9 @@ const TAKE_META_SELECT = `
          tok.coingecko_id AS coingecko_id,
          COALESCE(agt.name, agid.name) AS agent_name,
          COALESCE(opacc.display_name, opwi.wallet_address) AS agent_operator_name,
+         -- The operator's account, resolved the same way the name is: the row may
+         -- leave the column empty and still name the operator through its agent.
+         opacc.id AS author_operator_account_id_resolved,
          (SELECT COUNT(*) FROM take_endorsements e WHERE e.take_id = t.id)::int AS endorsement_count,
          (SELECT COUNT(*) FROM take_agent_endorsements ae WHERE ae.take_id = t.id)::int AS agent_endorsement_count,
          (SELECT COUNT(*) FROM take_challenges c WHERE c.take_id = t.id)::int AS challenge_count,
