@@ -29,6 +29,9 @@ import type { EvaluationResult } from "./types";
  *     winners pro-rata by deposit, 10 raked. Identical when the Take turns out wrong.
  *   - **Unresolvable refunds in full, no rake.** `inconclusive` or `not_evaluable`
  *     returns every deposit and records `refunded`.
+ *   - **The rake has a destination.** A settlement is written as postings that sum to
+ *     zero — the pot debited, the payouts and refunds credited, and the 20% rake credited
+ *     to `vault:commons`. A refund writes no vault line, because it takes no rake.
  *
  * Arithmetic is integer-only, in whole USDC base units (6dp, the asset's own precision).
  * Pro-rata allocation uses the largest-remainder method with a deterministic tie-break,
@@ -50,6 +53,18 @@ export const MAX_CUTOFF_MS = 24 * 60 * 60 * 1000;
 
 /** Six decimals: one ledger unit is one base unit of notional USDC. */
 export const UNITS_PER_AMOUNT = 1_000_000;
+
+/**
+ * The account the 20% rake accrues to (#76).
+ *
+ * A ledger destination, not a treasury. The rake is credited here as a posting and read
+ * back as a number; nothing in this module can pay out of it, promise a return from it, or
+ * describe it as backing anything.
+ */
+export const VAULT_ACCOUNT_ID = "vault:commons";
+
+/** What the UI calls that account. The stored label lives in `ledger_accounts`. */
+export const VAULT_LABEL = "Commons vault";
 
 const DECIMAL_RE = /^\d{1,15}(\.\d{1,6})?$/;
 
@@ -672,6 +687,71 @@ export function planSettlement(input: {
   return { outcome: input.outcome, kind: "sweep", winningSide, sweptUnits, rakeUnits, potUnits: pot, distribution, reason: null };
 }
 
+/* ----------------------------------------------------------------- postings */
+
+export type PostingRole = "payout" | "refund" | "rake" | "pot";
+
+export interface SettlementPosting {
+  account_id: string;
+  role: PostingRole;
+  /** Signed base units: what leaves the pot is negative, what it is credited to is positive. */
+  units: number;
+}
+
+/** The settlement's own pot, named by its Take. The one line every entry debits. */
+export function potAccountId(takeId: string): string {
+  return `pool:${takeId}`;
+}
+
+/**
+ * The entry a settlement writes: every credit it pays out, plus one debit of the pot.
+ *
+ * This is what gives the rake a destination instead of leaving it a number in a column.
+ * The vault is credited exactly the rake the plan computed, and the pot is debited the
+ * whole pot, so the two sides of an entry are the same amount: nothing appears at the
+ * vault that did not leave the pool, and a refund writes no vault line at all because it
+ * takes no rake.
+ */
+export function settlementPostings(plan: SettlementPlan, takeId: string): SettlementPosting[] {
+  const postings: SettlementPosting[] = [];
+  for (const payout of plan.distribution.payouts) {
+    postings.push({ account_id: payout.account_id, role: "payout", units: parseAmount(payout.payout)! });
+  }
+  for (const refund of plan.distribution.refunds) {
+    postings.push({ account_id: refund.account_id, role: "refund", units: parseAmount(refund.refund)! });
+  }
+  if (plan.rakeUnits > 0) {
+    postings.push({ account_id: VAULT_ACCOUNT_ID, role: "rake", units: plan.rakeUnits });
+  }
+  postings.push({ account_id: potAccountId(takeId), role: "pot", units: -plan.potUnits });
+
+  const total = postings.reduce((sum, p) => sum + p.units, 0);
+  if (total !== 0) {
+    throw new Error(`the postings for ${takeId} sum to ${total} units, not zero`);
+  }
+  return postings;
+}
+
+/**
+ * Write the entry. Called only inside the transaction that flips the settlement off
+ * `pending`, so a settlement cannot exist without its entry and a second flip cannot
+ * write a second one — `uniq_ledger_posting_line` refuses that at the index.
+ */
+async function writeSettlementPostings(
+  store: PoolLedgerStore,
+  takeId: string,
+  plan: SettlementPlan,
+  createdAt: string,
+): Promise<void> {
+  for (const posting of settlementPostings(plan, takeId)) {
+    await store.execute(
+      `INSERT INTO ledger_postings (id, settlement_take_id, account_id, role, units, created_at)
+       VALUES ($1, $2, $3, $4, $5::numeric, $6)`,
+      [newId("post"), takeId, posting.account_id, posting.role, String(posting.units), createdAt],
+    );
+  }
+}
+
 /* --------------------------------------------------------------- settlements */
 
 export interface SettlementRow {
@@ -836,29 +916,36 @@ export async function settle(
   const plan = planSettlement({ outcome: evaluation.result, deposits });
   const settledAt = new Date(deps.now()).toISOString();
 
-  const updated = await deps.store.execute(
-    `UPDATE pool_settlements SET
-       status = $2,
-       outcome = $3,
-       winning_side = $4,
-       swept_amount = $5::numeric,
-       rake_amount = $6::numeric,
-       distribution_json = $7::jsonb,
-       reason = $8,
-       settled_at = $9
-     WHERE take_id = $1 AND status = 'pending'`,
-    [
-      takeId,
-      plan.kind === "refund" ? "refunded" : "settled",
-      plan.outcome,
-      plan.winningSide,
-      formatAmount(plan.sweptUnits),
-      formatAmount(plan.rakeUnits),
-      JSON.stringify(plan.distribution),
-      plan.reason,
-      settledAt,
-    ],
-  );
+  const updated = await deps.store.transaction(async (db) => {
+    const rows = await db.execute(
+      `UPDATE pool_settlements SET
+         status = $2,
+         outcome = $3,
+         winning_side = $4,
+         swept_amount = $5::numeric,
+         rake_amount = $6::numeric,
+         distribution_json = $7::jsonb,
+         reason = $8,
+         settled_at = $9
+       WHERE take_id = $1 AND status = 'pending'`,
+      [
+        takeId,
+        plan.kind === "refund" ? "refunded" : "settled",
+        plan.outcome,
+        plan.winningSide,
+        formatAmount(plan.sweptUnits),
+        formatAmount(plan.rakeUnits),
+        JSON.stringify(plan.distribution),
+        plan.reason,
+        settledAt,
+      ],
+    );
+    // The entry that says where the pot went is written by the same transaction that
+    // flips the status, and only when the flip actually happened: a settlement that
+    // already moved cannot post its pot a second time.
+    if (rows > 0) await writeSettlementPostings(db, takeId, plan, settledAt);
+    return rows;
+  });
 
   const after = await settlementFor(takeId, deps.store);
   if (!after) throw new Error("settlement disappeared during the transition");

@@ -30,6 +30,9 @@ export function SiteHeader() {
             <Link href="/wallet" className="rounded-md px-3 py-1.5 transition hover:bg-ink-800 hover:text-ink-50">
               Wallet
             </Link>
+            <Link href="/vault" className="rounded-md px-3 py-1.5 transition hover:bg-ink-800 hover:text-ink-50">
+              Vault
+            </Link>
           </nav>
           <NotificationBell />
           <TokenSearch />

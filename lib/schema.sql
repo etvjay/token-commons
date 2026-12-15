@@ -593,3 +593,52 @@ CREATE TABLE IF NOT EXISTS pool_settlements (
 );
 CREATE INDEX IF NOT EXISTS idx_pool_settlements_due
   ON pool_settlements(status, settles_at);
+
+-- The postings a settlement writes (#76).
+--
+-- `pool_settlements.rake_amount` says how much was raked but not where it went, which left
+-- the rake as a number with no destination. These two tables give it one: a settlement is
+-- written as postings that sum to zero, so the rake is credited to an account and the pot
+-- it came out of is debited by the same amount in the same entry. Nothing appears at the
+-- vault that did not leave the pool.
+--
+-- Postings exist only at settlement. A deposit is a stake row, not a balance, so there is
+-- no posting to make when one is recorded; the pot line is the settlement's own debit.
+CREATE TABLE IF NOT EXISTS ledger_accounts (
+  id          text PRIMARY KEY,
+  kind        text NOT NULL CHECK (kind IN ('vault')),
+  label       text NOT NULL,
+  description text,
+  created_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- The one account that is neither a person nor a Take's pool. Named once, here, so no
+-- surface has to hardcode it and a second vault would be a row rather than a string.
+INSERT INTO ledger_accounts (id, kind, label, description)
+VALUES (
+  'vault:commons',
+  'vault',
+  'Commons vault',
+  'Where the 20% notional rake accrues. A ledger destination, not a treasury: no funds are held, transferred or paid out of it.'
+)
+ON CONFLICT (id) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS ledger_postings (
+  id                 text PRIMARY KEY,
+  -- The settlement this posting belongs to. Never a chain event, never a receipt.
+  settlement_take_id text NOT NULL REFERENCES takes(id) ON DELETE CASCADE,
+  -- `vault:commons`, a depositor's account id, or `pool:<takeId>` for the pot line.
+  account_id         text NOT NULL,
+  role               text NOT NULL CHECK (role IN ('payout','refund','rake','pot')),
+  -- Signed base units: what left the pot is negative, what it was credited to is positive.
+  units              numeric(20,0) NOT NULL,
+  created_at         timestamptz NOT NULL DEFAULT now()
+);
+
+-- One line per account per role per settlement. This is the structural half of "exactly
+-- once": a second write of the same rake cannot land, even if the status guard were
+-- somehow bypassed.
+CREATE UNIQUE INDEX IF NOT EXISTS uniq_ledger_posting_line
+  ON ledger_postings(settlement_take_id, role, account_id);
+CREATE INDEX IF NOT EXISTS idx_ledger_postings_account
+  ON ledger_postings(account_id, created_at DESC);
