@@ -10,14 +10,16 @@
  * score is composed, and how a stored row becomes a hit (who the author is, which
  * field matched, what a token hit links to).
  *
- * **The database half** runs when `SEARCH_TEST_DATABASE_URL` is set, against the
- * real `lib/schema.sql` and `lib/migrations/0001-search.sql`. It is the only place
- * the SQL is actually executed, and it asserts the four acceptance queries the
- * issue names plus the ranking effects the weights claim. Without it the suite would
- * be asserting that a string looks like SQL.
+ * **The database half** runs when a database is configured, against the real
+ * `lib/schema.sql` and `lib/migrations/0001-search.sql`, in a schema of its own per
+ * harness (`lib/test-database.ts`). It is the only place the SQL is actually executed,
+ * and it asserts the four acceptance queries the issue names plus the ranking effects
+ * the weights claim. Without it the suite would be asserting that a string looks like
+ * SQL, which is why CI sets `REQUIRE_TEST_DATABASE`: there, a missing database fails
+ * the file instead of quietly skipping it.
  *
  * Run: npm test
- *       SEARCH_TEST_DATABASE_URL=postgresql://… npm test
+ *       TOKEN_COMMONS_TEST_DATABASE_URL=postgresql://… npm test
  */
 
 import test from "node:test";
@@ -25,6 +27,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Pool } from "pg";
+import { testDatabase } from "./test-database";
 import {
   AUTHORITY_WEIGHT,
   EVIDENCE_DISCOUNT,
@@ -52,7 +55,7 @@ import {
   type SearchPayload,
 } from "./record-search";
 
-const REAL_DB_URL = process.env.SEARCH_TEST_DATABASE_URL;
+const DB = testDatabase("lib/record-search.test.ts");
 const ROOT = process.cwd();
 
 /* --------------------------------------------------------------- normalise */
@@ -471,23 +474,24 @@ interface Harness {
   close: () => Promise<void>;
 }
 
-let counter = 0;
-
 async function harness(): Promise<Harness> {
-  const pool = new Pool({ connectionString: REAL_DB_URL, max: 2 });
+  // A schema nothing else is using, because every test seeds the record from scratch and
+  // asserts against the whole of it.
+  const own = await DB.schema();
+  const pool = new Pool({ connectionString: own.url, max: 2 });
   const client = await pool.connect();
-  const schemaName = `search_test_${process.pid}_${(counter += 1)}`;
-  await client.query(`CREATE SCHEMA IF NOT EXISTS ${schemaName}`);
-  await client.query(`SET search_path TO ${schemaName}`);
+  // The search migration is applied here rather than by the schema: `tsvector` is
+  // PostgreSQL's own type and pg-mem cannot represent it, so it cannot live in
+  // `lib/schema.sql`.
   await client.query(readFileSync(join(ROOT, "lib", "schema.sql"), "utf8"));
   await client.query(readFileSync(join(ROOT, "lib", "migrations", "0001-search.sql"), "utf8"));
   return {
     pool,
     client,
     close: async () => {
-      await client.query(`DROP SCHEMA IF EXISTS ${schemaName} CASCADE`);
       client.release();
       await pool.end();
+      await own.drop();
     },
   };
 }
@@ -566,7 +570,7 @@ async function seed(client: import("pg").PoolClient) {
   );
 }
 
-test("the migration builds the index, and search works on a database it has just indexed", { skip: !REAL_DB_URL }, async () => {
+test("the migration builds the index, and search works on a database it has just indexed", { skip: DB.skip }, async () => {
   const h = await harness();
   try {
     const indexes = await h.client.query<{ indexname: string }>(
@@ -601,7 +605,7 @@ test("the migration builds the index, and search works on a database it has just
   }
 });
 
-test("wrapper basis returns the Takes that argue about it, and the challenge that disputes them", { skip: !REAL_DB_URL }, async () => {
+test("wrapper basis returns the Takes that argue about it, and the challenge that disputes them", { skip: DB.skip }, async () => {
   const h = await harness();
   try {
     await seed(h.client);
@@ -630,7 +634,7 @@ test("wrapper basis returns the Takes that argue about it, and the challenge tha
   }
 });
 
-test("of two Takes with the same words, the one that compiles ranks higher", { skip: !REAL_DB_URL }, async () => {
+test("of two Takes with the same words, the one that compiles ranks higher", { skip: DB.skip }, async () => {
   const h = await harness();
   try {
     await seed(h.client);
@@ -653,7 +657,7 @@ test("of two Takes with the same words, the one that compiles ranks higher", { s
   }
 });
 
-test("NVDAx returns the token, both Takes on it and its sibling, with the token first in its own group", { skip: !REAL_DB_URL }, async () => {
+test("NVDAx returns the token, both Takes on it and its sibling, with the token first in its own group", { skip: DB.skip }, async () => {
   const h = await harness();
   try {
     await seed(h.client);
@@ -671,7 +675,7 @@ test("NVDAx returns the token, both Takes on it and its sibling, with the token 
   }
 });
 
-test("mira returns the person and the agent she operates, and the jump stays null", { skip: !REAL_DB_URL }, async () => {
+test("mira returns the person and the agent she operates, and the jump stays null", { skip: DB.skip }, async () => {
   const h = await harness();
   try {
     await seed(h.client);
@@ -690,7 +694,7 @@ test("mira returns the person and the agent she operates, and the jump stays nul
   }
 });
 
-test("a Take title returns that Take, and only the title-grade words put it first", { skip: !REAL_DB_URL }, async () => {
+test("a Take title returns that Take, and only the title-grade words put it first", { skip: DB.skip }, async () => {
   const h = await harness();
   try {
     await seed(h.client);
@@ -704,7 +708,7 @@ test("a Take title returns that Take, and only the title-grade words put it firs
   }
 });
 
-test("a mint pasted whole, and its prefix, both find the token and offer the jump", { skip: !REAL_DB_URL }, async () => {
+test("a mint pasted whole, and its prefix, both find the token and offer the jump", { skip: DB.skip }, async () => {
   const h = await harness();
   try {
     await seed(h.client);
@@ -722,7 +726,7 @@ test("a mint pasted whole, and its prefix, both find the token and offer the jum
   }
 });
 
-test("evidence text is searchable and is attributed to the Take it belongs to", { skip: !REAL_DB_URL }, async () => {
+test("evidence text is searchable and is attributed to the Take it belongs to", { skip: DB.skip }, async () => {
   const h = await harness();
   try {
     await seed(h.client);
@@ -738,7 +742,7 @@ test("evidence text is searchable and is attributed to the Take it belongs to", 
   }
 });
 
-test("a query that matches nothing returns five empty groups and names what the record holds", { skip: !REAL_DB_URL }, async () => {
+test("a query that matches nothing returns five empty groups and names what the record holds", { skip: DB.skip }, async () => {
   const h = await harness();
   try {
     await seed(h.client);
@@ -759,7 +763,7 @@ test("a query that matches nothing returns five empty groups and names what the 
   }
 });
 
-test("endorsement count never moves a Take up: two endorsements change nothing", { skip: !REAL_DB_URL }, async () => {
+test("endorsement count never moves a Take up: two endorsements change nothing", { skip: DB.skip }, async () => {
   const h = await harness();
   try {
     await seed(h.client);

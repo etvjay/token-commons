@@ -16,6 +16,7 @@ import {
   type PoolLedgerStore,
 } from "./pool-ledger";
 import { sweepSettlements } from "./ledger-sweep";
+import { testDatabase } from "./test-database";
 import { vaultLedger } from "./vault";
 import type { EvaluationResult } from "./types";
 
@@ -34,12 +35,14 @@ import type { EvaluationResult } from "./types";
  *   - the balance on the page is the sum of the rake credited across settlements, which is
  *     also what `pool_settlements` stores, read two different ways.
  *
- * The suite runs on pg-mem by default; `POOL_LEDGER_TEST_DATABASE_URL` runs the same
- * assertions against a real PostgreSQL database.
+ * The suite runs on pg-mem by default; a configured database runs the same
+ * assertions against PostgreSQL, in a schema of its own per harness
+ * (`lib/test-database.ts`), so the whole-table reads below see no other suite's rows
+ * and none from an earlier test in this file.
  */
 
 const schema = fs.readFileSync(path.join(process.cwd(), "lib", "schema.sql"), "utf8");
-const REAL_DB_URL = process.env.POOL_LEDGER_TEST_DATABASE_URL;
+const DB = testDatabase("lib/vault.test.ts");
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 const CREATED_AT = "2026-12-01T00:00:00.000Z";
@@ -66,8 +69,9 @@ async function harness(): Promise<Harness> {
   let rows: (sql: string, params?: unknown[]) => Promise<Record<string, unknown>[]>;
   let close: () => Promise<void>;
 
-  if (REAL_DB_URL) {
-    const pool = new Pool({ connectionString: REAL_DB_URL, max: 4 });
+  if (DB.configured) {
+    const own = await DB.schema();
+    const pool = new Pool({ connectionString: own.url, max: 4 });
     const client = await pool.connect();
     await client.query(schema);
     store = poolLedgerStoreForClient(client);
@@ -75,6 +79,7 @@ async function harness(): Promise<Harness> {
     close = async () => {
       client.release();
       await pool.end();
+      await own.drop();
     };
   } else {
     const mem = newDb();

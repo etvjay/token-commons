@@ -16,6 +16,7 @@ import {
   type NotificationSourceRow,
   type SupportAssetView,
 } from "./notifications-page";
+import { testDatabase } from "./test-database";
 
 /**
  * `/notifications`, proved against the rows the page reads.
@@ -32,11 +33,12 @@ import {
  *   - a Take that is no longer in the record is named in words instead of
  *     rendering a link that leads nowhere.
  *
- * `POOL_LEDGER_TEST_DATABASE_URL` runs the same reads against PostgreSQL.
+ * A configured database runs the same reads against PostgreSQL, in a schema of its own
+ * per harness (`lib/test-database.ts`).
  */
 
 const schema = fs.readFileSync(path.join(process.cwd(), "lib", "schema.sql"), "utf8");
-const REAL_DB_URL = process.env.POOL_LEDGER_TEST_DATABASE_URL;
+const DB = testDatabase("lib/notifications-page.test.ts");
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const NOW = Date.parse("2026-12-15T12:00:00.000Z");
 const SUPPORT_MINT = "2j76mnkJEBxbYv8T9c76PbsGzf5XuhpRoK1kwwTg9MpY";
@@ -49,8 +51,9 @@ interface Harness {
 }
 
 async function harness(): Promise<Harness> {
-  if (REAL_DB_URL) {
-    const pool = new Pool({ connectionString: REAL_DB_URL, max: 4 });
+  if (DB.configured) {
+    const own = await DB.schema();
+    const pool = new Pool({ connectionString: own.url, max: 4 });
     const client = await pool.connect();
     await client.query(schema);
     return {
@@ -59,6 +62,7 @@ async function harness(): Promise<Harness> {
       close: async () => {
         client.release();
         await pool.end();
+        await own.drop();
       },
     };
   }

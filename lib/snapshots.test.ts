@@ -16,6 +16,7 @@ import {
   snapshotStoreFor,
   utcHourBucket,
 } from "./snapshots";
+import { testDatabase } from "./test-database";
 
 /**
  * Scheduled market snapshots (#63).
@@ -31,16 +32,16 @@ import {
  *   - a token the provider cannot answer for is reported and never stored as a zero;
  *   - the step skips rather than fails when its environment is missing.
  *
- * The suite runs on pg-mem by default. Setting `SNAPSHOT_TEST_DATABASE_URL` (or
- * `POOL_LEDGER_TEST_DATABASE_URL`) runs the same assertions against a real PostgreSQL
- * database, which is how the idempotency evidence in the pull request was produced.
+ * The suite runs on pg-mem by default; a configured database runs the same assertions
+ * against PostgreSQL, in a schema of its own per harness (`lib/test-database.ts`). It
+ * needs a fresh one per harness because the counts below are whole-table counts, so a
+ * schema shared with an earlier harness in this file would count its rows.
  */
 
 const schema = fs.readFileSync(path.join(process.cwd(), "lib", "schema.sql"), "utf8");
-const REAL_DB_URL = process.env.SNAPSHOT_TEST_DATABASE_URL ?? process.env.POOL_LEDGER_TEST_DATABASE_URL;
+const DB = testDatabase("lib/snapshots.test.ts");
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const HOUR = 3_600_000;
-let seq = 0;
 
 interface Harness {
   deps: SnapshotDeps;
@@ -81,21 +82,19 @@ async function harness(opts: { tokens: SnapshotToken[]; fetch?: SnapshotDeps["fe
   let close: () => Promise<void>;
   let run: (sql: string, params?: unknown[]) => Promise<number>;
 
-  if (REAL_DB_URL) {
+  if (DB.configured) {
     // Its own schema per harness, so a run against a real database neither sees nor leaves
     // rows from another run — the counts below are whole-table counts on purpose.
-    const schemaName = `snapshot_test_${RUN}${(seq += 1)}`;
-    const pool = new Pool({ connectionString: REAL_DB_URL, max: 4 });
+    const own = await DB.schema();
+    const pool = new Pool({ connectionString: own.url, max: 4 });
     const client = await pool.connect();
-    await client.query(`CREATE SCHEMA IF NOT EXISTS ${schemaName}`);
-    await client.query(`SET search_path TO ${schemaName}`);
     await client.query(schema);
     rows = async (sql, params = []) => (await client.query(sql, params as unknown[])).rows;
     run = async (sql, params = []) => (await client.query(sql, params as unknown[])).rowCount ?? 0;
     close = async () => {
-      await client.query(`DROP SCHEMA IF EXISTS ${schemaName} CASCADE`);
       client.release();
       await pool.end();
+      await own.drop();
     };
   } else {
     const mem = newDb();
