@@ -31,6 +31,12 @@ import {
   type TokenIndexRead,
 } from "./token-index";
 import { NOTIONAL_LABEL } from "./pool-view";
+import {
+  countInstruments,
+  type InstrumentCounts,
+  type RecordCounts,
+  type TakeCounts,
+} from "./counts";
 import { APP_SECTIONS, CERAMIC_SHELL_ROUTES, HEADER_SECTIONS, sectionActive, usesCeramicShell } from "./shell-routes";
 import { DataAttribution } from "../components/data-attribution";
 import { IndexProvenance, TokenIndexBody } from "../components/ceramic/token-index-view";
@@ -100,6 +106,8 @@ function read(over: Partial<TokenIndexRead> & { token: Token }): TokenIndexRead 
     openTakes: 2,
     resolvedTakes: 0,
     totalTakes: 2,
+    forks: 0,
+    revisions: 0,
     lastTakeAt: "2026-12-15T04:30:00Z",
     ...over,
   };
@@ -107,8 +115,47 @@ function read(over: Partial<TokenIndexRead> & { token: Token }): TokenIndexRead 
 
 const QUERY: IndexQuery = { klass: "all", sort: "activity", q: "" };
 
+/**
+ * The record's size, built from the fixture's own rows.
+ *
+ * The page reads these from `lib/counts.ts` over the whole table rather than from
+ * the rows it displays, so the test has to supply them the same way. Building them
+ * with the module's own pure function keeps the fixture honest: a row with no
+ * usable read is the same kind of absence here as it is in the query.
+ */
+function factsFor(rows: TokenIndexRead[], over: Partial<TakeCounts> = {}): RecordCounts {
+  const instruments: InstrumentCounts = countInstruments(
+    rows.map((r) => ({
+      network: r.token.network,
+      assetClass: r.token.asset_class === "tokenized_equity" ? "tokenized_equity" : "crypto",
+      currentPrice: r.payload?.current_price ?? null,
+      retrievedAt: r.retrievedAt,
+      hasPoolRead: r.pool !== null,
+    })),
+  );
+  const takes: TakeCounts = {
+    roots: rows.reduce((n, r) => n + r.totalTakes - r.forks - r.revisions, 0),
+    forks: rows.reduce((n, r) => n + r.forks, 0),
+    revisions: rows.reduce((n, r) => n + r.revisions, 0),
+    onRecord: rows.reduce((n, r) => n + r.totalTakes, 0),
+    open: rows.reduce((n, r) => n + r.openTakes, 0),
+    openRoots: 0,
+    resolved: rows.reduce((n, r) => n + r.resolvedTakes, 0),
+    withdrawn: 0,
+    superseded: 0,
+    challenges: 0,
+    replies: 0,
+    ...over,
+  };
+  return { instruments, takes };
+}
+
+function indexOf(rows: TokenIndexRead[], facts: RecordCounts = factsFor(rows)) {
+  return assembleTokenIndex(rows, facts);
+}
+
 function live(rows: TokenIndexRead[], over: Partial<TokenIndexLive> = {}): TokenIndexLive {
-  const view = assembleTokenIndex(rows);
+  const view = indexOf(rows);
   return { ...view, error: null, ...over };
 }
 
@@ -129,7 +176,7 @@ const render = (view: TokenIndexLive, query: IndexQuery = QUERY) =>
 /* ------------------------------------------------------------------ the model */
 
 test("a stock token's change names its clock, and a crypto token's names its own", () => {
-  const view = assembleTokenIndex([
+  const view = indexOf([
     read({ token: token("NVDAx") }),
     read({ token: token("JUP", { asset_class: "crypto", underlying_symbol: null }) }),
   ]);
@@ -144,47 +191,47 @@ test("a stock token's change names its clock, and a crypto token's names its own
 });
 
 test("a token with no stored read is named, and carries no figure at all", () => {
-  const view = assembleTokenIndex([read({ token: token("CRCLx"), payload: null, retrievedAt: null })]);
+  const view = indexOf([read({ token: token("CRCLx"), payload: null, retrievedAt: null })]);
   const row = view.rows[0];
   assert.equal(row.read, null);
   assert.equal(row.priceUsd, null);
   assert.equal(row.dayChangePct, null);
   assert.equal(row.noReadWhy, "no stored market read");
-  assert.equal(view.facts.withRead, 0);
-  assert.equal(view.facts.withoutRead, 1);
+  assert.equal(view.facts.instruments.withRead, 0);
+  assert.equal(view.facts.instruments.unreadable, 1);
 });
 
 test("a stored read with no price is not a read, and says which part is missing", () => {
-  const view = assembleTokenIndex([read({ token: token("MSTRx"), payload: payload({ current_price: null }) })]);
+  const view = indexOf([read({ token: token("MSTRx"), payload: payload({ current_price: null }) })]);
   assert.equal(view.rows[0].read, null);
   assert.equal(view.rows[0].noReadWhy, "the stored read carries no price");
 });
 
 test("a fixture read is labelled a fixture and never a provider read", () => {
-  const view = assembleTokenIndex([read({ token: token("JUP"), provider: "demo-fixture" })]);
+  const view = indexOf([read({ token: token("JUP"), provider: "demo-fixture" })]);
   assert.equal(view.rows[0].read!.fixture, true);
   assert.equal(view.rows[0].read!.provider, "demo-fixture");
 });
 
 test("a token with no pool row has no depth, and no depth is not a zero", () => {
-  const view = assembleTokenIndex([
+  const view = indexOf([
     read({ token: token("CRCLx"), pool: null }),
     read({ token: token("TSLAx") }),
   ]);
   const crcl = view.rows.find((r) => r.symbol === "CRCLx")!;
   assert.equal(crcl.depth, null);
-  assert.equal(view.facts.withDepth, 1);
-  assert.equal(view.facts.withoutDepth, 1);
+  assert.equal(view.facts.instruments.withPoolRead, 1);
+  assert.equal(view.facts.instruments.market - view.facts.instruments.withPoolRead, 1);
   assert.equal(view.deepest?.symbol, "TSLAx");
 });
 
 test("with no pool read anywhere the page has no deepest pool to name", () => {
-  const view = assembleTokenIndex([read({ token: token("CRCLx"), pool: null })]);
+  const view = indexOf([read({ token: token("CRCLx"), pool: null })]);
   assert.equal(view.deepest, null);
 });
 
 test("unknowns sort last for every measure", () => {
-  const rows = assembleTokenIndex([
+  const rows = indexOf([
     read({ token: token("AAA"), payload: payload({ price_change_percentage_24h: 1 }), pool: null }),
     read({ token: token("BBB"), payload: payload({ price_change_percentage_24h: -9 }), pool: { poolName: "BBB / USDC", reserveUsd: 10, volume24hUsd: 1, provider: "GeckoTerminal", retrievedAt: "2026-12-15T03:35:56Z" } }),
     read({ token: token("CCC"), payload: null, retrievedAt: null, pool: { poolName: "CCC / USDC", reserveUsd: 5000, volume24hUsd: 1, provider: "GeckoTerminal", retrievedAt: "2026-12-15T03:35:56Z" } }),
@@ -201,7 +248,7 @@ test("unknowns sort last for every measure", () => {
 });
 
 test("sorting by Takes counts open Takes, then the record behind them", () => {
-  const rows = assembleTokenIndex([
+  const rows = indexOf([
     read({ token: token("AAA"), openTakes: 1, totalTakes: 9 }),
     read({ token: token("BBB"), openTakes: 3, totalTakes: 3 }),
     read({ token: token("CCC"), openTakes: 1, totalTakes: 2 }),
@@ -213,7 +260,7 @@ test("sorting by Takes counts open Takes, then the record behind them", () => {
 });
 
 test("activity is the newest Take, pool read or market read, and it sorts first", () => {
-  const rows = assembleTokenIndex([
+  const rows = indexOf([
     read({ token: token("OLD"), lastTakeAt: "2026-11-01T00:00:00Z", pool: null, retrievedAt: "2026-11-02T00:00:00Z" }),
     read({ token: token("NEW"), lastTakeAt: "2026-12-15T04:00:00Z" }),
   ]).rows;
@@ -225,7 +272,7 @@ test("activity is the newest Take, pool read or market read, and it sorts first"
 });
 
 test("the search matches a symbol, a name and a mint, in any case", () => {
-  const rows = assembleTokenIndex([
+  const rows = indexOf([
     read({ token: token("NVDAx") }),
     read({ token: token("JUP", { name: "Jupiter", address: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN" }) }),
   ]).rows;
@@ -241,7 +288,7 @@ test("the search matches a symbol, a name and a mint, in any case", () => {
 });
 
 test("the class filter counts the class before the search narrows it", () => {
-  const rows = assembleTokenIndex([
+  const rows = indexOf([
     read({ token: token("NVDAx") }),
     read({ token: token("JUP", { asset_class: "crypto", underlying_symbol: null }) }),
   ]).rows;
@@ -296,10 +343,12 @@ test("a token with no Takes says so and offers the first one", () => {
   assert.doesNotMatch(html, />0<\s*\/b>\s*<span>open/, "an empty count is not printed as a figure");
 });
 
-test("open and resolved Takes are separate figures with their own labels", () => {
+test("a row prints open Takes over the divisor they are open out of", () => {
   const html = render(live([read({ token: token("NVDAx"), openTakes: 3, resolvedTakes: 2, totalTakes: 5 })]));
-  assert.match(html, /<b class="cja-tnum">3<\/b>\s*<span>open<\/span>/);
-  assert.match(html, /<b class="cja-tnum">2<\/b>\s*<span>resolved<\/span>/);
+  // One ratio, not two bare figures: a 3 beside a 2 read as two unrelated counts,
+  // and neither said what either was a fraction of.
+  assert.match(html, />3 open of 5 on record</);
+  assert.doesNotMatch(html, />3<\/b>\s*<span>open/, "the numerator never prints without its divisor");
 });
 
 test("every market figure carries its own retrieval clock, and so does the depth", () => {
@@ -345,8 +394,8 @@ test("a filter that matches nothing names the filter, the search and the absence
   );
   assert.match(html, /No token matches/);
   assert.match(html, /zzzz/);
-  assert.match(html, /2 tokens are stored/);
-  assert.match(html, /1 of them pass the crypto contrast filter/);
+  assert.match(html, /2 market instruments are stored/);
+  assert.match(html, /1 of them passes the crypto contrast filter/);
   assert.match(html, /Show every token/);
   assert.doesNotMatch(html, /Deepest stored pool/, "a filtered-out view does not print objects from outside it");
 });

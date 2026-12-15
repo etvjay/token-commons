@@ -63,7 +63,7 @@ function payload(over: Partial<View> = {}): View {
     empty: null,
     empty_reason: null,
     notes: [],
-    coverage: { takes: 19, challenges: 9, tokens: 7, people: 3, agents: 1 },
+    coverage: { takes: 19, challenges: 9, tokens: 7, devnet: 0, people: 3, agents: 1 },
     suggestions: [],
     read_at: READ_AT,
     jump: null,

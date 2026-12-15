@@ -2,6 +2,7 @@ import { query } from "./db";
 import { parseJsonColumn } from "./repo";
 import { relativeTime } from "./format";
 import type { Stance } from "./types";
+import { readTakeCounts } from "./counts";
 
 /**
  * `/feed`, the reader's front page.
@@ -333,9 +334,20 @@ export interface TakeFeedDiversity {
 }
 
 export interface TakeFeedFacts {
-  /** Root Takes on the record, whatever the filter selects. */
+  /**
+   * Every Take row: roots, forks and revisions, from `lib/counts.ts`.
+   *
+   * This feed lists root Takes, so it needs both numbers: the set it lists and
+   * the whole record it is a page of. Printing only the first made `/feed` say 26
+   * Takes where the landing page said 28, and neither page was wrong about its own
+   * set.
+   */
   onRecord: number;
-  /** How many the current filter selects. */
+  /** Root Takes on the record, which is the set this feed lists. */
+  roots: number;
+  /** Takes with `status = 'open'`, across all three kinds. */
+  open: number;
+  /** How many root Takes the current filter selects. */
   matching: number;
   /** How many Takes anywhere on the record carry a verdict. */
   withVerdict: number;
@@ -722,9 +734,9 @@ export async function queryTakeFeedFacts(
   const filterParams: unknown[] = filter === "resolving" ? [new Date(nowMs).toISOString()] : [];
   const condition = feedFilterSql(filter, 1);
 
-  const [onRecord] = await db(
-    `SELECT COUNT(*)::int AS n FROM takes t WHERE t.parent_take_id IS NULL`,
-  );
+  const record = await readTakeCounts({
+    query: async (sql, params) => ({ rows: (await db(sql, params)) as Record<string, unknown>[] }),
+  });
   const [matching] = await db(
     `SELECT COUNT(*)::int AS n FROM takes t JOIN tokens tok ON tok.id = t.token_id
       WHERE t.parent_take_id IS NULL ${condition}`,
@@ -737,7 +749,9 @@ export async function queryTakeFeedFacts(
   );
 
   return {
-    onRecord: Number(onRecord?.n ?? 0),
+    onRecord: record.onRecord,
+    roots: record.roots,
+    open: record.open,
     matching: Number(matching?.n ?? 0),
     withVerdict: Number(withVerdict?.n ?? 0),
   };
@@ -1066,7 +1080,7 @@ export async function takeFeedPage(input: {
       rows: [],
       filter: input.filter,
       nextCursor: null,
-      facts: { onRecord: 0, matching: 0, withVerdict: 0 },
+      facts: { onRecord: 0, roots: 0, open: 0, matching: 0, withVerdict: 0 },
       filterEmpty: true,
       diversity: {
         heldBack: 0,

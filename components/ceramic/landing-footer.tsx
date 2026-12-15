@@ -1,4 +1,5 @@
 import type { LandingQuote } from "@/lib/landing";
+import { takeBreakdown, takeRatio, type InstrumentCounts, type TakeCounts } from "@/lib/counts";
 
 /**
  * The footer panel.
@@ -11,13 +12,16 @@ import type { LandingQuote } from "@/lib/landing";
  */
 export function LandingFooter({
   quotes,
-  takeTotal,
+  instruments,
+  takes,
   feedLength,
   capturedLabel,
 }: {
   quotes: LandingQuote[];
-  /** Take rows in the database, which is the figure the footer's "on record" line means. */
-  takeTotal: number;
+  /** The record's instrument figures, from `lib/counts.ts`; null when unread. */
+  instruments: InstrumentCounts | null;
+  /** Every Take row, split by kind, from `lib/counts.ts`; null when unread. */
+  takes: TakeCounts | null;
   /** How many Takes the feed above printed, so the two numbers can be told apart. */
   feedLength: number;
   capturedLabel: string;
@@ -38,11 +42,12 @@ export function LandingFooter({
               </div>
             </div>
             <p className="cj-st cj-fstats">
-              {/* The record count is every Take row, not the seven the feed printed:
-                  printing the feed's length here stated a false total. */}
-              {takeTotal} {takeTotal === 1 ? "Take" : "Takes"} on record
-              {feedLength > 0 && feedLength !== takeTotal ? `, ${feedLength} shown` : ""}. Figures were
-              read {capturedLabel}.
+              {/* Numerator and denominator from one definition, so the last line
+                  of the page cannot describe a different set from the first. */}
+              {instruments === null || takes === null
+                ? "The record's size could not be read, so this line names no figure."
+                : `${instruments.market} ${instruments.market === 1 ? "market instrument" : "market instruments"} stored. ${takeRatio(takes)}, which is ${takeBreakdown(takes)}${feedLength > 0 && feedLength !== takes.onRecord ? `, ${feedLength} shown above` : ""}.`}{" "}
+              Figures were read {capturedLabel}.
             </p>
           </div>
 

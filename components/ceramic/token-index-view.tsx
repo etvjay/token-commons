@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Disclosure } from "./disclosure";
 import { abbreviateAddr, pct, relativeTime, usd } from "@/lib/format";
 import { stampLabel } from "@/lib/landing";
+import { devnetNote, takeRatio } from "@/lib/counts";
 import {
   INDEX_CLASSES,
   INDEX_SORTS,
@@ -37,6 +38,14 @@ function shortStamp(iso: string | null): string {
   if (full === "no stored read") return full;
   return full.replace(/:\d{2}(?= UTC$)/, "");
 }
+
+/**
+ * A row's ratio, in the same shape the module's own sentence takes.
+ *
+ * Only the two figures the phrase needs are passed: filling in the rest would be
+ * a row inventing counts it never read.
+ */
+const rowRatio = (row: TokenIndexRow) => takeRatio({ open: row.openTakes, onRecord: row.totalTakes });
 
 /** A depth is a dollar figure a reader compares, so it prints every digit. */
 function depthUsd(v: number | null): string {
@@ -99,10 +108,10 @@ export function TokenIndexBody({
               {INDEX_CLASSES.map((c) => {
                 const count =
                   c.key === "all"
-                    ? view.facts.tokens
+                    ? view.facts.instruments.market
                     : c.key === "equities"
-                      ? view.facts.equities
-                      : view.facts.crypto;
+                      ? view.facts.instruments.equities
+                      : view.facts.instruments.crypto;
                 const active = query.klass === c.key;
                 return (
                   <Link
@@ -140,7 +149,9 @@ export function TokenIndexBody({
           {query.q ? (
             <p className="cja-searchline">
               Searching for <strong>{query.q}</strong> in symbols, names and mints
-              {rows.length > 0 ? `: ${rows.length} of ${view.facts.tokens} tokens match` : ""}.
+              {rows.length > 0
+                ? `: ${rows.length} of ${view.facts.instruments.market} market instruments match`
+                : ""}.
               <Link href={indexHref(query, { q: "" })} className="cja-searchclear">
                 Clear the search
               </Link>
@@ -156,7 +167,7 @@ export function TokenIndexBody({
                   nothing they printed a token the reader had just filtered out. */}
               <div className="cja-lead">
                 <DeepestPool row={view.deepest} facts={view.facts} />
-                <EntryPoint row={view.busiest} facts={view.facts} total={view.facts.tokens} />
+                <EntryPoint row={view.busiest} facts={view.facts} total={view.facts.instruments.market} />
               </div>
               <div className="cja-rowhead" aria-hidden="true">
                 <span>Token</span>
@@ -170,7 +181,7 @@ export function TokenIndexBody({
                 ))}
               </ul>
               <p className="cja-rowfoot">
-                Showing {rows.length} of {view.facts.tokens} stored tokens, sorted by{" "}
+                Showing {rows.length} of {view.facts.instruments.market} market instruments, sorted by{" "}
                 {INDEX_SORTS.find((s) => s.key === query.sort)?.note}. Market figures are CoinGecko reads,
                 pool figures are GeckoTerminal reads, and each cell states when its own figure was read.
               </p>
@@ -207,12 +218,40 @@ export function IndexProvenance({
 }) {
   return (
     <div className="cja-prov">
+      {/*
+        Four figures, each one numerator over the same denominator, from
+        `lib/counts.ts`. The paragraph this replaced chained five counts and a
+        clock into one line, which is the metadata chain the density rule bars,
+        and it counted the devnet test token as a token in one clause and not in
+        another.
+      */}
+      <ul className="cja-kpis">
+        <li className="cja-kpi">
+          <b className="cja-tnum">{facts.instruments.market}</b>
+          <span>{facts.instruments.market === 1 ? "market instrument" : "market instruments"}</span>
+        </li>
+        <li className="cja-kpi">
+          <b className="cja-tnum">
+            {facts.instruments.withRead} of {facts.instruments.market}
+          </b>
+          <span>with a readable market read</span>
+        </li>
+        <li className="cja-kpi">
+          <b className="cja-tnum">
+            {facts.instruments.withPoolRead} of {facts.instruments.market}
+          </b>
+          <span>with a stored pool read</span>
+        </li>
+        <li className="cja-kpi">
+          <b className="cja-tnum">
+            {facts.takes.open} of {facts.takes.onRecord}
+          </b>
+          <span>Takes open, of those on record</span>
+        </li>
+      </ul>
       <p className="cja-prov-facts cja-mono">
-        {facts.tokens} {facts.tokens === 1 ? "token" : "tokens"} stored, {facts.withRead} with a
-        readable market read
-        {facts.withoutRead > 0 ? `, ${facts.withoutRead} without one` : ""}, {facts.withDepth} with a
-        stored pool read and {facts.openTakes} open {facts.openTakes === 1 ? "Take" : "Takes"}. The
-        newest market read is {stampLabel(capturedAt)}.
+        {devnetNote(facts.instruments) ? `${devnetNote(facts.instruments)} ` : ""}
+        The newest market read is {stampLabel(capturedAt)}.
       </p>
       {children ? <div className="cja-prov-attr">{children}</div> : null}
     </div>
@@ -229,7 +268,7 @@ function DeepestPool({ row, facts }: { row: TokenIndexRow | null; facts: TokenIn
         <p className="cja-record-absent">no pool read is stored</p>
         <p className="cja-record-foot">
           No token has a stored GeckoTerminal pool read, so this object has no depth to show.
-          {facts.withRead > 0
+          {facts.instruments.withRead > 0
             ? " The market reads below are still stored and dated."
             : " No market read is stored either."}
         </p>
@@ -271,7 +310,8 @@ function EntryPoint({
           arguments.
         </h2>
         <p className="cja-entry-copy">
-          {row.openTakes} open {row.openTakes === 1 ? "Take" : "Takes"} across {row.totalTakes} on record
+          {rowRatio(row)}
+          {row.forks > 0 ? `, ${row.forks} of them ${row.forks === 1 ? "a fork" : "forks"}` : ""}
           {row.resolvedTakes > 0 ? `, ${row.resolvedTakes} resolved` : ", none resolved yet"}.{" "}
           {row.lastTakeAt
             ? `The newest was published ${relativeTime(row.lastTakeAt)}.`
@@ -299,7 +339,8 @@ function EntryPoint({
           Write the first Take
         </Link>
         <span className="cja-entry-foot cja-mono">
-          {facts.withDepth} of {facts.tokens} tokens carry a stored pool read
+          {facts.instruments.withPoolRead} of {facts.instruments.market} market instruments carry a
+          stored pool read
         </span>
       </div>
     </div>
@@ -381,16 +422,15 @@ function IndexRow({ row, nowMs }: { row: TokenIndexRow; nowMs: number }) {
             </>
           ) : (
             <>
-              <span className="cja-stats">
-                <span className="cja-stat">
-                  <b className="cja-tnum">{row.openTakes}</b>
-                  <span>open</span>
+              {/* Numerator over the denominator, from the same definition the token
+                  page prints: "6 open of 6 on record" rather than a bare 6 beside a
+                  bare 0, which read as two unrelated counts. */}
+              <span className="cja-ratio cja-tnum">{rowRatio(row)}</span>
+              {row.forks > 0 ? (
+                <span className="cja-ratio-note">
+                  {row.forks} {row.forks === 1 ? "fork" : "forks"}
                 </span>
-                <span className="cja-stat">
-                  <b className="cja-tnum">{row.resolvedTakes}</b>
-                  <span>resolved</span>
-                </span>
-              </span>
+              ) : null}
               <span className="cja-clock">
                 {row.lastTakeAt ? `newest Take ${relativeTime(row.lastTakeAt, nowMs)}` : "no publication time stored"}
               </span>
@@ -450,8 +490,9 @@ function NoMatch({
         {query.q ? <>No token matches “{query.q}”.</> : <>No token is in this class.</>}
       </h2>
       <p>
-        {facts.tokens} {facts.tokens === 1 ? "token is" : "tokens are"} stored, and {inClass} of them pass
-        the {classLabel.toLowerCase()} filter.
+        {facts.instruments.market} market{" "}
+        {facts.instruments.market === 1 ? "instrument is" : "instruments are"} stored, and {inClass} of
+        them {inClass === 1 ? "passes" : "pass"} the {classLabel.toLowerCase()} filter.
         {query.q
           ? ` The search matched no symbol, name or mint among those ${inClass}.`
           : " Nothing has been seeded into this filter, so it names an absence rather than a zero count."}

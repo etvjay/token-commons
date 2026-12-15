@@ -288,7 +288,8 @@ function TakesSection({
   nowMs: number;
   hrefFor: TokenPageHref;
 }) {
-  const { rows, sort, total, open, forks, challenges, endorsements } = view.takes;
+  const { rows, sort, counts, endorsements } = view.takes;
+  const { onRecord: total, open, forks, challenges, roots, revisions } = counts;
 
   return (
     <section className="cjt-sec" id="takes">
@@ -302,7 +303,7 @@ function TakesSection({
           <p className="cj-lede">
             {total === 0
               ? `Nothing has been argued about ${view.symbol} yet. The first Take states a stance, a horizon and the condition that would prove it wrong, and it is scored when that horizon ends.`
-              : `${open} open, ${forks} ${forks === 1 ? "fork" : "forks"} and ${challenges} ${challenges === 1 ? "challenge" : "challenges"} across the set. They sit side by side because there is no canonical Take: two of them can contradict each other and both stay on the record.`}
+              : `${roots} root ${roots === 1 ? "Take" : "Takes"}${forks > 0 ? ` and ${forks} ${forks === 1 ? "fork" : "forks"}` : ""}${revisions > 0 ? ` and ${revisions} ${revisions === 1 ? "revision" : "revisions"}` : ""}${challenges > 0 ? `, with ${challenges} ${challenges === 1 ? "objection" : "objections"} attached` : ""}. They sit side by side because there is no canonical Take: two of them can contradict each other and both stay on the record.`}
           </p>
         </div>
 

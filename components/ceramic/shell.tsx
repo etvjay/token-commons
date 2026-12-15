@@ -21,7 +21,8 @@ export function Shell({
 }: {
   tiles: { quote: LandingQuote; series: SeriesPoint[] }[];
   rows: LandingTake[];
-  openCount: number;
+  /** Null when the count query failed: the shell says so rather than printing 0. */
+  openCount: number | null;
   capturedLabel: string;
 }) {
   return (
@@ -70,7 +71,7 @@ export function Shell({
         <div className="cj-main">
           <div className="cj-mhead">
             <div className="cj-mh">The feed</div>
-            <span className="cj-c">{openCount} open</span>
+            <span className="cj-c">{openCount === null ? "count unreadable" : `${openCount} open`}</span>
             <div className="cj-filters">
               <span className="on">All</span>
               <span>Equities</span>

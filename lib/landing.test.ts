@@ -27,6 +27,7 @@ import {
   type LandingInput,
   type LandingSnapshotRow,
 } from "./landing";
+import type { RecordCounts } from "./counts";
 import type { TakeWithMeta, Token } from "./types";
 import type { MarketSnapshotPayload } from "./coingecko";
 
@@ -120,6 +121,42 @@ function take(over: Partial<TakeWithMeta> & { id: string; title: string }): Take
   };
 }
 
+/**
+ * The record's size, supplied as `lib/counts.ts` would read it.
+ *
+ * The page no longer counts the rows it fetched, so every fixture has to say
+ * what the record holds. The defaults match this fixture's two root Takes and
+ * three equity instruments.
+ */
+function counts(over: Partial<RecordCounts> = {}): RecordCounts {
+  return {
+    instruments: {
+      stored: 3,
+      devnet: 0,
+      market: 3,
+      equities: 3,
+      crypto: 0,
+      unreadable: 0,
+      withRead: 3,
+      withPoolRead: 1,
+    },
+    takes: {
+      roots: 2,
+      forks: 0,
+      revisions: 0,
+      onRecord: 2,
+      open: 2,
+      openRoots: 2,
+      resolved: 0,
+      withdrawn: 0,
+      superseded: 0,
+      challenges: 0,
+      replies: 0,
+    },
+    ...over,
+  };
+}
+
 function input(over: Partial<LandingInput> = {}): LandingInput {
   const nvdax = token({ symbol: "NVDAx" });
   const nvdaon = token({ symbol: "NVDAon" });
@@ -134,7 +171,7 @@ function input(over: Partial<LandingInput> = {}): LandingInput {
       take({ id: "t1", title: "NVDAx reprices the US session after it closes" }),
       take({ id: "t2", title: "A second claim", endorsement_count: 0, challenge_count: 0, fork_count: 0 }),
     ],
-    openTakeCount: 2,
+    counts: counts(),
     pools: [
       { symbol: "NVDAx", poolName: "NVDAx / USDC", reserveUsd: 2_204_781, volume24hUsd: 1_874_914, provider: "GeckoTerminal", retrievedAt: "2026-12-15T03:35:56Z" },
     ],
@@ -153,12 +190,13 @@ test("the page reads every figure from the rows it was given", () => {
   const view = assembleLanding(input());
   assert.equal(view.quotes.length, 3);
   assert.equal(view.capturedAt, "2026-12-15T03:35:56Z");
-  assert.equal(view.facts.instruments, 3);
-  assert.equal(view.facts.equities, 3);
-  assert.equal(view.facts.crypto, 0);
+  assert.equal(view.facts.instruments?.market, 3);
+  assert.equal(view.facts.instruments?.equities, 3);
+  assert.equal(view.facts.instruments?.crypto, 0);
   assert.equal(view.facts.rakePct, 20);
   assert.equal(view.facts.disputeWindowHours, 72);
-  assert.equal(view.openTakeCount, 2);
+  assert.equal(view.takes?.open, 2);
+  assert.equal(view.feedLength, 2);
 });
 
 test("a token with no price is listed as unreadable, never dropped without a word", () => {
@@ -184,7 +222,16 @@ test("a token with no price is listed as unreadable, never dropped without a wor
 
 test("an empty database degrades every surface without inventing a figure", () => {
   const view = assembleLanding(
-    input({ snapshots: [], takes: [], pools: [], closes: new Map(), openTakeCount: 0 }),
+    input({
+      snapshots: [],
+      takes: [],
+      pools: [],
+      closes: new Map(),
+      counts: counts({
+        instruments: { stored: 0, devnet: 0, market: 0, equities: 0, crypto: 0, unreadable: 0, withRead: 0, withPoolRead: 0 },
+        takes: { roots: 0, forks: 0, revisions: 0, onRecord: 0, open: 0, openRoots: 0, resolved: 0, withdrawn: 0, superseded: 0, challenges: 0, replies: 0 },
+      }),
+    }),
   );
   assert.deepEqual(view.quotes, []);
   assert.equal(view.capturedAt, null);
@@ -192,7 +239,8 @@ test("an empty database degrades every surface without inventing a figure", () =
   assert.deepEqual(view.feed, []);
   assert.equal(view.basis, null);
   assert.equal(view.depth, null);
-  assert.equal(view.facts.instruments, 0);
+  assert.equal(view.facts.instruments?.market, 0);
+  assert.equal(view.takes?.onRecord, 0);
   // The settlement section still explains the rule, and still says it is an illustration.
   assert.equal(view.settlement.kind, "illustration");
   assert.equal(view.settlement.sumsToZero, true);
@@ -269,10 +317,13 @@ test("a fixture row is labelled as a fixture, never as a provider read", () => {
       snapshots: [
         snapshotRow({ token: token({ symbol: "JUP", asset_class: "crypto", underlying_symbol: null }), provider: "demo-fixture" }),
       ],
+      counts: counts({
+        instruments: { stored: 1, devnet: 0, market: 1, equities: 0, crypto: 1, unreadable: 0, withRead: 1, withPoolRead: 0 },
+      }),
     }),
   );
   assert.equal(view.quotes[0].fixture, true);
-  assert.equal(view.facts.crypto, 1);
+  assert.equal(view.facts.instruments?.crypto, 1);
 });
 
 test("the basis is the signed gap between two stored wrapper prices", () => {

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { takeRatio } from "@/lib/counts";
 import {
   FEED_PATH,
   TAKE_FEED_FILTERS,
@@ -64,6 +65,19 @@ export function TakeFeedBody({
         ))}
       </nav>
 
+      {/* One numerator over one denominator, from `lib/counts.ts`. This feed
+          lists root Takes, so the ratio names the record and the reader can see
+          that the rows below are a page of it rather than all of it. */}
+      {error || facts.onRecord === 0 ? null : (
+        <p className="cjf-count cja-mono">
+          {takeRatio(facts)}
+          {facts.roots !== facts.onRecord
+            ? `, ${facts.roots} of them root Takes, which is what this page lists`
+            : ""}
+          .
+        </p>
+      )}
+
       {notice ? <p className="cjf-notice">{notice}</p> : null}
 
       {error ? (
@@ -116,8 +130,8 @@ export function TakeFeedBody({
           <div className="cjf-tail">
             <p>
               {page.nextCursor === null
-                ? `That is every claim on the record${filtered ? " that matches this filter" : ""}. ${facts.matching} in all, ${facts.withVerdict} with a verdict.`
-                : `Showing the first ${rows.length} of ${facts.matching}${filtered ? " matching this filter" : ""}.`}
+                ? `That is every claim on the record${filtered ? " that matches this filter" : ""}. ${facts.matching} of the ${facts.roots} root Takes, and ${facts.withVerdict} of them carry a verdict.`
+                : `Showing the first ${rows.length} of ${facts.matching}${filtered ? " matching this filter" : ""}, out of ${facts.roots} root Takes on the record.`}
             </p>
             {page.nextCursor !== null ? (
               <Link href={feedHref(query.filter, page.nextCursor)}>Older claims</Link>

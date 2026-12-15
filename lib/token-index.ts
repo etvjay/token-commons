@@ -2,6 +2,15 @@ import { query } from "./db";
 import { parseJsonColumn } from "./repo";
 import type { MarketSnapshotPayload } from "./coingecko";
 import { isTokenizedEquity } from "./tokenized-equity";
+import {
+  EMPTY_INSTRUMENTS,
+  EMPTY_TAKE_COUNTS,
+  MARKET_INSTRUMENT_SQL,
+  readRecordCounts,
+  type InstrumentCounts,
+  type RecordCounts,
+  type TakeCounts,
+} from "./counts";
 import type { AssetClass, Token } from "./types";
 
 /**
@@ -97,6 +106,9 @@ export interface TokenIndexRead {
   openTakes: number;
   resolvedTakes: number;
   totalTakes: number;
+  /** Forks and revisions, from the same predicate `lib/counts.ts` uses. */
+  forks: number;
+  revisions: number;
   lastTakeAt: string | null;
 }
 
@@ -133,6 +145,8 @@ export interface TokenIndexRow {
   openTakes: number;
   resolvedTakes: number;
   totalTakes: number;
+  forks: number;
+  revisions: number;
   lastTakeAt: string | null;
   /** The most recent of a Take, a pool read or a market read. */
   activityAt: string | null;
@@ -225,6 +239,8 @@ function toRow(read: TokenIndexRead): TokenIndexRow {
     openTakes: read.openTakes,
     resolvedTakes: read.resolvedTakes,
     totalTakes: read.totalTakes,
+    forks: read.forks,
+    revisions: read.revisions,
     lastTakeAt: read.lastTakeAt,
     activityAt: newest(read.lastTakeAt, read.pool?.retrievedAt, read.retrievedAt),
   };
@@ -232,22 +248,17 @@ function toRow(read: TokenIndexRead): TokenIndexRow {
 
 /* ------------------------------------------------------------------ facts */
 
-export interface TokenIndexFacts {
-  tokens: number;
-  equities: number;
-  crypto: number;
-  withRead: number;
-  withoutRead: number;
-  withDepth: number;
-  withoutDepth: number;
-  openTakes: number;
-  resolvedTakes: number;
-  takes: number;
-}
-
 export interface TokenIndexView {
   rows: TokenIndexRow[];
-  facts: TokenIndexFacts;
+  /**
+   * The record's size, from `lib/counts.ts`, not from the rows above.
+   *
+   * The rows are the whole table today, so summing them happened to agree with a
+   * query. It stopped agreeing the moment a page printed a figure for a set the
+   * rows did not carry (the devnet test token was an instrument in one figure and
+   * not in another), which is why the strip reads the definitions instead.
+   */
+  facts: RecordCounts;
   /** The newest market retrieval on the page, which is the freshness of the set. */
   capturedAt: string | null;
   /** The token with the deepest stored pool, or null when no pool read is stored. */
@@ -257,20 +268,8 @@ export interface TokenIndexView {
   empty: boolean;
 }
 
-export function assembleTokenIndex(reads: TokenIndexRead[]): TokenIndexView {
+export function assembleTokenIndex(reads: TokenIndexRead[], facts: RecordCounts): TokenIndexView {
   const rows = reads.map(toRow).sort((a, b) => a.symbol.localeCompare(b.symbol));
-  const facts: TokenIndexFacts = {
-    tokens: rows.length,
-    equities: rows.filter((r) => r.assetClass === "tokenized_equity").length,
-    crypto: rows.filter((r) => r.assetClass === "crypto").length,
-    withRead: rows.filter((r) => r.read !== null).length,
-    withoutRead: rows.filter((r) => r.read === null).length,
-    withDepth: rows.filter((r) => r.depth !== null).length,
-    withoutDepth: rows.filter((r) => r.depth === null).length,
-    openTakes: rows.reduce((n, r) => n + r.openTakes, 0),
-    resolvedTakes: rows.reduce((n, r) => n + r.resolvedTakes, 0),
-    takes: rows.reduce((n, r) => n + r.totalTakes, 0),
-  };
 
   let capturedAt: string | null = null;
   for (const row of rows) {
@@ -365,6 +364,8 @@ interface ReadRow {
   open_takes: string | number | null;
   resolved_takes: string | number | null;
   total_takes: string | number | null;
+  forks: string | number | null;
+  revisions: string | number | null;
   last_take_at: string | Date | null;
   pool_name: string | null;
   reserve_in_usd: string | number | null;
@@ -401,7 +402,7 @@ export async function tokenIndexReads(): Promise<TokenIndexRead[]> {
     `SELECT k.id, k.network, k.address, k.symbol, k.name, k.coingecko_id, k.decimals,
             k.metadata_source, k.is_demo, k.asset_class, k.underlying_symbol,
             s.payload_json, s.observed_at, s.retrieved_at, s.provider,
-            t.open_takes, t.resolved_takes, t.total_takes, t.last_take_at,
+            t.open_takes, t.resolved_takes, t.total_takes, t.forks, t.revisions, t.last_take_at,
             p.pool_name, p.reserve_in_usd, p.volume_24h_usd, p.pool_provider, p.pool_retrieved_at
        FROM tokens k
        LEFT JOIN LATERAL (
@@ -415,6 +416,8 @@ export async function tokenIndexReads(): Promise<TokenIndexRead[]> {
          SELECT COUNT(*)::text AS total_takes,
                 COUNT(*) FILTER (WHERE status = 'open')::text AS open_takes,
                 COUNT(*) FILTER (WHERE status = 'resolved')::text AS resolved_takes,
+                COUNT(*) FILTER (WHERE parent_take_id IS NOT NULL AND version_of_take_id IS NULL)::text AS forks,
+                COUNT(*) FILTER (WHERE version_of_take_id IS NOT NULL)::text AS revisions,
                 MAX(created_at) AS last_take_at
            FROM takes
           WHERE token_id = k.id
@@ -427,6 +430,7 @@ export async function tokenIndexReads(): Promise<TokenIndexRead[]> {
           ORDER BY retrieved_at DESC, reserve_in_usd DESC NULLS LAST
           LIMIT 1
        ) p ON true
+      WHERE ${MARKET_INSTRUMENT_SQL}
       ORDER BY k.symbol ASC`,
   );
 
@@ -461,6 +465,8 @@ export async function tokenIndexReads(): Promise<TokenIndexRead[]> {
     openTakes: count(r.open_takes),
     resolvedTakes: count(r.resolved_takes),
     totalTakes: count(r.total_takes),
+    forks: count(r.forks),
+    revisions: count(r.revisions),
     lastTakeAt: iso(r.last_take_at),
   }));
 }
@@ -479,23 +485,13 @@ export interface TokenIndexLive extends TokenIndexView {
  */
 export async function tokenIndexView(): Promise<TokenIndexLive> {
   try {
-    const view = assembleTokenIndex(await tokenIndexReads());
+    const [reads, counts] = await Promise.all([tokenIndexReads(), readRecordCounts()]);
+    const view = assembleTokenIndex(reads, counts);
     return { ...view, error: null };
   } catch {
     return {
       rows: [],
-      facts: {
-        tokens: 0,
-        equities: 0,
-        crypto: 0,
-        withRead: 0,
-        withoutRead: 0,
-        withDepth: 0,
-        withoutDepth: 0,
-        openTakes: 0,
-        resolvedTakes: 0,
-        takes: 0,
-      },
+      facts: { instruments: EMPTY_INSTRUMENTS, takes: EMPTY_TAKE_COUNTS },
       capturedAt: null,
       deepest: null,
       busiest: null,

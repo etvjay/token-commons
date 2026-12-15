@@ -46,7 +46,7 @@ export default async function TokensPage({
         {/* The list mixes tokenized equities with a crypto contrast, so the two
             clocks have to be named before the reader compares a day change to a
             day change. One sentence covers the list rather than one per row. */}
-        {view.facts.equities > 0 ? (
+        {view.facts.instruments.equities > 0 ? (
           <div className="cja-hours">
             <MarketHoursListNote />
           </div>

@@ -1,4 +1,5 @@
 import { query } from "./db";
+import { readInstrumentCounts, readTakeCounts } from "./counts";
 
 /**
  * One search across the record (issue: search that finds arguments, not just
@@ -261,10 +262,22 @@ export interface SearchSuggestion {
   kind: SearchKind;
 }
 
+/**
+ * How large the index is, one figure per group.
+ *
+ * `takes` and `tokens` come from `lib/counts.ts`, so the search page's idea of the
+ * record is the same one the landing page and the token index print. `tokens` is
+ * market instruments, and `devnet` is named beside it rather than folded in: the
+ * test token is searchable because it is stored, and a reader told "7 tokens" while
+ * eight are searchable deserves the sentence that explains the difference.
+ */
 export interface SearchCoverage {
+  /** Every Take row: roots, forks and revisions. */
   takes: number;
   challenges: number;
+  /** Market instruments, excluding the devnet test token. */
   tokens: number;
+  devnet: number;
   people: number;
   agents: number;
 }
@@ -536,9 +549,7 @@ const LEXEMES_SQL = `SELECT numnode(to_tsquery('english', $1::text))::int AS lex
 
 const COVERAGE_SQL = `
 SELECT
-  (SELECT COUNT(*) FROM takes)::int AS takes,
   (SELECT COUNT(*) FROM take_challenges)::int AS challenges,
-  (SELECT COUNT(*) FROM tokens)::int AS tokens,
   (SELECT COUNT(*) FROM accounts WHERE display_name IS NOT NULL)::int AS people,
   (
     (SELECT COUNT(*) FROM agents) + (SELECT COUNT(*) FROM agent_identities)
@@ -1037,19 +1048,25 @@ async function readLexemes(run: Runner, tsquery: string): Promise<number | null>
 
 async function readCoverage(run: Runner): Promise<SearchCoverage> {
   try {
-    const rows = await run(COVERAGE_SQL);
+    const db = { query: async (sql: string, params?: unknown[]) => ({ rows: await run(sql, params) }) };
+    const [rows, takes, instruments] = await Promise.all([
+      run(COVERAGE_SQL),
+      readTakeCounts(db),
+      readInstrumentCounts(db),
+    ]);
     const row = (rows[0] ?? {}) as Partial<SearchCoverage>;
     return {
-      takes: Number(row.takes ?? 0),
+      takes: takes.onRecord,
       challenges: Number(row.challenges ?? 0),
-      tokens: Number(row.tokens ?? 0),
+      tokens: instruments.market,
+      devnet: instruments.devnet,
       people: Number(row.people ?? 0),
       agents: Number(row.agents ?? 0),
     };
   } catch {
     // A count that could not be read is zero rows claimed, not zero rows stored:
     // the page gets no denominators rather than wrong ones.
-    return { takes: 0, challenges: 0, tokens: 0, people: 0, agents: 0 };
+    return { takes: 0, challenges: 0, tokens: 0, devnet: 0, people: 0, agents: 0 };
   }
 }
 

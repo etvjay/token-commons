@@ -30,6 +30,7 @@ import {
   type TokenPageMarketRead,
 } from "./token-page";
 import type { FeedItem, TokenFeedCounts } from "./feed";
+import type { TakeCounts } from "./counts";
 import type { Evaluation, TakeWithMeta, Token } from "./types";
 import type { PoolContextView } from "./pools";
 import type { ConvictionChartModel } from "./conviction";
@@ -271,6 +272,30 @@ function takeItem(t: TakeWithMeta): FeedItem {
   };
 }
 
+/**
+ * The token's Take figures, supplied as `lib/counts.ts` reads them.
+ *
+ * The page no longer counts the rows it fetched: `rows` is capped for display, so
+ * a figure derived from it is a count of the view. The default here is the two
+ * root Takes below.
+ */
+function takeCounts(over: Partial<TakeCounts> = {}): TakeCounts {
+  return {
+    roots: 2,
+    forks: 0,
+    revisions: 0,
+    onRecord: 2,
+    open: 2,
+    openRoots: 2,
+    resolved: 0,
+    withdrawn: 0,
+    superseded: 0,
+    challenges: 0,
+    replies: 0,
+    ...over,
+  };
+}
+
 function baseInput(over: Partial<TokenPageInput> = {}): TokenPageInput {
   return {
     token: token(),
@@ -282,6 +307,7 @@ function baseInput(over: Partial<TokenPageInput> = {}): TokenPageInput {
     ],
     seriesNote: null,
     takes: [take("t1"), take("t2", { stance: "bullish", title: "JUP is the cheapest venue in the stack", endorsement_count: 7 })],
+    takeCounts: takeCounts(),
     counts: COUNTS,
     evaluations: new Map(),
     pots: new Map(),
@@ -326,6 +352,23 @@ const render = (input: TokenPageInput, conviction: ConvictionChartModel = convic
   renderToStaticMarkup(createElement(TokenPageBody, { view: assembleTokenPage(input), conviction, nowMs: NOW }));
 
 /* ------------------------------------------------------------------ sorts */
+
+test("the count line reads the record, not the page of rows", () => {
+  // Twelve rows on record, two of them fetched for the list: the defect was a
+  // page printing the fetched length as the record ("5 root Takes" over five
+  // rendered rows), which named the display and called it the record.
+  const view = assembleTokenPage(
+    baseInput({
+      takeCounts: takeCounts({ roots: 11, forks: 1, onRecord: 12, open: 9, openRoots: 8 }),
+    }),
+  );
+  assert.equal(view.takes.rows.length, 2);
+  assert.equal(view.factsLine, "9 open of 12 on record");
+  const text = visibleText(render(baseInput({ takeCounts: takeCounts({ roots: 11, forks: 1, onRecord: 12, open: 9, openRoots: 8 }) })));
+  assert.ok(text.includes("11 root Takes and 1 fork"), "the split is named once, beside the list");
+  assert.ok(text.includes("9 open of 12 on record"), "the count line prints the record's figures");
+  assert.ok(!text.includes("2 root Takes"), "the page of rows is never printed as the record");
+});
 
 test("the two sorts order the same Takes by recency and by attention", () => {
   const takes = [
@@ -511,7 +554,7 @@ test("a notional amount never appears without the sentence that says no funds mo
   const html = render(baseInput({ pots }));
   assert.match(html, /1,240\.50/);
   assert.ok(html.includes(NOTIONAL_LABEL));
-  assert.match(html, /1 of 2 Takes carry a notional position/);
+  assert.match(html, /1 of the 2 root Takes listed here carry a notional position/);
 });
 
 test("with no position attached, the page states the absence and prints no amount", () => {

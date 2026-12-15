@@ -55,9 +55,13 @@ export function SearchPageBody({ view }: { view: SearchPayload & { degraded: Deg
           {view.total} {view.total === 1 ? "match" : "matches"} across {view.coverage.takes}{" "}
           {view.coverage.takes === 1 ? "Take" : "Takes"}, {view.coverage.challenges}{" "}
           {view.coverage.challenges === 1 ? "challenge" : "challenges"}, {view.coverage.tokens}{" "}
-          {view.coverage.tokens === 1 ? "token" : "tokens"}, {view.coverage.people}{" "}
-          {view.coverage.people === 1 ? "person" : "people"} and {view.coverage.agents}{" "}
-          {view.coverage.agents === 1 ? "agent" : "agents"} in the index, read {readLabel}.
+          {view.coverage.tokens === 1 ? "token" : "tokens"}
+          {view.coverage.devnet > 0
+            ? `, plus ${view.coverage.devnet} devnet test ${view.coverage.devnet === 1 ? "token" : "tokens"},`
+            : ","}{" "}
+          {view.coverage.people} {view.coverage.people === 1 ? "person" : "people"} and{" "}
+          {view.coverage.agents} {view.coverage.agents === 1 ? "agent" : "agents"} in the index, read{" "}
+          {readLabel}.
         </p>
       </div>
 
