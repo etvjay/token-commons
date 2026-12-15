@@ -24,38 +24,30 @@ import { ConnectPanel } from "./connect-control";
 export function NotificationsPageBody({ view }: { view: NoticePageView }) {
   if (!view.signedIn) return <SignedOut />;
 
+  const tally = [
+    `${view.counts.challenge} challenged`,
+    `${view.counts.fork} forked`,
+    `${view.counts.challenge_response} answered`,
+    `${view.counts.verdict} ${view.counts.verdict === 1 ? "verdict" : "verdicts"}`,
+    `${view.counts.support} support`,
+    `${view.counts.endorsement} endorsed`,
+  ].join(", ");
+
   return (
     <div className="cjm">
       <header className="cja-title">
-        <p className="cj-eyebrow">Your record</p>
         <h1>What happened to the arguments you put on the record.</h1>
         <p className="cj-lede">
-          Challenges to your Takes, forks of them, verdicts when a horizon arrives, answers to your own
-          challenges, support that reached you and endorsements your Takes have received. This list belongs to
-          the signed-in account and is read with its own id; nothing here is public and nothing is sent
-          anywhere off this page.
+          Challenges to your Takes, forks of them, verdicts when a horizon arrives, answers to your
+          own challenges, support and endorsements. The list is read with the id of the signed-in
+          account, so nothing here is public and nothing is sent anywhere off this page.
         </p>
       </header>
 
       <div className="cja-prov">
         <p className="cja-prov-facts cja-mono">
-          {view.empty ? "nothing yet" : `${view.total} ${view.total === 1 ? "item" : "items"}`}
-          <span className="cja-dot">·</span>
-          {view.unreadCount} unread
-          <span className="cja-dot">·</span>
-          {view.counts.challenge} challenged
-          <span className="cja-dot">·</span>
-          {view.counts.fork} forked
-          <span className="cja-dot">·</span>
-          {view.counts.challenge_response} answered
-          <span className="cja-dot">·</span>
-          {view.counts.verdict} verdicts
-          <span className="cja-dot">·</span>
-          {view.counts.support} support
-          <span className="cja-dot">·</span>
-          {view.counts.endorsement} endorsed
-          <span className="cja-dot">·</span>
-          read {view.readLabel}
+          {view.empty ? "Nothing yet" : `${view.total} ${view.total === 1 ? "item" : "items"}`},{" "}
+          {view.unreadCount} unread: {tally}. Read {view.readLabel}.
         </p>
         <div className="cja-prov-attr">
           <span className="cja-attr">private to this account</span>
@@ -64,14 +56,11 @@ export function NotificationsPageBody({ view }: { view: NoticePageView }) {
 
       <section className="cj-card cjm-panel" aria-labelledby="cjm-list-h">
         <div className="cjm-panel-head">
-          <div>
-            <p className="cj-eyebrow">Activity</p>
-            <h2 id="cjm-list-h" className="cjm-h2">
-              {view.empty
-                ? "No argument of yours has been answered yet."
-                : `${view.total} ${view.total === 1 ? "thing has" : "things have"} happened to your Takes`}
-            </h2>
-          </div>
+          <h2 id="cjm-list-h" className="cjm-h2">
+            {view.empty
+              ? "No argument of yours has been answered yet."
+              : `${view.total} ${view.total === 1 ? "thing has" : "things have"} happened to your Takes`}
+          </h2>
           <span className={`cjm-unread-count${view.unreadCount > 0 ? " cjm-unread-on" : ""}`}>
             {view.unreadCount} unread
           </span>
@@ -81,9 +70,9 @@ export function NotificationsPageBody({ view }: { view: NoticePageView }) {
           <div className="cjm-absent" role="note">
             <p className="cjm-absent-h">Nothing has landed on this account yet.</p>
             <p className="cjm-note">
-              A challenge, a fork, a response, a verdict, a support payment or an endorsement appears here when
-              it happens to a Take this account published or to an agent it operates. An empty list means none
-              of those exists in the record, not that the read failed.
+              A challenge, a fork, a response, a verdict, a support payment or an endorsement appears here
+              when it happens to a Take this account published or to an agent it operates. An empty list
+              means none of those exists in the record, not that the read failed.
             </p>
             <p className="cjm-note">
               <Link className="cja-link" href="/new">
@@ -106,14 +95,13 @@ export function NotificationsPageBody({ view }: { view: NoticePageView }) {
 
         {view.truncated ? (
           <p className="cjm-note cjm-truncated">
-            Showing the newest {view.items.length} of {view.total} items. Older ones are still on the record;
-            this page reads a bounded slice of it.
+            Showing the newest {view.items.length} of {view.total} items. Older ones are still on the
+            record; this page reads a bounded slice of it.
           </p>
         ) : null}
       </section>
 
       <section className="cj-card cjm-legend" aria-labelledby="cjm-legend-h">
-        <p className="cj-eyebrow">How to read this list</p>
         <h2 id="cjm-legend-h" className="cjm-h2">
           Two kinds of item, and only one of them has a read state
         </h2>
@@ -121,25 +109,24 @@ export function NotificationsPageBody({ view }: { view: NoticePageView }) {
           <div>
             <dt>Written for you</dt>
             <dd>
-              A challenge, a fork or a response is stored as a notification addressed to this account. It can be
-              marked read, and the mark is written to the row, so it survives a reload and this page reads it
-              back. The unread count in the header is a count of exactly those rows.
+              A challenge, a fork or a response is stored as a notification addressed to this account. It
+              can be marked read, and the mark is written to the row, so it survives a reload. The unread
+              count above is a count of exactly those rows.
             </dd>
           </div>
           <div>
             <dt>Read from the record</dt>
             <dd>
-              A verdict, a support payment and an endorsement are facts the record already holds. They are read
-              fresh on each load and carry no unread mark, because no read state is stored for them and a
-              control that pretended otherwise would not persist.
+              A verdict, a support payment and an endorsement are facts the record already holds. They
+              are read fresh on each load and carry no unread mark, because no read state is stored for
+              them.
             </dd>
           </div>
           <div>
             <dt>Never a score</dt>
             <dd>
-              An endorsement is a count of support and says nothing about whether a Take was right. A challenge
-              is a disagreement, not a defeat. Nothing on this page ranks an account, and no count here feeds an
-              evaluation verdict.
+              An endorsement is a count of support and says nothing about whether a Take was right. A
+              challenge is a disagreement, not a defeat. No count here feeds an evaluation verdict.
             </dd>
           </div>
         </dl>
@@ -157,10 +144,10 @@ export function NotificationsPageBody({ view }: { view: NoticePageView }) {
 function NoticeRow({ item }: { item: NoticeItem }) {
   const when = (
     <span className="cjm-meta" title={item.atTitle || undefined}>
-      {item.symbol ? `${item.symbol} · ` : ""}
+      {item.symbol ? `${item.symbol}, ` : ""}
       {item.atLabel}
-      {item.viaAgent ? ` · by ${item.viaAgent}` : ""}
-      {item.unread === false ? " · read" : ""}
+      {item.viaAgent ? `, by ${item.viaAgent}` : ""}
+      {item.unread === false ? ", read" : ""}
     </span>
   );
 
@@ -245,12 +232,11 @@ function SignedOut() {
   return (
     <div className="cjm">
       <header className="cja-title">
-        <p className="cj-eyebrow">Your record</p>
         <h1>What happened to the arguments you put on the record.</h1>
         <p className="cj-lede">
-          This page lists challenges to your Takes, forks of them, verdicts when a horizon arrives, answers to
-          your challenges, support that reached you and endorsements your Takes have received. It is private:
-          it is read with the id of the signed-in account, so signed out there is nothing here to show you.
+          Challenges to your Takes, forks of them, verdicts when a horizon arrives, answers to your
+          challenges, support and endorsements. The list is private: it is read with the id of the
+          signed-in account, so signed out there is nothing here to show you.
         </p>
       </header>
 
@@ -262,7 +248,6 @@ function SignedOut() {
       </section>
 
       <section className="cj-card cjm-legend" aria-labelledby="cjm-signedout-h">
-        <p className="cj-eyebrow">What a signature would show</p>
         <h2 id="cjm-signedout-h" className="cjm-h2">
           The six things that can appear here, and where each one comes from
         </h2>
@@ -278,21 +263,21 @@ function SignedOut() {
           <div>
             <dt>Verdicts</dt>
             <dd>
-              The evaluation written when a horizon you declared arrives. The word is the evaluation&apos;s own,
-              with its metric and target.
+              The evaluation written when a horizon you declared arrives. The word is the evaluation&apos;s
+              own, with its metric and target.
             </dd>
           </div>
           <div>
             <dt>Support and endorsements</dt>
             <dd>
-              A confirmed payment to your payout wallet, and a count of accounts that endorsed a Take. Neither
-              changes an evaluation verdict, and neither is a score.
+              A confirmed payment to your payout wallet, and a count of accounts that endorsed a Take.
+              Neither changes an evaluation verdict, and neither is a score.
             </dd>
           </div>
         </dl>
         <p className="cjm-note">
-          Nothing is sent by email, push or webhook. The list exists only inside this product, and only for the
-          account it belongs to.
+          Nothing is sent by email, push or webhook. The list exists only inside this product, and only
+          for the account it belongs to.
         </p>
       </section>
     </div>
