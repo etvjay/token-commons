@@ -138,6 +138,9 @@ export const RATE_LIMITS = {
   agentRunPerAccount: 20,
   agentRunGlobal: 120,
   takePerAccount: 10,
+  /** Registrations and key issuances are rare acts; ten an hour is generous. */
+  agentRegisterPerAccount: 10,
+  agentKeyIssuePerAccount: 10,
 } as const;
 
 /** One process-wide limiter; routes add their own keys. */

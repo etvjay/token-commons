@@ -1049,9 +1049,12 @@ export async function getSupportTarget(
       agent_name: string | null;
     }>(
       `SELECT t.id, t.id AS take_id, t.title, t.author_type, t.author_id,
-              ag.operator_account_id, ag.name AS agent_name
+              COALESCE(t.author_operator_account_id, ag.operator_account_id,
+                       agid.operator_account_id) AS operator_account_id,
+              COALESCE(ag.name, agid.name) AS agent_name
          FROM takes t
          LEFT JOIN agents ag ON ag.id = t.author_id AND t.author_type = 'agent'
+         LEFT JOIN agent_identities agid ON agid.id = t.author_id AND t.author_type = 'agent'
         WHERE t.id = $1`,
       [targetId],
     );
@@ -1077,9 +1080,11 @@ export async function getSupportTarget(
     agent_name: string | null;
   }>(
     `SELECT c.id, c.take_id, c.author_type, c.author_id,
-            ag.operator_account_id, ag.name AS agent_name
+            COALESCE(ag.operator_account_id, agid.operator_account_id) AS operator_account_id,
+            COALESCE(ag.name, agid.name) AS agent_name
        FROM take_challenges c
        LEFT JOIN agents ag ON ag.id = c.author_id AND c.author_type = 'agent'
+       LEFT JOIN agent_identities agid ON agid.id = c.author_id AND c.author_type = 'agent'
       WHERE c.id = $1`,
     [targetId],
   );
