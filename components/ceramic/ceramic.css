@@ -25,13 +25,13 @@
 
   /* ---- ink ---------------------------------------------------------------- */
   --ink: #191b1f;
-  --ink-2: #565c64;
-  --ink-3: #777d87;
-  --ink-4: #9ba0a8;
+  --ink-2: #4e545b;
+  --ink-3: #53585f;
+  --ink-4: #676a70;
   --acid: #243543; /* the one ink accent; stance is never carried by colour */
   --accent-2: #5d7383;
-  --pos: #2f7f63;
-  --neg: #b5676d;
+  --pos: #22604a;
+  --neg: #7d464b;
 
   /* ---- surfaces ----------------------------------------------------------- */
   --hair: #e3e7ec;
@@ -140,6 +140,34 @@ body:has(.ceramic) {
   border-radius: var(--r-8);
 }
 
+/* The nav holds nine focusable controls before the page's first heading, so a
+   keyboard reader needs a way past it. Visible only while focused. */
+.ceramic .cj-skip {
+  position: absolute;
+  left: 20px;
+  top: -100px;
+  z-index: 80;
+  padding: 10px 16px;
+  border-radius: var(--r-12);
+  background: linear-gradient(180deg, #fff, #f2f4f7);
+  border: 1px solid #dee2e8;
+  box-shadow: var(--stack);
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink);
+  transition: top 0.16s ease;
+}
+.ceramic .cj-skip:focus {
+  top: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ceramic .cj-skip {
+    transition: none;
+  }
+}
+
 .ceramic .cj-wrap {
   max-width: 1280px;
   margin: 0 auto;
@@ -162,6 +190,13 @@ body:has(.ceramic) {
   letter-spacing: -0.022em;
   color: var(--ink);
   font-size: inherit;
+}
+/* Headings balance their lines so a headline never ends on one orphaned word.
+   Measured before this: "The feed is an argument, not a list." put `list.` alone
+   on its own line at every width from 430 to 1440. */
+.ceramic h1,
+.ceramic h2 {
+  text-wrap: balance;
 }
 .ceramic h1 {
   font-size: 62px;
@@ -189,7 +224,7 @@ body:has(.ceramic) {
   font-weight: 500;
   letter-spacing: 0.17em;
   text-transform: uppercase;
-  color: #6c727b;
+  color: var(--ink-3);
   margin: 0;
 }
 .ceramic .cj-mono {
@@ -507,9 +542,13 @@ body:has(.ceramic) {
   margin: 26px 0 0;
   max-width: 16ch;
 }
+/* The hero copy column is narrower than the grid column on purpose: the dark
+   object floats over the stage and reaches 96px into the copy column, so at
+   1440 and 1280 a 48ch lede ran under it and lost the last two letters of a
+   line (measured: text to 567px, float from 558px). 44ch clears it by 28px. */
 .ceramic .cj-hero .cj-lede {
   margin-top: 24px;
-  max-width: 48ch;
+  max-width: 44ch;
   font-size: 16px;
 }
 .ceramic .cj-ctas {
@@ -526,7 +565,7 @@ body:has(.ceramic) {
   font-size: 9.5px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: #6c727b;
+  color: var(--ink-3);
 }
 
 /* the stage: a fixed 700×470 miniature of the real feed, scaled to fit */
@@ -540,6 +579,45 @@ body:has(.ceramic) {
   width: 700px;
   height: 470px;
   transform-origin: top left;
+}
+
+/* The two-column hero gives the stage `1fr`, which falls below the miniature's
+   own 700px + the 22px the floating card overhangs at any viewport under 1366 —
+   so at 1280 the shell's right edge, its filter chips and the floating
+   instrument were cut off at the page edge. Each step below is the largest
+   scale that keeps 700 × s + 22 inside the column it is given; the band stops
+   where the single-column layout (1180) takes over. */
+@media (max-width: 1365px) and (min-width: 1181px) {
+  .ceramic .cj-stage-inner {
+    transform: scale(0.9);
+  }
+  .ceramic .cj-stage {
+    height: 473px;
+  }
+}
+@media (max-width: 1303px) and (min-width: 1181px) {
+  .ceramic .cj-stage-inner {
+    transform: scale(0.82);
+  }
+  .ceramic .cj-stage {
+    height: 435px;
+  }
+}
+@media (max-width: 1243px) and (min-width: 1181px) {
+  .ceramic .cj-stage-inner {
+    transform: scale(0.74);
+  }
+  .ceramic .cj-stage {
+    height: 398px;
+  }
+}
+@media (max-width: 1188px) and (min-width: 1181px) {
+  .ceramic .cj-stage-inner {
+    transform: scale(0.7);
+  }
+  .ceramic .cj-stage {
+    height: 379px;
+  }
 }
 .ceramic .cj-glow {
   position: absolute;
@@ -696,8 +774,12 @@ body:has(.ceramic) {
   align-items: baseline;
   gap: 10px;
 }
-.ceramic .cj-mhead h4 {
+.ceramic .cj-mhead .cj-mh {
+  font-family: var(--serif);
   font-size: 15px;
+  line-height: 1.18;
+  letter-spacing: -0.022em;
+  color: var(--ink);
 }
 .ceramic .cj-mhead .cj-c {
   font-family: var(--mono);
@@ -911,7 +993,7 @@ body:has(.ceramic) {
   font-size: 6.5px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #a0a5ad;
+  color: var(--ink-4);
 }
 .ceramic .cj-float-b .cj-p {
   font-family: var(--serif);
@@ -925,7 +1007,7 @@ body:has(.ceramic) {
   font-size: 8px;
   font-style: normal;
   letter-spacing: 0.09em;
-  color: #a0a5ad;
+  color: var(--ink-4);
   margin-left: 4px;
 }
 .ceramic .cj-float-b .cj-d {
@@ -1027,7 +1109,7 @@ body:has(.ceramic) {
   font-size: 9px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #7a8088;
+  color: var(--ink-3);
 }
 
 /* ---- sections ----------------------------------------------------------- */
@@ -1088,7 +1170,7 @@ body:has(.ceramic) {
   font-size: 9px;
   letter-spacing: 0.15em;
   text-transform: uppercase;
-  color: #6c727b;
+  color: var(--ink-3);
   margin-bottom: 14px;
   display: flex;
   justify-content: space-between;
@@ -1265,6 +1347,11 @@ body:has(.ceramic) {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  /* At 390 the counts and the notional chip do not fit on one line, and without
+     this the chip wedged itself between `challenge` and `fork`, leaving `fork 0`
+     alone on a second row. The chip now drops to its own row instead. */
+  flex-wrap: wrap;
+  row-gap: 10px;
   margin: 17px 24px 0;
   padding: 14px 0 22px;
   border-top: 1px solid var(--hair-2);
@@ -1313,6 +1400,17 @@ body:has(.ceramic) {
   height: 38px;
   opacity: 1;
   margin: 2px 24px 0;
+}
+/* A touch pointer cannot hover, so the row the card documents as "always open on
+   a touch pointer" was collapsed to zero height on every phone (measured at 390
+   with hasTouch: height 0px, opacity 0). The three actions stay visible there. */
+@media (hover: none) {
+  .ceramic .cj-claim .cj-actions {
+    height: 38px;
+    opacity: 1;
+    margin: 2px 24px 0;
+    transition: none;
+  }
 }
 .ceramic .cj-b-s {
   font-family: var(--sans);
@@ -1506,7 +1604,7 @@ body:has(.ceramic) {
   font-size: 8.5px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: #8a9099;
+  color: var(--ink-4);
 }
 .ceramic .cj-hash .cj-h {
   font-family: var(--mono);
@@ -1581,7 +1679,7 @@ body:has(.ceramic) {
   font-family: var(--mono);
   font-size: 8.5px;
   letter-spacing: 0.12em;
-  color: #a0a5ad;
+  color: var(--ink-4);
 }
 .ceramic .cj-index-note {
   font-family: var(--mono);
@@ -1624,7 +1722,7 @@ body:has(.ceramic) {
   font-family: var(--mono);
   font-size: 9.5px;
   letter-spacing: 0.06em;
-  color: #6c727b;
+  color: var(--ink-3);
   line-height: 1.7;
 }
 
@@ -1653,7 +1751,7 @@ body:has(.ceramic) {
   font-size: 9px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: #6c727b;
+  color: var(--ink-3);
 }
 .ceramic .cj-bfig .cj-nm2 {
   font-family: var(--serif);
@@ -1674,7 +1772,8 @@ body:has(.ceramic) {
   font-size: 11px;
   font-style: normal;
   letter-spacing: 0.09em;
-  color: #a0a5ad;
+  /* On the floor, not on a card: --ink-4 is card fine print and measures 3.5:1 here. */
+  color: var(--ink-3);
   margin-left: 6px;
 }
 .ceramic .cj-bfig .cj-mv {
@@ -1689,7 +1788,7 @@ body:has(.ceramic) {
   font-size: 8.5px;
   letter-spacing: 0.13em;
   text-transform: uppercase;
-  color: #a0a5ad;
+  color: var(--ink-3);
   margin-top: 3px;
 }
 .ceramic .cj-barcard {
@@ -1727,7 +1826,7 @@ body:has(.ceramic) {
   font-family: var(--mono);
   font-size: 9px;
   letter-spacing: 0.08em;
-  color: #6c727b;
+  color: var(--ink-3);
 }
 .ceramic .cj-basis-copy {
   font-size: 14.5px;
@@ -1743,7 +1842,7 @@ body:has(.ceramic) {
 .ceramic .cj-ax {
   font-family: var(--mono);
   font-size: 9px;
-  fill: #9ba0a8;
+  fill: var(--ink-3);
 }
 .ceramic .cj-legend {
   display: flex;
@@ -1753,7 +1852,7 @@ body:has(.ceramic) {
   font-size: 9px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: #6c727b;
+  color: var(--ink-3);
 }
 .ceramic .cj-legend i {
   display: inline-block;
@@ -1810,7 +1909,7 @@ body:has(.ceramic) {
   font-size: 9px;
   letter-spacing: 0.15em;
   text-transform: uppercase;
-  color: #8a9099;
+  color: var(--ink-4);
 }
 .ceramic .cj-ledger .cj-lr {
   display: flex;
@@ -1833,7 +1932,7 @@ body:has(.ceramic) {
 .ceramic .cj-ledger .cj-lr .cj-a span {
   font-family: var(--mono);
   font-size: 9.5px;
-  color: #8a9099;
+  color: var(--ink-4);
   letter-spacing: 0.03em;
 }
 .ceramic .cj-ledger .cj-lr .cj-v {
@@ -1855,7 +1954,7 @@ body:has(.ceramic) {
   font-family: var(--mono);
   font-size: 9px;
   letter-spacing: 0.05em;
-  color: #7a8088;
+  color: var(--ink-4);
 }
 .ceramic .cj-polfacts {
   display: flex;
@@ -1868,7 +1967,7 @@ body:has(.ceramic) {
   font-size: 9px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #6c727b;
+  color: var(--ink-3);
 }
 .ceramic .cj-polfacts b {
   display: block;
@@ -1896,7 +1995,7 @@ body:has(.ceramic) {
   font-family: var(--mono);
   font-size: 11px;
   letter-spacing: 0.14em;
-  color: #6c727b;
+  color: var(--ink-3);
 }
 .ceramic .cj-method-row h3 {
   font-size: 27px;
@@ -1963,7 +2062,7 @@ body:has(.ceramic) {
   font-size: 9px;
   letter-spacing: 0.13em;
   text-transform: uppercase;
-  color: #8a9099;
+  color: var(--ink-4);
 }
 .ceramic .cj-finale .cj-links a em {
   font-style: normal;
@@ -2008,7 +2107,7 @@ body:has(.ceramic) {
   font-size: 9px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: #8a9099;
+  color: var(--ink-4);
   margin-bottom: 13px;
 }
 .ceramic .cj-fcols a {
@@ -2031,7 +2130,7 @@ body:has(.ceramic) {
   font-family: var(--mono);
   font-size: 10px;
   letter-spacing: 0.03em;
-  color: #6c727b;
+  color: var(--ink-3);
   line-height: 1.85;
 }
 .ceramic .cj-fbot a {
@@ -2105,6 +2204,13 @@ body:has(.ceramic) {
   }
   .ceramic .cj-stage-inner {
     transform: scale(0.9);
+  }
+  /* At 0.9 the dark object's -96px offset became -86px, which pushed 46px of it
+     past the left edge of the page: its label, its figure and the "notional — no
+     funds are held or transferred" sentence were cut mid-word on every tablet
+     width from 768 to 1180. This keeps it inside the page at the same overlap. */
+  .ceramic .cj-float-a {
+    left: -32px;
   }
   .ceramic .cj-settle,
   .ceramic .cj-basis,

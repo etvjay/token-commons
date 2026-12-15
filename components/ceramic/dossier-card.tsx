@@ -85,7 +85,7 @@ export function DossierCard({
       </div>
 
       {grouped === null ? (
-        <p className="cj-hash" style={{ fontFamily: "var(--mono)", fontSize: 10, color: "#7a8088" }}>
+        <p className="cj-hash" style={{ fontFamily: "var(--mono)", fontSize: 10, color: "var(--ink-4)" }}>
           digest unavailable for this Take
         </p>
       ) : (
