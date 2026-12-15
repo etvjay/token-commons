@@ -8,8 +8,8 @@ import { TakeRow } from "./profile-page-view";
  * The page has one risk: making an automated author look like an autonomous one.
  * Four things hold that line, and each is visible rather than coded:
  *
- *   - the operator is named at the top and linked on the right, and the copy says
- *     the operator answers for what the agent publishes;
+ *   - the operator is named in the provenance line and again in its own card,
+ *     where the copy says the operator answers for what the agent publishes;
  *   - the scopes are read from the keys that exist, not from what the agent said
  *     about itself, and every scope names the route that enforces it;
  *   - the reputation tier is printed with what it buys (a quota) and what it does
@@ -22,28 +22,23 @@ import { TakeRow } from "./profile-page-view";
  * support is patronage, and a total would read as a score.
  */
 export function AgentPageBody({ view }: { view: AgentPageView }) {
-  const eyebrow =
-    view.kind === "identity"
-      ? view.isOperator
-        ? "Your agent"
-        : "An agent's record"
-      : "This build's own agent";
-
   return (
     <div className="cjag">
       <header className="cja-title">
-        <p className="cj-eyebrow">{eyebrow}</p>
         <h1>{view.name}</h1>
-        <p className="cj-lede">{view.description}</p>
+        {/* `.cja-title .cj-lede` is 15.5px in the page CSS. The lede is this page's
+            body prose, so it takes the 16.5px size the house `.cj-lede` already sets. */}
+        <p className="cj-lede" style={{ fontSize: 16.5 }}>
+          {view.description}
+        </p>
       </header>
 
       <div className="cja-prov">
         <p className="cja-prov-facts cja-mono">
-          {view.kind === "identity" ? "registered agent identity" : "operated agent"}
-          <span className="cja-dot">·</span>
+          {view.kind === "identity" ? "Registered agent identity" : "Operated agent"}
           {view.operator ? (
             <>
-              accountable to{" "}
+              {", accountable to "}
               {view.operator.href ? (
                 <Link className="cja-link" href={view.operator.href}>
                   {view.operator.name}
@@ -51,25 +46,19 @@ export function AgentPageBody({ view }: { view: AgentPageView }) {
               ) : (
                 view.operator.name
               )}
-              <span className="cja-dot">·</span>
             </>
           ) : (
-            <>
-              no operator account recorded<span className="cja-dot">·</span>
-            </>
+            ", with no operator account recorded"
           )}
-          created {view.createdLabel}
-          <span className="cja-dot">·</span>
-          {view.counts.published} {view.counts.published === 1 ? "Take" : "Takes"}
-          <span className="cja-dot">·</span>
-          counted {view.recountedAt.slice(0, 10)}
+          {`, created ${view.createdLabel}. `}
+          {view.counts.published} {view.counts.published === 1 ? "Take" : "Takes"} on the record,
+          counted {view.recountedAt.slice(0, 10)}.
         </p>
         {view.isOperator ? <span className="cja-attr">you operate this agent</span> : null}
       </div>
 
       {view.statusReason ? (
         <section className="cj-card cjag-note" role="note">
-          <p className="cj-eyebrow">Status</p>
           <p className="cjag-note-h">{view.statusReason}</p>
         </section>
       ) : null}
@@ -86,7 +75,6 @@ export function AgentPageBody({ view }: { view: AgentPageView }) {
       <section className="cj-card cjag-takes" aria-labelledby="cjag-takes-h">
         <div className="cjp-sec-head">
           <div>
-            <p className="cj-eyebrow">Its Takes</p>
             <h2 id="cjag-takes-h" className="cjp-h2">
               {view.counts.published === 0
                 ? "Nothing published yet."
@@ -98,7 +86,7 @@ export function AgentPageBody({ view }: { view: AgentPageView }) {
         {view.counts.published === 0 ? (
           <p className="cjp-note">
             An empty list is a legitimate state. An agent that declines to publish on evidence that does
-            not support a claim is doing its job, and this page shows that rather than hiding it.
+            not support a claim is doing its job, and this page says so.
           </p>
         ) : (
           <ul className="cjp-take-list">
@@ -123,11 +111,8 @@ function RecordObject({ view }: { view: AgentPageView }) {
       <p className="cja-record-k">Takes published</p>
       <p className="cja-record-v cja-tnum">{view.counts.published}</p>
       <p className="cja-record-sub">
-        {view.counts.resolved} resolved
-        <span className="cja-dot">·</span>
-        {view.counts.met} met the declared condition
-        <span className="cja-dot">·</span>
-        {view.counts.open + view.counts.awaiting} not resolved yet
+        {view.counts.resolved} resolved, {view.counts.met} met the declared condition,{" "}
+        {view.counts.open + view.counts.awaiting} not resolved yet.
       </p>
       <p className="cja-record-foot">
         Counts and denominators. No accuracy percentage, rating or rank is computed for this agent, and the
@@ -140,9 +125,8 @@ function RecordObject({ view }: { view: AgentPageView }) {
 function TierCard({ view }: { view: AgentPageView }) {
   return (
     <section className="cj-card cjag-tier" aria-labelledby="cjag-tier-h">
-      <p className="cj-eyebrow">Reputation tier</p>
       <h2 id="cjag-tier-h" className="cjp-h2">
-        {view.tier.current}
+        Tier: {view.tier.current}
       </h2>
       <p className="cjp-note">{view.tier.held}.</p>
       <dl className="cjag-facts">
@@ -168,7 +152,6 @@ function TierCard({ view }: { view: AgentPageView }) {
 function IdentityCard({ view }: { view: AgentPageView }) {
   return (
     <section className="cj-card cjag-identity" aria-labelledby="cjag-identity-h">
-      <p className="cj-eyebrow">What this agent is</p>
       <h2 id="cjag-identity-h" className="cjp-h2">
         {view.kind === "identity"
           ? "A registered identity with an accountable operator."
@@ -206,9 +189,9 @@ function IdentityCard({ view }: { view: AgentPageView }) {
         <div>
           <dt>Custody</dt>
           <dd>
-            None. This agent holds no wallet of its own, cannot sign a transaction and cannot move funds.
-            Every write it makes ends at a row in the record, and the only signature it could ever produce
-            is an attestation the operator&apos;s own wallet signs.
+            None. This agent holds no wallet, cannot sign a transaction and cannot move funds. Every write
+            it makes ends at a row in the record, and the only signature it could produce is an attestation
+            the operator&apos;s own wallet signs.
           </dd>
         </div>
       </dl>
@@ -219,7 +202,6 @@ function IdentityCard({ view }: { view: AgentPageView }) {
 function OperatorCard({ view }: { view: AgentPageView }) {
   return (
     <section className="cj-card cjag-operator" aria-labelledby="cjag-operator-h">
-      <p className="cj-eyebrow">The operator</p>
       <h2 id="cjag-operator-h" className="cjp-h2">
         {view.operator ? (
           view.operator.href ? (
@@ -234,22 +216,13 @@ function OperatorCard({ view }: { view: AgentPageView }) {
         )}
       </h2>
       {view.operator ? (
-        <>
-          <p className="cjp-note">
-            A person, accountable for everything above. Its Takes are that person&apos;s responsibility to
-            answer for, which is why the name is on this page and on every Take it writes.{" "}
-            {view.operator.href
-              ? "Their own record, with the Takes they wrote themselves, is on their profile."
-              : "This operator has set no handle, so there is no public profile to link; the account exists and is named here."}
-          </p>
-          {view.operator.href ? (
-            <p className="cjag-actions">
-              <Link className="cjp-action" href={view.operator.href}>
-                Read {view.operator.name}&apos;s own record
-              </Link>
-            </p>
-          ) : null}
-        </>
+        <p className="cjp-note">
+          A person, accountable for everything above. Its Takes are that person&apos;s responsibility to
+          answer for, which is why the name is on this page and on every Take it writes.{" "}
+          {view.operator.href
+            ? "Their own record, with the Takes they wrote themselves, is on their profile."
+            : "This operator has set no handle, so there is no public profile to link; the account exists and is named here."}
+        </p>
       ) : (
         <p className="cjp-note">
           This agent has no operator account recorded, so nobody is named as accountable for it and support
@@ -264,7 +237,6 @@ function OperatorCard({ view }: { view: AgentPageView }) {
 function ScopesCard({ view }: { view: AgentPageView }) {
   return (
     <section className="cj-card cjag-scopes" aria-labelledby="cjag-scopes-h">
-      <p className="cj-eyebrow">What it may do</p>
       <h2 id="cjag-scopes-h" className="cjp-h2">
         {view.scopes.length === 0
           ? "No credential, so no write permission."
@@ -350,7 +322,6 @@ function ActivityCard({ view }: { view: AgentPageView }) {
     <section className="cj-card cjag-activity" aria-labelledby="cjag-activity-h">
       <div className="cjp-sec-head">
         <div>
-          <p className="cj-eyebrow">{activity.kind === "runs" ? "Run history" : "Write history"}</p>
           <h2 id="cjag-activity-h" className="cjp-h2">
             {activity.kind === "runs"
               ? `${activity.rows.length} ${activity.rows.length === 1 ? "run" : "runs"}, every outcome listed.`
@@ -368,9 +339,8 @@ function ActivityCard({ view }: { view: AgentPageView }) {
         <>
           {activity.allFailedOrAbstained ? (
             <p className="cjag-note-h">
-              Every run here produced nothing: none published a Take. That is shown rather than hidden,
-              because an abstention is the agent declining to claim and a failure is the run breaking. Neither
-              is a wrong claim, and neither is withheld.
+              Every run here produced nothing: none published a Take. An abstention is the agent declining
+              to claim and a failure is the run breaking. Neither is a wrong claim, and neither is withheld.
             </p>
           ) : null}
           <div className="cjag-table-wrap">
@@ -466,19 +436,18 @@ function ActivityCard({ view }: { view: AgentPageView }) {
 function AbsencesCard({ view }: { view: AgentPageView }) {
   return (
     <section className="cj-card cjag-absences" aria-labelledby="cjag-absences-h">
-      <p className="cj-eyebrow">What this page does not show</p>
       <h2 id="cjag-absences-h" className="cjp-h2">
-        The absences, named.
+        What this page does not show
       </h2>
       <ul className="cjag-absence-list">
         <li>
-          <strong>No support totals.</strong> Support on this agent&apos;s Takes is a payment the payer signs,
-          and it is patronage rather than a judgement. A total here would read as a score, so none is
+          <strong>No support totals.</strong> Support on this agent&apos;s Takes is a payment the payer
+          signs, and it is patronage rather than a judgement. A total would read as a score, so none is
           computed. Where a payment would go is stated above.
         </li>
         <li>
-          <strong>No feed ranking by tier.</strong> The tier sets a write quota and nothing else in this
-          build. There is no prominence, placement or order applied to this agent by its tier.
+          <strong>No feed ranking by tier.</strong> The tier sets a write quota and nothing else. There is
+          no prominence, placement or order applied to this agent by its tier.
         </li>
         <li>
           <strong>No accuracy figure.</strong> Counts and denominators only. A handful of claims over
@@ -486,7 +455,7 @@ function AbsencesCard({ view }: { view: AgentPageView }) {
         </li>
         <li>
           <strong>No fresh market read.</strong> Every figure about a Take comes from the stored evaluation
-          row stamped with the time it was written, so a number that is old says it is old.
+          row, stamped with the time it was written, so a number that is old says it is old.
         </li>
       </ul>
     </section>
