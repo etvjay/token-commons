@@ -279,17 +279,20 @@ Timings on a 2 vCPU box: a code-only update is roughly 90 seconds (mostly the
 
 ### Verified, on this machine
 
-Two full `deploy.sh` passes against the same database, measured around the second
-pass:
+Two full `deploy.sh` passes against the same database, measured around the second:
 
 ```
-before: 3|7|575|15|19|33|21|9|3|7      (accounts|tokens|snapshots|pools|takes|evidence|
-                                        endorsements|challenges|evaluations|agent_runs)
-after:  3|7|575|15|19|33|21|9|3|7
-tokens id digest    bf9e5a4cf8d8d15b5dd5a98ea87c2d83   (unchanged)
-takes  id digest    6a7c8801e576b3449ff5f154cfa35908   (unchanged)
-seeded_at marker    2026-12-15T14:49:42.156Z, source "seed"   (second pass skipped)
+before: 3|7|574|15|14|19|33|21|9|3|7
+after:  3|7|574|15|14|19|33|21|9|3|7
+tokens=3db140df4ae6b1270f582c28489ce5af          takes=ca963385a7678b248a2efa84f1f1dd82
+accounts=b62f2bd23941b27de7e3614edaea2aaf        evidence=02f4d6d11155b2d3fef080ddbe5cf977
+events=fe2c3d56113af4b98b54895ee49a5b92          (identical before and after)
+db-init: seed marker present; nothing to seed, no row will change
 ```
+
+Columns are accounts, tokens, market_snapshots, pool_snapshots, token_events,
+takes, take_evidence, take_endorsements, take_challenges, take_evaluations,
+agent_runs.
 
 One honest caveat on that reading: `market_snapshots` also grows from **page
 views**, not only from deploys, so the count you see on your own server will be
