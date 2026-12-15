@@ -85,11 +85,26 @@ platform routes its own way. The Docker image below listens on 3000.
 Three commands, and **only one of them takes a blank database to seeded**. They are not
 alternatives to each other.
 
+<<<<<<< HEAD
+1. **Create the project.** Railway dashboard → *New Project* → *Deploy from
+   GitHub repo* → `etvjay/token-commons`, branch `master`. Railway reads
+   `railway.json` and builds the Dockerfile; the first build takes a few minutes.
+2. **Add PostgreSQL.** In the same project: *New* → *Database* → *Add
+   PostgreSQL*. Nothing needs to be run by hand: `lib/db.ts` applies
+   `lib/schema.sql`, then every file in `lib/migrations/` in filename order, on
+   first connection. Every statement is additive and `CREATE … IF NOT EXISTS` (or
+   `ALTER TABLE … IF NOT EXISTS`), so it is safe on an empty database, safe on an
+   existing one, and safe if two requests race; applied migrations are recorded in
+   `schema_migrations` and run once.
+3. **Set the variables** on the *app service* (not the database), under
+   *Variables*:
+=======
 | Command | What it does | Safe to run twice | Destroys data |
 |---|---|---|---|
 | `npm run db:init` | Applies `lib/schema.sql`, then seeds only if the database is empty **and** unmarked. Records a marker in `deploy_state` so a later run touches nothing. This is what the compose deploy runs on every deploy. | Yes, the second run changes no row | Only if it seeds, which it does only into an empty database |
 | `npm run db:migrate` | Applies `lib/schema.sql` in one transaction under an advisory lock, and nothing else. For a role that may change the schema while the app role may not. `-- --check` applies and rolls back. | Yes | No |
 | `npm run db:load-capture` | Loads the captured tokenized-stock dataset into an existing database, rewriting only the rows that capture produced, in place. Also writes the captured token profile text. | Yes, updates rather than re-inserts | No |
+>>>>>>> origin/master
 
 `npm run seed` sits under `db:init` and truncates the tables it owns, so it is a demo
 reset and never the command to run against a database somebody is using.
@@ -237,6 +252,25 @@ See [DEPLOY-VPS.md](DEPLOY-VPS.md) §4.3.
 
 ## 5. Operating notes
 
+<<<<<<< HEAD
+- **Restart policy.** `railway.json` restarts on failure up to 10 times, so a
+  crashed process recovers on its own. A restart loop that never becomes healthy
+  is almost always a bad `DATABASE_URL` or a missing `SESSION_SECRET`; the
+  container logs name which.
+- **Sessions** are signed cookies with a 30-day lifetime; there is no session
+  table to migrate.
+- **Schema changes** are applied on first connection per process. After adding a
+  table or column to `lib/schema.sql`, restart the service; new statements run on
+  the next request. A statement that needs a PostgreSQL-only type or function (the
+  full text search indexes, for instance) goes in `lib/migrations/` instead, because
+  `lib/schema.sql` is also loaded into pg-mem by the unit suite and must stay
+  portable. A new migration is picked up on the next boot and recorded in
+  `schema_migrations`.
+- **Devnet only.** Swap and support move devnet assets. Do not point them at
+  mainnet without a review of `lib/devnet-swap.ts` and `lib/support-chain.ts`.
+- **The agent** runs on real CoinGecko snapshots. Without `AGENT_MODEL_*` keys it
+  is the deterministic stub, and it says so in each `agent_runs` row.
+=======
 - **Sessions** are signed cookies with a 30-day lifetime. There is no session table to
   migrate. Rotating `SESSION_SECRET` signs everyone out, which is the intended way to do
   it.
@@ -268,3 +302,4 @@ None of these is fixed by configuration.
   roughly N per hour per live instance.
 - **The economics need the GitHub secrets above.** Until they exist, no pool settles on
   a clock.
+>>>>>>> origin/master

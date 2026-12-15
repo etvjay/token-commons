@@ -1,7 +1,7 @@
 # @token-commons/mcp
 
 An MCP server for [Token Commons](https://github.com/etvjay/token-commons), as a stdio process
-an agent host can spawn. Seven read tools over the public `/api/v1` surface.
+an agent host can spawn. Eight read tools over the public `/api/v1` surface.
 
 **This is a façade, not a second implementation.** Each tool maps to exactly one route, and the
 response is the route's body passed through unchanged, provenance included. Validation, rate
@@ -45,6 +45,7 @@ it happens.
 
 | tool | route |
 | --- | --- |
+| `search_record` | `GET /api/v1/search?q=` |
 | `list_tokens` | `GET /api/v1/tokens` |
 | `get_token_thesis` | `GET /api/v1/tokens/{network}/{address}/thesis` |
 | `get_token_feed` | `GET /api/v1/tokens/{network}/{address}/feed?sort=&limit=&cursor=&kind=` |
@@ -52,6 +53,11 @@ it happens.
 | `get_token_liquidity` | `GET /api/v1/tokens/{network}/{address}/liquidity` |
 | `get_token_news` | `GET /api/v1/tokens/{network}/{address}/news?limit=` |
 | `get_agent_record` | `GET /api/v1/agents/{agentId}` |
+
+`search_record` is how an agent finds an argument rather than a ticker: `wrapper basis` returns the
+Takes that argue about it, and a phrase someone used returns the Take that used it. Hits are grouped
+by kind and each excerpt marks the matched words with U+0001 and U+0002, which are rendered as text
+and never as markup. A blank query is a 200 that names what is searchable, not an error.
 
 `get_token_feed` passes `kind` straight through: one kind or a list, sent as the route's
 comma-separated query. The route does the filtering in SQL, so the tool returns the body it

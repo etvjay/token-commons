@@ -40,7 +40,7 @@ function schemaPath(): string {
 
 async function main() {
   const check = process.argv.includes("--check");
-  const { closePool, queryOne, transaction } = await import("../lib/db");
+  const { applyMigrations, closePool, queryOne, transaction } = await import("../lib/db");
 
   const sql = fs.readFileSync(/*turbopackIgnore: true*/ schemaPath(), "utf8");
   const statements = sql.split(";").filter((s) => s.trim().length > 0 && !/^\s*--/.test(s.trim())).length;
@@ -51,9 +51,16 @@ async function main() {
   const version = await queryOne<{ v: string }>("SELECT current_setting('server_version') AS v");
   console.log(`→ ${process.env.DATABASE_URL ? "connected" : "no DATABASE_URL"}; PostgreSQL ${version?.v ?? "unknown"}; ${before?.tables ?? "?"} table(s) before`);
 
+  let migrated: string[] = [];
   await transaction(async (client) => {
     await client.query("SELECT pg_advisory_xact_lock($1)", [LOCK_KEY]);
     await client.query(sql);
+    // `lib/schema.sql` is also loaded into pg-mem by the unit suite, so it can only
+    // hold SQL a test database understands. Anything PostgreSQL-only (the full text
+    // search indexes) lives in `lib/migrations/`, and a deployment that applied only
+    // the schema would serve a database with no search index. Same runner the app
+    // and `db:init` use, inside this transaction so `--check` rolls it back too.
+    migrated = await applyMigrations(client, { insideTransaction: true });
     if (check) {
       // Rolling back is what makes this a check rather than an apply: the file has
       // to parse and every statement has to succeed against the real schema.
@@ -64,7 +71,7 @@ async function main() {
   });
 
   if (check) {
-    console.log(`✓ schema applied and rolled back cleanly: ${statements} statement(s) in lib/schema.sql are valid against this database`);
+    console.log(`✓ schema applied and rolled back cleanly: ${statements} statement(s) in lib/schema.sql plus ${migrated.length} pending migration(s) are valid against this database`);
     await closePool();
     return;
   }
@@ -74,6 +81,11 @@ async function main() {
   );
   const seeded = await queryOne<{ n: string }>("SELECT COUNT(*)::text AS n FROM tokens").catch(() => undefined);
   console.log(`✓ migrated: ${after?.tables ?? "?"} table(s) after, ${statements} statement(s) applied, safe to run again`);
+  console.log(
+    migrated.length === 0
+      ? "  migrations: none pending (schema_migrations records every file already applied)"
+      : `  migrations: applied ${migrated.join(", ")}`,
+  );
   console.log(
     seeded && Number(seeded.n) > 0
       ? `  ${seeded.n} token(s) already present. To reset the demo data: npm run seed (destructive). To load the captured market data into an existing database: npm run db:load-capture.`

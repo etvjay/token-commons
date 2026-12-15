@@ -85,6 +85,27 @@ export function buildTools() {
       request: () => ({ path: "/api/v1/tokens" }),
     },
     {
+      name: "search_record",
+      title: "Search the record",
+      description: withTakeLimits(
+        "Ranked full text search over everything stored: Takes (titles, prose and their stored evidence), challenges and the answers their authors wrote, tokens by symbol, name or mint, people by display name, and agents by name or by the person operating them. " +
+          "This is how you find an argument rather than a ticker: `wrapper basis` returns the Takes that argue about it. " +
+          "Hits are grouped by kind with the number of stored rows each group was searched against, each carrying the matched excerpt with the matched words between U+0001 and U+0002, the author, and when it was written. " +
+          "A blank `q` returns 200 with `empty: \"blank\"` and a sentence naming what is searchable; `no_match` is a real miss, and a group that could not be read is named in `degraded` and never returned as an empty list. " +
+          "Delegates to GET /api/v1/search?q=.",
+      ),
+      inputSchema: {
+        q: z
+          .string()
+          .min(1)
+          .max(80)
+          .describe(
+            "What to look for: a symbol (NVDAx), a mint, a phrase from a Take (wrapper basis), a person's display name, or an agent's name or operator.",
+          ),
+      },
+      request: ({ q }) => ({ path: "/api/v1/search", query: { q } }),
+    },
+    {
       name: "get_token_thesis",
       title: "Root Takes for a token",
       description: withTakeLimits(

@@ -10,9 +10,11 @@ import { WalletControl } from "./connect-control";
  * the rail carries all of them at every width, and the header's own links step
  * aside below 1024 rather than wrapping the bar into two lines.
  *
- * The search is a plain `GET` form to `/tokens`: no JavaScript runs before it can
- * be used, the term is in the URL so a result can be linked, and the feed's own
- * matcher (symbol, name and mint) decides what it means.
+ * The search is a plain `GET` form to `/search`: no JavaScript runs before it can
+ * be used, the term is in the URL so a result can be linked, and `/search` decides
+ * what it means across the whole record. A token still comes back as its own kind of
+ * result, and a symbol or mint that matches exactly puts an open-the-token link at
+ * the top, so the jump that used to land on the feed still takes one click.
  */
 export function AppHeader({ current, search = "" }: { current: string; search?: string }) {
   const sections = APP_SECTIONS.filter((section) =>
@@ -42,9 +44,9 @@ export function AppHeader({ current, search = "" }: { current: string; search?: 
           })}
         </nav>
 
-        <form className="cja-search" role="search" action="/tokens" method="get">
+        <form className="cja-search" role="search" action="/search" method="get">
           <label className="cja-sr" htmlFor="cja-search">
-            Search a token by symbol, name or mint
+            Search Takes, challenges, tokens, people and agents
           </label>
           <input
             id="cja-search"
@@ -52,7 +54,7 @@ export function AppHeader({ current, search = "" }: { current: string; search?: 
             type="search"
             name="q"
             defaultValue={search}
-            placeholder="Symbol or mint"
+            placeholder="Search the record"
             autoComplete="off"
             spellCheck={false}
           />

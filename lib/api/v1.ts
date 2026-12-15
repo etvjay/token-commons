@@ -4,6 +4,7 @@ import type { TokenFeedPayload } from "../feed";
 import type { MarketView } from "../market";
 import type { NewsSourceHealthRow } from "../news";
 import type { PoolContextView, PoolSummary } from "../pools";
+import type { SearchPayload } from "../record-search";
 import { parseJsonColumn, type StoredSnapshot } from "../repo";
 import type { TokenProfileView } from "../token-profile";
 import {
@@ -608,4 +609,31 @@ export function parseLimitParam(
     return { ok: false, error: `limit must be an integer between 1 and ${max}` };
   }
   return { ok: true, limit: parsed };
+}
+
+/* ----------------------------------------------------------------- search */
+
+/**
+ * The read API's shape for `/api/v1/search`.
+ *
+ * Deliberately the same object the page renders: `searchRecord` builds one payload
+ * and both surfaces print it, so an agent and a reader cannot be answered
+ * differently by the same query.
+ *
+ * Provenance is per group. A group that could not be read gets its own
+ * `unavailable` entry with the reason, so a partial answer is visible in the block
+ * an agent is told to read rather than only in prose.
+ */
+export interface ApiSearchPayload extends SearchPayload {
+  provenance: Provenance;
+}
+
+export function searchPayload(
+  result: SearchPayload & { degraded: { group: string; error: string }[] },
+): ApiSearchPayload {
+  const provenance: Provenance = { record: registryEntry(result.read_at) };
+  for (const failure of result.degraded) {
+    provenance[`record:${failure.group}`] = unavailableEntry("token-commons", failure.error);
+  }
+  return { ...result, provenance };
 }

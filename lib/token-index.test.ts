@@ -405,6 +405,7 @@ test("the shell applies to the rebuilt pages and to nothing that has not been re
     [...CERAMIC_SHELL_ROUTES],
     [
       "/tokens",
+      "/search",
       "/token",
       "/take",
       "/wallet",
@@ -418,6 +419,7 @@ test("the shell applies to the rebuilt pages and to nothing that has not been re
   );
   assert.equal(usesCeramicShell("/tokens"), true);
   assert.equal(usesCeramicShell("/tokens/"), true);
+  assert.equal(usesCeramicShell("/search"), true, "search is a page in the shell");
   assert.equal(usesCeramicShell("/token/solana-mainnet-beta/x"), true);
   assert.equal(usesCeramicShell("/take/t1"), true);
   assert.equal(usesCeramicShell("/wallet"), true);
@@ -480,7 +482,7 @@ test("the page mounts both attributions and the real wallet control", () => {
   assert.doesNotMatch(wallet, /localStorage|fake|mock/i, "a connected state is never drawn locally");
 
   const header = readFileSync(join(process.cwd(), "components/ceramic/app-header.tsx"), "utf8");
-  assert.match(header, /action="\/tokens"/);
+  assert.match(header, /action="\/search"/);
   assert.match(header, /name="q"/);
   assert.match(header, /<WalletControl \/>/);
 });

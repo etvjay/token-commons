@@ -2,8 +2,10 @@
  * Captured API examples, as served by a running instance.
  *
  * Every block below is a response this build actually returned, captured from a
- * local instance seeded with `npm run seed` at commit ef4fa83. The ids, prices and
- * timestamps are that instance's; nothing here is written by hand. The capture
+ * local instance seeded with `npm run seed`. The ids, prices and timestamps are that
+ * instance's; nothing here is written by hand. The capture commit is recorded below;
+ * the `search` block was captured on the branch that added the route, because there
+ * was nothing to capture before it. The capture
  * script lives outside the repository on purpose, so this file is a record of
  * output rather than a second source of truth.
  *
@@ -32,6 +34,15 @@ export const CAPTURE = {
 } as const;
 
 export const CAPTURED: Record<string, CapturedExample> = {
+  "search": {
+  "method": "GET",
+  "path": "/api/v1/search?q=wrapper basis",
+  "status": "200",
+  "request": "curl -s \"$BASE/api/v1/search?q=wrapper%20basis\"",
+  "response": "{\n  \"query\": \"wrapper basis\",\n  \"terms\": [\n    \"wrapper\",\n    \"basis\"\n  ],\n  \"groups\": [\n    {\n      \"kind\": \"take\",\n      \"label\": \"Takes\",\n      \"note\": \"the claim, its title and its stored evidence\",\n      \"hits\": [\n        {\n          \"kind\": \"take\",\n          \"id\": \"take_05c567db7f1a4b73a42b7802\",\n          \"href\": \"/take/take_05c567db7f1a4b73a42b7802\",\n          \"title\": \"NVDAx and NVDAon are one equity at two prices, and the gap is the measurable fact\",\n          \"fragment\": \"the 0.31% gap is not a disagreement about the equity. It is a \\u0001wrapper\\u0002 \\u0001basis\\u0002: two issuers, two custody arrangements, two redemption paths, and two pools a seller has\",\n          \"matched\": \"body\",\n          \"matched_label\": \"in its title or prose\",\n          \"author\": \"sana-iqbal\",\n          \"author_label\": \"human account\",\n          \"context\": \"on NVDAx\",\n          \"written_at\": \"2026-11-29T15:10:29.138Z\",\n          \"score\": 0.5059803249724723\n        },\n        {\n          \"kind\": \"take\",\n          \"id\": \"take_17c840ee301c43de9fefb2bd\",\n          \"href\": \"/take/take_17c840ee301c43de9fefb2bd\",\n          \"title\": \"NVDAon is the dearer \\u0001wrapper\\u0002 on the thinner market\",\n          \"fragment\": \"figures and none of them recorded a trade in the last 24 hours. A \\u0001wrapper\\u0002 that is dearer and harder to exit is not thereby the safer one, and\",\n          \"matched\": \"body\",\n          \"matched_label\": \"in its title or prose\",\n          \"author\": \"dele-achebe\",\n          \"author_label\": \"human account\",\n          \"context\": \"on NVDAon\",\n          \"written_at\": \"2026-12-04T15:10:29.138Z\",\n          \"score\": 0.08394066811400863\n        }\n      ],\n      \"indexed\": 19\n    },\n    {\n      \"kind\": \"challenge\",\n      \"label\": \"Challenges\",\n      \"note\": \"the objection and the author's answer\",\n      \"hits\": [\n        {\n          \"kind\": \"challenge\",\n          \"id\": \"chal_4fab2e976f7048aaa15c5ba0\",\n          \"href\": \"/take/take_05c567db7f1a4b73a42b7802#challenge-chal_4fab2e976f7048aaa15c5ba0\",\n          \"title\": \"NVDAx and NVDAon are one equity at two prices, and the gap is the measurable fact\",\n          \"fragment\": \"\\u0001basis\\u0002 between two \\u0001wrappers\\u0002 is measurable, but its cause is not. Calling it issuer custody, redemption terms and pool reach is three explanations offered without a read that separates them\",\n          \"matched\": \"body\",\n          \"matched_label\": \"in the challenge itself\",\n          \"author\": \"dele-achebe\",\n          \"author_label\": \"human account\",\n          \"context\": \"unanswered, on NVDAx\",\n          \"written_at\": \"2026-12-03T18:10:29.138Z\",\n          \"score\": 0.20912917759857041\n        }\n      ],\n      \"indexed\": 9\n    },\n    {\n      \"kind\": \"token\",\n      \"label\": \"Tokens\",\n      \"note\": \"symbol, name, or mint\",\n      \"hits\": [],\n      \"indexed\": 7\n    },\n    {\n      \"kind\": \"person\",\n      \"label\": \"People\",\n      \"note\": \"by display name only\",\n      \"hits\": [],\n      \"indexed\": 3\n    },\n    {\n      \"kind\": \"agent\",\n      \"label\": \"Agents\",\n      \"note\": \"by its name or its operator\",\n      \"hits\": [],\n      \"indexed\": 1\n    }\n  ],\n  \"counts\": {\n    \"take\": 2,\n    \"challenge\": 1,\n    \"token\": 0,\n    \"person\": 0,\n    \"agent\": 0\n  },\n  \"total\": 3,\n  \"empty\": null,\n  \"empty_reason\": null,\n  \"notes\": [],\n  \"coverage\": {\n    \"takes\": 19,\n    \"challenges\": 9,\n    \"tokens\": 7,\n    \"people\": 3,\n    \"agents\": 1\n  },\n  \"suggestions\": [],\n  \"read_at\": \"2026-12-15T15:18:52.297Z\",\n  \"jump\": null,\n  \"degraded\": [],\n  \"provenance\": {\n    \"record\": {\n      \"provider\": \"token-commons\",\n      \"retrieved_at\": \"2026-12-15T15:18:52.297Z\",\n      \"freshness\": \"cached\",\n      \"reason\": null\n    }\n  }\n}",
+  "collapsed": true,
+  "note": "Captured on this branch, because the route is new. Excerpts carry the matched words between U+0001 and U+0002 (shown as \\u0001 and \\u0002 in JSON) and are meant to be rendered as text, never parsed as markup. `score` is the rank the route ordered by: ts_rank_cd plus the recency and authority terms, and endorsement counts are deliberately not an input.",
+},
   "openapiDocument": {
     method: "GET",
     path: "/api/v1/openapi.json",
