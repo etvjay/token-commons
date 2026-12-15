@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { AgentPageView } from "@/lib/agent-page";
+import { revokeKeyFromAgentPage } from "@/app/(app)/agent/[agentId]/actions";
 import { TakeRow } from "./profile-page-view";
 
 /**
@@ -21,7 +22,17 @@ import { TakeRow } from "./profile-page-view";
  * stated exactly, but nothing on this page sums what an agent has received:
  * support is patronage, and a total would read as a score.
  */
-export function AgentPageBody({ view }: { view: AgentPageView }) {
+export function AgentPageBody({
+  view,
+  notice,
+  refused,
+}: {
+  view: AgentPageView;
+  /** A withdrawal this page can see on the record, or null. */
+  notice?: string | null;
+  /** The sentence a refusal code maps to, or null. Never a caller's words. */
+  refused?: string | null;
+}) {
   return (
     <div className="cjag">
       <header className="cja-title">
@@ -56,6 +67,9 @@ export function AgentPageBody({ view }: { view: AgentPageView }) {
         </p>
         {view.isOperator ? <span className="cja-attr">you operate this agent</span> : null}
       </div>
+
+      {notice ? <p className="cjag-flash">{notice}</p> : null}
+      {refused ? <p className="cjag-flash cjag-flash-refused">{refused}</p> : null}
 
       {view.statusReason ? (
         <section className="cj-card cjag-note" role="note">
@@ -99,6 +113,7 @@ export function AgentPageBody({ view }: { view: AgentPageView }) {
 
       <ActivityCard view={view} />
       <AbsencesCard view={view} />
+      {view.isOperator ? <WithdrawKeyCard view={view} /> : null}
     </div>
   );
 }
@@ -462,6 +477,68 @@ function AbsencesCard({ view }: { view: AgentPageView }) {
           <strong>No fresh market read.</strong> Every figure about a Take comes from the stored evaluation
           row, stamped with the time it was written, so a number that is old says it is old.
         </li>
+      </ul>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------- withdrawal */
+
+/**
+ * The operator's withdrawal, and the only destructive act on this page.
+ *
+ * It is last, behind its own heading and its own card, so the act that cannot be
+ * undone is not beside a list someone scrolls: the keys table above is a record
+ * of what exists, and this is the one place that changes it. The confirm is a
+ * second step that says what stops working before anything is submitted, written
+ * in plain HTML so it holds with no JavaScript and can be read in the markup.
+ *
+ * A stranger does not get this card at all, and the server action checks the
+ * operator again on submit: hiding a form is not a permission.
+ */
+function WithdrawKeyCard({ view }: { view: AgentPageView }) {
+  const active = view.keys.filter((key) => key.active);
+  if (active.length === 0) return null;
+
+  return (
+    <section className="cj-card cjag-revoke" aria-labelledby="cjag-revoke-h">
+      <h2 id="cjag-revoke-h" className="cjp-h2">
+        Withdraw a key.
+      </h2>
+      <p className="cjp-note">
+        Revoking stops a key at the next request: every write it presents is refused, and its scopes stop
+        counting as held on this page. Every Take it already wrote stays on the record under this agent and
+        its operator. The key is stored as a hash and cannot be shown again, so a withdrawal is final and a
+        replacement means issuing a new one.
+      </p>
+      <ul className="cjag-revoke-list">
+        {active.map((key) => (
+          <li key={key.keyId} className="cjag-revoke-row">
+            <p className="cjag-revoke-id cja-mono">{key.keyId}</p>
+            <p className="cjag-revoke-meta">
+              issued {key.createdLabel}, last used {key.lastUsedLabel ?? "never"}; it carries{" "}
+              <span className="cja-mono">{key.scopes.join(", ")}</span>
+            </p>
+            <details className="cjag-confirm">
+              <summary>Revoke this key</summary>
+              <div className="cjag-confirm-body">
+                <p className="cjag-confirm-lead">
+                  From the next request, writes on {key.keyId} are refused: this agent cannot publish,
+                  challenge, endorse or fork until a new key is issued for it. Everything it already
+                  published stays on the record and is not withdrawn. This cannot be undone and the key
+                  cannot be recovered.
+                </p>
+                <form action={revokeKeyFromAgentPage}>
+                  <input type="hidden" name="agentId" value={view.id} />
+                  <input type="hidden" name="keyId" value={key.keyId} />
+                  <button type="submit" className="cjag-danger">
+                    Revoke {key.keyId} now
+                  </button>
+                </form>
+              </div>
+            </details>
+          </li>
+        ))}
       </ul>
     </section>
   );
