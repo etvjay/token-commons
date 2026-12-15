@@ -257,6 +257,139 @@ export function installUrl(): string {
   return INSTALL_URL;
 }
 
+/* ------------------------------------------------------- mobile wallets */
+
+/**
+ * What a browser can offer a person who wants to sign in.
+ *
+ * A phone in a normal browser has no injected provider and never will, because
+ * there is no extension to install. Telling that reader to install one is a
+ * dead end dressed as an action, so the control offers the wallet's own in-app
+ * browser through a universal link instead: the app opens inside Phantom or
+ * Solflare, where a provider already exists. Desktop keeps the behaviour it had.
+ */
+
+export type DeviceKind = "mobile" | "desktop";
+
+/**
+ * A phone, from the user agent alone.
+ *
+ * iPadOS 13 and later report a desktop Macintosh user agent, so the touch point
+ * count is the second signal. It is optional because a caller without a browser
+ * (a test, a server render) has none, and guessing from the agent alone is the
+ * honest fallback: a recent iPad gets the desktop path, where the install link
+ * still leads somewhere real.
+ */
+export function deviceKind(
+  userAgent: string | null | undefined,
+  touchPoints: number | null | undefined = null,
+): DeviceKind {
+  const ua = typeof userAgent === "string" ? userAgent : "";
+  if (/android|iphone|ipod|ipad|windows phone|iemobile|opera mini|mobile safari|mobile\b/i.test(ua)) {
+    return "mobile";
+  }
+  if (/macintosh/i.test(ua) && typeof touchPoints === "number" && touchPoints > 1) {
+    return "mobile";
+  }
+  return "desktop";
+}
+
+export type WalletBrowserId = "phantom" | "solflare";
+
+export interface WalletBrowserLink {
+  id: WalletBrowserId;
+  label: string;
+  href: string;
+}
+
+/**
+ * The dapp URL to hand a wallet browser.
+ *
+ * Query is kept, because `/new?token=…` must survive the hop. The hash is not:
+ * it addresses a section of a page, and a wallet browser that reloads the app
+ * would land on an anchor instead of the page.
+ */
+export function walletBrowserTarget(href: string): string {
+  const url = new URL(href);
+  url.hash = "";
+  return url.toString();
+}
+
+/**
+ * A universal link that opens the app inside a wallet's own browser.
+ *
+ * Both wallets take the dapp URL URL-encoded in the path and a `ref` (the app's
+ * origin) as an encoded parameter. Phantom's is `phantom.app/ul/browse/<url>`;
+ * Solflare's is `solflare.com/ul/v1/browse/<url>`. Every browser that does not
+ * have the app installed falls back to the store page, which is why this is a
+ * link rather than a custom scheme.
+ */
+export function walletBrowserUrl(id: WalletBrowserId, dappUrl: string): string {
+  const target = new URL(dappUrl);
+  if (target.protocol !== "http:" && target.protocol !== "https:") {
+    throw new Error(`a wallet browser can only open an http(s) page, not ${target.protocol}`);
+  }
+  const encoded = encodeURIComponent(walletBrowserTarget(dappUrl));
+  const ref = encodeURIComponent(target.origin);
+  switch (id) {
+    case "phantom":
+      return `https://phantom.app/ul/browse/${encoded}?ref=${ref}`;
+    case "solflare":
+      return `https://solflare.com/ul/v1/browse/${encoded}?ref=${ref}`;
+  }
+}
+
+export const WALLET_BROWSER_LABELS: Record<WalletBrowserId, string> = {
+  phantom: "Phantom",
+  solflare: "Solflare",
+};
+
+export function walletBrowserLinks(dappUrl: string): WalletBrowserLink[] {
+  return (["phantom", "solflare"] as const).map((id) => ({
+    id,
+    label: WALLET_BROWSER_LABELS[id],
+    href: walletBrowserUrl(id, dappUrl),
+  }));
+}
+
+/**
+ * The state the connect control is in, decided from facts it can see.
+ *
+ * `injected` is always preferred: a provider on the page can sign now. Only when
+ * there is none does the device decide between the wallet-browser links and the
+ * install link, and those two are never shown together, because they answer
+ * different questions: "where can this phone sign" and "what does this desktop
+ * need".
+ */
+export type ConnectPlan =
+  | { kind: "injected" }
+  | { kind: "wallet_browser"; links: WalletBrowserLink[] }
+  | { kind: "install"; url: string };
+
+export function connectPlan(input: {
+  hasProvider: boolean;
+  userAgent: string | null | undefined;
+  dappUrl: string;
+  touchPoints?: number | null;
+}): ConnectPlan {
+  if (input.hasProvider) return { kind: "injected" };
+  if (deviceKind(input.userAgent, input.touchPoints ?? null) === "mobile") {
+    return { kind: "wallet_browser", links: walletBrowserLinks(input.dappUrl) };
+  }
+  return { kind: "install", url: INSTALL_URL };
+}
+
+/**
+ * What session continuity on a phone actually is.
+ *
+ * A wallet browser is a separate cookie jar from Safari or Chrome. Signing in
+ * inside Phantom's browser creates a session there, valid for 30 days, and that
+ * is where it stays: the normal browser still has none and will ask again. The
+ * interface states this rather than implying a hand-off that cannot happen.
+ */
+export const MOBILE_SESSION_NOTE =
+  "Signing in inside a wallet browser keeps the session in that browser for 30 days. Your phone's normal browser is a separate cookie jar, so it will still ask you to sign in; use the wallet browser as your reading browser on mobile.";
+
 /**
  * The words for a state. The `detail` the wallet or server gave is appended by
  * the caller (see `failureSentence`), never paraphrased away.

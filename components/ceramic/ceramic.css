@@ -2591,6 +2591,23 @@ body:has(.ceramic) {
   opacity: 0.5;
   cursor: default;
 }
+/* Two wallet-browser links and one terse label. The label is the sentence the
+   header has no room for on a phone; the links carry the action. */
+.ceramic .cja-wallet-browse {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+/* A lead-in that survives the narrow header, so two bare wallet names are not
+   the whole story on a phone. */
+.ceramic .cja-wallet-lead {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+  white-space: nowrap;
+}
 /* The wallet's own words sit under the control rather than beside it: inline,
    the sentence widened the sticky bar past the page and clipped at the edge. */
 .ceramic .cja-wallet-error {
