@@ -28,6 +28,11 @@ import {
  *     have settled.
  *   * every count is from this one read and carries the time it was read, so "3 of 19
  *     Takes" is checkable rather than decorative.
+ *
+ * A hit's facts are one sentence, not a row of separated fields: who wrote it, what
+ * it is about, when it was written and where the words matched are the same four
+ * facts either way, and a reader needs them in that order rather than in four
+ * columns.
  */
 
 export function SearchPageBody({ view }: { view: SearchPayload & { degraded: DegradedGroup[] } }) {
@@ -37,7 +42,6 @@ export function SearchPageBody({ view }: { view: SearchPayload & { degraded: Deg
   return (
     <div className="cjs">
       <header className="cja-title">
-        <p className="cj-eyebrow">Search</p>
         <h1>
           {view.query
             ? `Everything stored that matches “${view.query}”.`
@@ -48,19 +52,12 @@ export function SearchPageBody({ view }: { view: SearchPayload & { degraded: Deg
 
       <div className="cja-prov">
         <p className="cja-prov-facts cja-mono">
-          {view.total} {view.total === 1 ? "match" : "matches"}
-          <span className="cja-dot">·</span>
-          {view.coverage.takes} {view.coverage.takes === 1 ? "Take" : "Takes"}
-          <span className="cja-dot">·</span>
-          {view.coverage.challenges} {view.coverage.challenges === 1 ? "challenge" : "challenges"}
-          <span className="cja-dot">·</span>
-          {view.coverage.tokens} {view.coverage.tokens === 1 ? "token" : "tokens"}
-          <span className="cja-dot">·</span>
-          {view.coverage.people} {view.coverage.people === 1 ? "person" : "people"}
-          <span className="cja-dot">·</span>
-          {view.coverage.agents} {view.coverage.agents === 1 ? "agent" : "agents"} in the index
-          <span className="cja-dot">·</span>
-          read {readLabel}
+          {view.total} {view.total === 1 ? "match" : "matches"} across {view.coverage.takes}{" "}
+          {view.coverage.takes === 1 ? "Take" : "Takes"}, {view.coverage.challenges}{" "}
+          {view.coverage.challenges === 1 ? "challenge" : "challenges"}, {view.coverage.tokens}{" "}
+          {view.coverage.tokens === 1 ? "token" : "tokens"}, {view.coverage.people}{" "}
+          {view.coverage.people === 1 ? "person" : "people"} and {view.coverage.agents}{" "}
+          {view.coverage.agents === 1 ? "agent" : "agents"} in the index, read {readLabel}.
         </p>
       </div>
 
@@ -106,10 +103,10 @@ export function SearchPageBody({ view }: { view: SearchPayload & { degraded: Deg
 
       {view.degraded.length > 0 ? (
         <div className="cjs-degraded" role="status">
-          <p className="cj-eyebrow">Incomplete read</p>
           <p>
-            {view.degraded.length === 1 ? "One group" : `${view.degraded.length} groups`} could not be
-            read, so this is not the whole answer and a missing result here is not a missing row:{" "}
+            Incomplete read:{" "}
+            {view.degraded.length === 1 ? "one group" : `${view.degraded.length} groups`} could not be
+            read, so a missing result here is not a missing row:{" "}
             {view.degraded.map((d) => `${d.group} (${d.error})`).join("; ")}.
           </p>
         </div>
@@ -159,6 +156,22 @@ function Group({ group, readAt }: { group: SearchGroup; readAt: string }) {
 
 function Hit({ hit, readAt }: { hit: SearchHit; readAt: string }) {
   const written = hit.written_at ? relativeTime(hit.written_at, Date.parse(readAt)) : null;
+  const writtenLine = written
+    ? `written ${written}`
+    : hit.kind === "token"
+      ? "a registry row, so no author and no writing date"
+      : "no writing date stored";
+  // A token hit has no author, and its own line above already says so; printing
+  // "no author" twice in the same sentence would read as two facts.
+  const facts = [
+    hit.author ? [hit.author, hit.author_label].filter(Boolean).join(", ") : null,
+    hit.context,
+    writtenLine,
+    hit.matched_label,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
   return (
     <li className="cjs-hit">
       <div className="cjs-hit-head">
@@ -180,32 +193,7 @@ function Hit({ hit, readAt }: { hit: SearchHit; readAt: string }) {
         </p>
       ) : null}
 
-      <p className="cjs-hit-meta">
-        {hit.author ? (
-          <span className="cjs-hit-author">
-            {hit.author}
-            {hit.author_label ? <span className="cjs-hit-sub"> · {hit.author_label}</span> : null}
-          </span>
-        ) : (
-          <span className="cjs-hit-author">no author</span>
-        )}
-        {hit.context ? (
-          <>
-            <span className="cja-dot">·</span>
-            <span>{hit.context}</span>
-          </>
-        ) : null}
-        <span className="cja-dot">·</span>
-        <span>
-          {written
-            ? `written ${written}`
-            : hit.kind === "token"
-              ? "a registry row, so no author and no writing date"
-              : "no writing date stored"}
-        </span>
-        <span className="cja-dot">·</span>
-        <span className="cjs-hit-where">{hit.matched_label}</span>
-      </p>
+      <p className="cjs-hit-meta">{`${facts}.`}</p>
     </li>
   );
 }
@@ -259,20 +247,22 @@ function EmptyState({ view }: { view: SearchPayload }) {
       <p className="cjs-empty-say cjs-empty-fine">{SEARCHABLE_EXCLUSIONS}</p>
 
       <div className="cjs-empty-suggest">
-        <p className="cj-eyebrow">
-          {view.suggestions.length > 0 ? "Things this record does hold" : "How to search it"}
-        </p>
         {view.suggestions.length > 0 ? (
-          <ul className="cjs-suggest">
-            {view.suggestions.map((suggestion) => (
-              <li key={`${suggestion.kind}-${suggestion.label}`}>
-                <Link href={suggestion.href} className="cja-chip">
-                  {suggestion.label}
-                  <span className="cja-chip-n">{KIND_WORD[suggestion.kind]}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <>
+            {/* The label these chips used to sit under, kept as the lead-in of its
+                own list. A miss that offers nothing is a dead end. */}
+            <p className="cjs-empty-say">Things this record does hold:</p>
+            <ul className="cjs-suggest">
+              {view.suggestions.map((suggestion) => (
+                <li key={`${suggestion.kind}-${suggestion.label}`}>
+                  <Link href={suggestion.href} className="cja-chip">
+                    {suggestion.label}
+                    <span className="cja-chip-n">{KIND_WORD[suggestion.kind]}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </>
         ) : (
           <p className="cjs-empty-body">
             A symbol (NVDAx), a phrase someone used (wrapper basis), a person by display name, or an

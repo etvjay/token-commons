@@ -133,7 +133,7 @@ export function TakeParticipation({
             onClick={endorseNow}
             disabled={endorsed || busy === "endorse"}
           >
-            {endorsed ? `Endorsed · ${count}` : busy === "endorse" ? "Endorsing" : `Endorse · ${count}`}
+            {endorsed ? `Endorsed (${count})` : busy === "endorse" ? "Endorsing" : `Endorse (${count})`}
           </button>
         ) : (
           <button

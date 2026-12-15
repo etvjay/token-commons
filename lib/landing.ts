@@ -246,11 +246,11 @@ export function predicateOf(
   take: { forecast_spec_json: string | null; horizon_at: string; created_at: string },
 ): LandingTake["predicate"] {
   if (!take.forecast_spec_json) {
-    return { kind: "not_evaluable", summary: "no forecast declared · not_evaluable" };
+    return { kind: "not_evaluable", summary: "no forecast declared (not_evaluable)" };
   }
   const spec = parseJsonColumn<ForecastSpec>(take.forecast_spec_json);
   if (!spec) {
-    return { kind: "not_evaluable", summary: "forecast unreadable · not_evaluable" };
+    return { kind: "not_evaluable", summary: "forecast unreadable (not_evaluable)" };
   }
   const horizon = Date.parse(take.horizon_at);
   const created = Date.parse(take.created_at);
@@ -259,7 +259,7 @@ export function predicateOf(
     : 1;
   const compiled = compileForecast(spec, declaredDays);
   if (!compiled.ok) {
-    return { kind: "not_evaluable", summary: `did not compile · ${compiled.code}` };
+    return { kind: "not_evaluable", summary: `did not compile (${compiled.code})` };
   }
   return { kind: "compiled", summary: compiled.predicate.summary };
 }
@@ -378,7 +378,7 @@ export function settlementView(
     recorded === null
       ? [
           { label: "pot debited", sub: "pool → settlement", value: `-${amountLabel(plan.distribution.totals.pot)}` },
-          { label: "payouts credited · yes side", sub: "pro-rata from the losing side", value: `+${amountLabel(String(payouts))}` },
+          { label: "payouts credited, yes side", sub: "pro-rata from the losing side", value: `+${amountLabel(String(payouts))}` },
           { label: "rake credited", sub: `vault:${vaultName()}`, value: `+${amountLabel(plan.distribution.rake)}` },
           { label: "entry total", sub: "debits + credits", value: amountLabel(String(entryTotal / 1_000_000)) },
         ]
@@ -416,7 +416,7 @@ function recordedRows(d: SettlementDistribution): LandingSettlementRow[] {
   const credits = payouts + Number(d.rake);
   return [
     { label: "pot debited", sub: "pool → settlement", value: `-${amountLabel(d.totals.pot)}` },
-    { label: `payouts credited · ${d.winning_side ?? "no"} side`, sub: "pro-rata from the losing side", value: `+${amountLabel(payouts)}` },
+    { label: `payouts credited, ${d.winning_side ?? "no"} side`, sub: "pro-rata from the losing side", value: `+${amountLabel(payouts)}` },
     { label: "rake credited", sub: `vault:${vaultName()}`, value: `+${amountLabel(d.rake)}` },
     { label: "entry total", sub: "debits + credits", value: amountLabel(credits - Number(d.totals.pot)) },
   ];

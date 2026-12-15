@@ -79,16 +79,18 @@ export function InstrumentCard({
         </p>
       )}
       <p className="cj-src">
-        {series.length >= 2 ? `${series.length} stored closes · ` : ""}
         {quote.fixture ? (
-          <>embedded app fixture · not a provider read · {capturedLabel}</>
+          <>
+            {series.length >= 2 ? `${series.length} stored closes from the ` : ""}embedded app fixture, not
+            a provider read, captured {capturedLabel}.
+          </>
         ) : (
           <>
             Data provided by{" "}
             <a href="https://www.coingecko.com" target="_blank" rel="noreferrer noopener">
               CoinGecko
-            </a>{" "}
-            · {capturedLabel}
+            </a>
+            {series.length >= 2 ? `, ${series.length} stored closes` : ""}, read {capturedLabel}.
           </>
         )}
       </p>

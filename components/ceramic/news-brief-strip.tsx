@@ -30,9 +30,8 @@ export function NewsBriefStrip({
   return (
     <article className="cj-card cjbr-brief">
       <div className="cjbr-head">
-        <span className="cj-eyebrow">Brief</span>
         <span className="cjbr-window">
-          covers {brief.windowLabel} · written {brief.writtenLabel}
+          Written {brief.writtenLabel} over {brief.windowLabel}
         </span>
       </div>
       <p className="cjbr-body">{brief.body}</p>
@@ -44,7 +43,7 @@ export function NewsBriefStrip({
               {source.title}
             </a>
             <span className="cjbr-src-meta">
-              {source.publisher} · {source.publishedLabel}
+              {source.publisher}, {source.publishedLabel}
             </span>
             {source.reason ? <span className="cjbr-why">{source.reason}</span> : null}
           </li>

@@ -560,15 +560,12 @@ body:has(.ceramic) {
   margin-top: 32px;
   flex-wrap: wrap;
 }
-.ceramic .cj-hero-sub {
-  display: flex;
-  gap: 22px;
-  margin-top: 30px;
-  font-family: var(--mono);
-  font-size: 9.5px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--ink-3);
+.ceramic .cj-hero-note {
+  margin-top: 26px;
+  max-width: 46ch;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
 }
 
 /* The stage: a fixed 700×470 miniature of the real feed, scaled to fit the
@@ -1034,37 +1031,14 @@ body:has(.ceramic) {
 }
 
 /* ---- facts strip: open rules, no surface -------------------------------- */
-.ceramic .cj-facts {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  margin-top: 64px;
-  border-top: 1px solid rgba(16, 24, 40, 0.13);
-  border-bottom: 1px solid rgba(16, 24, 40, 0.13);
-}
-.ceramic .cj-facts .cj-f {
-  padding: 26px 34px 28px 0;
-  display: flex;
-  gap: 18px;
-  align-items: flex-start;
-}
-.ceramic .cj-facts .cj-f + .cj-f {
-  padding-left: 34px;
-  border-left: 1px solid rgba(16, 24, 40, 0.1);
-}
-.ceramic .cj-facts .cj-n {
-  font-family: var(--serif);
-  font-size: 34px;
-  letter-spacing: -0.03em;
-  line-height: 1;
-  flex: 0 0 auto;
-  font-variant-numeric: tabular-nums;
-}
-.ceramic .cj-facts .cj-x {
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--ink-2);
-  max-width: 32ch;
-  padding-top: 2px;
+.ceramic .cj-hero-facts {
+  margin-top: 54px;
+  max-width: 72ch;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.9;
+  letter-spacing: 0.01em;
+  color: var(--ink-3);
 }
 
 /* ---- ticker ------------------------------------------------------------- */
@@ -1262,11 +1236,25 @@ body:has(.ceramic) {
   display: flex;
   flex-direction: column;
 }
+/* The card's caption: symbol, stance and horizon as one sentence, not a badge row. */
 .ceramic .cj-claim .cj-meta {
-  display: flex;
-  align-items: center;
-  gap: 11px;
   padding: 22px 24px 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  color: var(--ink-3);
+}
+.ceramic .cj-claim .cj-meta .cj-stance {
+  display: inline;
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--ink);
+}
+.ceramic .cj-claim .cj-meta .cj-dot {
+  display: inline-block;
+  vertical-align: 1px;
+  margin: 0 2px 0 1px;
 }
 .ceramic .cj-sym {
   font-family: var(--mono);
@@ -1353,23 +1341,14 @@ body:has(.ceramic) {
   color: var(--ink-3);
 }
 .ceramic .cj-claim .cj-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  /* At 390 the counts and the notional chip do not fit on one line, and without
-     this the chip wedged itself between `challenge` and `fork`, leaving `fork 0`
-     alone on a second row. The chip now drops to its own row instead. */
-  flex-wrap: wrap;
-  row-gap: 10px;
   margin: 17px 24px 0;
-  padding: 14px 0 22px;
-  border-top: 1px solid var(--hair-2);
+  padding: 14px 0 6px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.7;
+  color: var(--ink-3);
 }
 .ceramic .cj-counts {
-  display: flex;
-  gap: 15px;
-  flex-wrap: wrap;
   font-family: var(--mono);
   font-size: 10.5px;
   color: var(--ink-3);
@@ -1758,10 +1737,11 @@ body:has(.ceramic) {
 }
 .ceramic .cj-bfig .cj-who {
   font-family: var(--mono);
-  font-size: 9px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+  text-transform: none;
   color: var(--ink-3);
+  margin-bottom: 6px;
 }
 .ceramic .cj-bfig .cj-nm2 {
   font-family: var(--serif);
@@ -1997,33 +1977,29 @@ body:has(.ceramic) {
   text-transform: none;
 }
 
-/* ---- method: ruled rows, no surface ------------------------------------ */
+/* ---- method: two columns, separated by space rather than rules --------- */
 .ceramic .cj-method {
-  margin-top: 10px;
+  margin-top: 6px;
 }
 .ceramic .cj-method-row {
   display: grid;
-  grid-template-columns: 88px 0.85fr 1fr;
-  gap: 40px;
-  padding: 30px 0;
-  border-top: 1px solid rgba(16, 24, 40, 0.13);
+  grid-template-columns: 0.9fr 1.1fr;
+  gap: 48px;
+  padding: 24px 0;
   align-items: baseline;
 }
-.ceramic .cj-method-row .cj-n {
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  color: var(--ink-3);
+.ceramic .cj-method-row:first-child {
+  padding-top: 12px;
 }
 .ceramic .cj-method-row h3 {
-  font-size: 27px;
+  font-size: 24px;
   letter-spacing: -0.02em;
 }
 .ceramic .cj-method-row p {
-  font-size: 14px;
-  line-height: 1.64;
+  font-size: 16px;
+  line-height: 1.62;
   color: var(--ink-2);
-  max-width: 44ch;
+  max-width: 58ch;
 }
 .ceramic .cj-pred {
   font-family: var(--mono);
@@ -2771,12 +2747,19 @@ body:has(.ceramic) {
   justify-content: space-between;
   gap: 8px 28px;
 }
+/* The provenance line used to be set in tracked capitals because it was four
+   dot separated fragments. It reads as a sentence now, so it is set as one:
+   capitalising a sentence in this position is the eyebrow by another route. */
 .ceramic .cja-prov-facts {
-  font-size: 9.5px;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+  text-transform: none;
   color: var(--ink-3);
-  line-height: 1.9;
+  line-height: 1.8;
+  max-width: 74ch;
+}
+.ceramic .cja-prov-facts .cja-mono {
+  letter-spacing: 0;
 }
 .ceramic .cja-dot {
   color: var(--ink-4);
@@ -4426,7 +4409,7 @@ a.cjt-row-head:hover {
 
 .ceramic .cjtk-tag-link {
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 13px;
   letter-spacing: 0.04em;
   color: var(--ink-2);
   border-bottom: 1px solid rgba(16, 24, 40, 0.18);
@@ -4442,15 +4425,16 @@ a.cjt-row-head:hover {
   max-width: 74ch;
 }
 
+/* The byline was a flex row of separated fragments, which is why it read as a
+   badge row and wrapped between the fragments. It is one sentence now, so it
+   flows as one. */
 .ceramic .cjtk-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
   margin-top: 16px;
+  max-width: 74ch;
   font-family: var(--mono);
-  font-size: 10.5px;
-  letter-spacing: 0.04em;
+  font-size: 11.5px;
+  line-height: 1.85;
+  letter-spacing: 0.01em;
   color: var(--ink-3);
 }
 
@@ -8939,4 +8923,156 @@ a.cjt-row-head:hover {
   .ceramic .cjq-chip {
     transition: none;
   }
+}
+
+/* ---- named disclosure ---------------------------------------------------
+   Native <details>: no JavaScript, and the contents stay in the HTML a request
+   returns, so a reader who never opens it still gets the text. The summary
+   states what is behind it rather than saying "More". */
+.ceramic .cja-disclosure {
+  margin-top: 72px;
+}
+.ceramic .cja-disclosure-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding: 18px 0;
+  cursor: pointer;
+  list-style: none;
+  font-family: var(--serif);
+  font-size: 24px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.ceramic .cja-disclosure-summary::-webkit-details-marker {
+  display: none;
+}
+.ceramic .cja-disclosure-label {
+  white-space: nowrap;
+}
+.ceramic .cja-disclosure-count {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  letter-spacing: 0.01em;
+  color: var(--ink-3);
+  max-width: 56ch;
+}
+.ceramic .cja-disclosure-sign {
+  margin-left: auto;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  border-bottom: 1.5px solid var(--ink);
+  border-right: 1.5px solid var(--ink);
+  transform: rotate(45deg) translateY(-4px);
+  transition: transform 200ms ease;
+}
+.ceramic .cja-disclosure[open] .cja-disclosure-sign {
+  transform: rotate(225deg) translateY(-4px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ceramic .cja-disclosure-sign {
+    transition: none;
+  }
+}
+.ceramic .cja-disclosure-body > .cjt-sec:first-child,
+.ceramic .cja-disclosure-body > section:first-child {
+  margin-top: 8px;
+}
+@media (max-width: 760px) {
+  .ceramic .cja-disclosure-summary {
+    flex-wrap: wrap;
+    font-size: 20px;
+  }
+  .ceramic .cja-disclosure-label {
+    white-space: normal;
+  }
+}
+
+/* ---- caption ladder ------------------------------------------------------
+   The page had fourteen sizes between 6.5px and 10.5px doing the same job:
+   saying a small true thing under a figure. That is why it read as noise. Every
+   caption on a content surface now uses one of two sizes, 11px for a label and
+   12px for a sentence, and nothing below 11px is text a reader has to read.
+
+   The mock app window in the landing hero is the one exception: it is an
+   illustration of a UI at a fraction of its size, marked aria-hidden, and
+   scaling its type up would break the illusion the material depends on. */
+.ceramic :is(
+  .cja-prov-facts, .cja-attr, .cja-clock, .cja-clock-lbl, .cja-kind, .cja-addr,
+  .cja-rowfoot, .cja-absent, .cja-record-k, .cja-record-foot, .cja-entry-foot,
+  .cja-sorts-label, .cja-searchline, .cja-void-foot, .cja-rail-note, .cja-rail-foot,
+  .cjt-src, .cjt-note, .cjt-row-src, .cjt-kind, .cjt-tag, .cjt-author, .cjt-eval-k,
+  .cjt-notional-label, .cjt-pool-k, .cjt-pool-foot, .cjt-fig-clock,
+  .cjt-disc-meta, .cjt-disc-reply-k, .cjt-next-absent, .cjt-conv-key, .cjt-wrapper-note,
+  .cjtk-meta, .cjtk-note, .cjtk-mono-note, .cjtk-sub-k, .cjtk-count, .cjtk-eval-k,
+  .cjtk-obs-caption, .cjtk-disc-meta, .cjtk-reply-k, .cjtk-fork-meta, .cjtk-lineage-k,
+  .cjtk-side-type, .cjtk-hidden-k, .cjtk-tag-link,
+  .cj-src, .cj-feednote, .cj-tag, .cjd-tag,
+  .cjf-meta, .cjf-detail, .cjf-tail, .cjf-agent,
+  .cjq-eyebrow, .cjq-stance-label, .cjq-field-label, .cjq-supplied-head
+) {
+  font-size: 11.5px;
+}
+.ceramic :is(.cjt-note, .cja-rowfoot, .cjtk-note, .cjf-tail, .cj-feednote) {
+  font-size: 12px;
+  line-height: 1.75;
+}
+.ceramic .cj-claim .cj-foot,
+.ceramic .cj-counts,
+.ceramic .cj-stance,
+.ceramic .cja-stat span,
+.ceramic .cjt-fig-k,
+.ceramic .cj-kv .cj-k,
+.ceramic .cjtk-kv .cj-k,
+.ceramic .cja-rowhead {
+  font-size: 11px;
+}
+
+/* Prose keeps a readable measure. Nothing a reader settles into runs past
+   about 70 characters, and nothing drops under 45. */
+.ceramic .cj-lede,
+.ceramic .cjt-conv-lede,
+.ceramic .cjtk-lede,
+.ceramic .cj-product-copy p,
+.ceramic .cj-basis-copy p,
+.ceramic .cj-copy p,
+.ceramic .cja-title .cj-lede {
+  max-width: 64ch;
+}
+.ceramic .cjt-sec .cj-sechead .cj-l,
+.ceramic .cj-sechead .cj-l {
+  max-width: 68ch;
+}
+
+/* ---- one body size -------------------------------------------------------
+   Prose was set at five sizes between 13 and 16.5 depending on which block it
+   was in: paragraphs at 13, ledes at 16.5, the interior title lede at 15.5.
+   Everything a reader settles into is now 16px, and form fields are 16px so a
+   phone does not zoom when one is focused. */
+.ceramic .cj-lede,
+.ceramic .cja-title .cj-lede,
+.ceramic .cjt-void p,
+.ceramic .cjt-absentline,
+.ceramic .cjt-profile-text,
+.ceramic .cjt-table td,
+.ceramic .cjt-fact dd,
+.ceramic .cj-product-copy,
+.ceramic .cjc-lede,
+.ceramic .cjtk-hidden-body,
+.ceramic .cjs-empty-say,
+.ceramic .cjv-take-gone {
+  font-size: 16px;
+  line-height: 1.65;
+}
+.ceramic .cjtk-kv .cj-v,
+.ceramic .cjt-row-head,
+.ceramic .cjm-take,
+.ceramic .cjs-hit-title {
+  font-size: 15px;
+}
+.ceramic :is(.cjtk-input, .cjo-input, .cjp-input, .cjag-field textarea, .cjq-textarea) {
+  font-size: 16px;
 }

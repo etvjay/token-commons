@@ -40,9 +40,6 @@ export function LandingNav() {
           <a href="#method">Verdicts</a>
         </div>
         <div className="cj-navright">
-          <a className="cj-signin" href="#method">
-            Read the method
-          </a>
           <a className="cj-btn cj-btn-primary" href="/tokens">
             Open the feed
           </a>

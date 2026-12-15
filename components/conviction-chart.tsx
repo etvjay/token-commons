@@ -180,7 +180,7 @@ export function ConvictionChart({
         </defs>
 
         <text x={PAD_LEFT} y={PANEL_A.top - 7} fontSize="8.5" letterSpacing="0.12em" fill={INK_3}>
-          INDEXED · 100 AT FIRST OBSERVATION · LOG
+          Indexed, 100 at each series’ first observation, log scale
         </text>
 
         {/* One hairline at 100, the only grid line the scale needs: every other
@@ -385,7 +385,6 @@ function Header({ model, hrefFor }: { model?: ConvictionChartModel; hrefFor?: Co
   return (
     <div className="cjt-conv-head">
       <div className="cjt-conv-head-l">
-        <p className="cj-eyebrow">The argument against the market</p>
         <h2 id="conviction-title" className="cjt-conv-h">
           Engagement against price
         </h2>
@@ -525,9 +524,9 @@ function Caption({ model, summary }: { model: ConvictionChartModel; summary: str
   return (
     <div className="cjt-conv-foot">
       <p className="cjt-src">
-        Window: {model.window.label} · from {model.window.startIso} (UTC) · {model.window.days}{" "}
-        UTC {model.window.days === 1 ? "day" : "days"}
-        {model.empty ? "." : " · log scale, 100 = each series' first observation here."}
+        Window: {model.window.label}, from {model.window.startIso} (UTC), {model.window.days} UTC{" "}
+        {model.window.days === 1 ? "day" : "days"}
+        {model.empty ? "." : ", log scale where 100 is each series' first observation."}
         {model.window.truncatedToHistory ? " The window is as long as this token's history." : ""}
       </p>
       {model.price && model.price.breaks > 0 ? (

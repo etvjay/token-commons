@@ -125,9 +125,6 @@ export function TakePool({ view }: { view: TakePoolView }) {
     <section id="pool" className="card flex flex-col gap-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-[13px] font-semibold text-ink-100">Notional pool</h2>
-        <span className="text-[11px] text-ink-500">
-          two sides · one claim · a ledger, not a wallet
-        </span>
       </div>
 
       <p className="rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11.5px] leading-relaxed text-amber-200/90">
@@ -151,14 +148,14 @@ export function TakePool({ view }: { view: TakePoolView }) {
               {s.depositCount === 0
                 ? "no stakes yet"
                 : `${s.depositCount} ${s.depositCount === 1 ? "stake" : "stakes"}`}
-              {s.potSharePct === null ? "" : ` · ${s.potSharePct}% of the pot`}
+              {s.potSharePct === null ? "" : `, ${s.potSharePct}% of the pot`}
             </span>
           </div>
         ))}
       </div>
 
       <div className="flex flex-wrap items-end justify-between gap-3 border-y border-ink-800 py-2.5">
-        <FigureBlock label="Pot · both sides" figure={view.pot} />
+        <FigureBlock label="Pot across both sides" figure={view.pot} />
         <div className="flex flex-col items-end gap-1">
           {closed ? (
             <Badge tone="amber">deposits closed</Badge>
@@ -167,8 +164,8 @@ export function TakePool({ view }: { view: TakePoolView }) {
           )}
           <span className="tnum text-right text-[11px] text-ink-500">
             {closed
-              ? `closed ${isoDate(view.cutoff.at)} · ${view.cutoff.windowHours}h before the horizon`
-              : `closes ${isoDate(view.cutoff.at)} · ${countdown(view.cutoff.at)}`}
+              ? `closed ${isoDate(view.cutoff.at)}, ${view.cutoff.windowHours}h before the horizon`
+              : `closes ${isoDate(view.cutoff.at)}, ${countdown(view.cutoff.at)}`}
           </span>
         </div>
       </div>
@@ -259,7 +256,7 @@ export function TakePool({ view }: { view: TakePoolView }) {
               <div key={p.side} className="flex flex-wrap items-center justify-between gap-2">
                 <NotionalAmount figure={p.deposited} size="sm" />
                 <span className="tnum text-[11px] text-ink-500">
-                  {p.side} · {p.sideSharePct}% of that side · {p.potSharePct}% of the pot ·{" "}
+                  {p.side}, {p.sideSharePct}% of that side, {p.potSharePct}% of the pot,{" "}
                   {p.depositCount} {p.depositCount === 1 ? "stake" : "stakes"}
                 </span>
               </div>
@@ -337,7 +334,7 @@ export function TakePool({ view }: { view: TakePoolView }) {
               a promise of arithmetic, not a balance.
             </p>
             <p className="text-[11.5px] leading-relaxed text-ink-400">
-              Settles {isoDate(settlement.settlesAt)} · {countdown(settlement.settlesAt ?? "")}: the
+              Settles {isoDate(settlement.settlesAt)}, {countdown(settlement.settlesAt ?? "")}: the
               end of the 72h dispute window, when the verdict is read again and the distribution is
               written.
             </p>

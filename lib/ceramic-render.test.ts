@@ -537,7 +537,10 @@ test("the page a reader gets carries no em dash, with a database and without one
 
   for (const [name, view] of views) {
     const html = render(view);
-    assert.ok(html.length > 15_000, `the ${name} page rendered ${html.length} characters, which is not a page`);
+    // The floor catches a page that failed to render, not a page that was cut:
+    // the empty state is the smallest this page gets, and it is still every
+    // section, the nav and the footer.
+    assert.ok(html.length > 11_000, `the ${name} page rendered ${html.length} characters, which is not a page`);
     assert.match(html, /Every token keeps the arguments about it on the record/, name);
     const hits = [...html.matchAll(/.{0,32}\u2014.{0,32}/g)].map((m) => m[0].trim());
     assert.deepEqual(hits, [], `em dash on the page ${name}: ${hits.join(" | ")}`);

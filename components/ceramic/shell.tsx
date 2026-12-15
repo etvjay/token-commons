@@ -98,15 +98,11 @@ export function Shell({
                   <span className="cj-s">{take.symbol}</span>
                   <span className="cj-t">{take.title}</span>
                 </div>
-                <div className="cj-r">
-                  {pad2(take.endorse)} · {pad2(take.challenge)} · {pad2(take.fork)}
-                </div>
+                <div className="cj-r">{pad2(take.endorse)} endorsements</div>
               </div>
             ))}
           </div>
-          <p className="cj-shell-note">
-            endorse · challenge · fork · every figure read {capturedLabel}
-          </p>
+          <p className="cj-shell-note">every figure read {capturedLabel}</p>
         </div>
       </div>
     </div>
@@ -166,7 +162,7 @@ export function DarkObject({
     const yesWidth = Math.round((pot.yes / pot.total) * 100);
     return (
       <div className="cj-dark cj-float-a">
-        <div className="cj-k">Notional pot · tc-pool-1</div>
+        <div className="cj-k">Notional pot</div>
         <div className="cj-v">
           {amountLabel(pot.total)}
           <span>USDC</span>
@@ -190,7 +186,7 @@ export function DarkObject({
     return (
       <div className="cj-dark cj-float-a">
         <div className="cj-k">
-          {basis.underlying} wrapper basis · {a.symbol} / {b.symbol}
+          {a.symbol} against {b.symbol}
         </div>
         <div className="cj-v">
           {gapPct >= 0 ? "+" : "−"}
@@ -205,14 +201,14 @@ export function DarkObject({
           <span>{a.symbol} {priceLabel(a.priceUsd)}</span>
           <span>{b.symbol} {priceLabel(b.priceUsd)}</span>
         </div>
-        <div className="cj-tagline">a basis between two issuers · not a share price</div>
+        <div className="cj-tagline">a basis is not a share price</div>
       </div>
     );
   }
 
   return (
     <div className="cj-dark cj-float-a">
-      <div className="cj-k">Notional pot · tc-pool-1</div>
+      <div className="cj-k">Notional pot</div>
       <div className="cj-v" style={{ fontSize: 22 }}>
         no figure readable
       </div>
@@ -247,7 +243,7 @@ export function FloatingInstrument({
       </div>
       <div className={`cj-d ${move === null ? "" : move >= 0 ? "cj-up" : "cj-down"}`}>
         {move === null ? "no 24 h move" : `${move >= 0 ? "+" : ""}${move.toFixed(2)}%`}
-        {week === null ? "" : ` · 7 d ${week >= 0 ? "+" : ""}${week.toFixed(2)}%`}
+        {week === null ? "" : `, 7 d ${week >= 0 ? "+" : ""}${week.toFixed(2)}%`}
       </div>
       {series.length >= 2 ? <Spark series={series} width={210} height={44} id={sparkId} /> : null}
     </div>

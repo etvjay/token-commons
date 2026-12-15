@@ -45,16 +45,10 @@ export function ClaimCard({
 
   return (
     <article className={articleClass}>
-      <div className="cj-meta">
-        <span className="cj-sym">{take.symbol}</span>
-        <span className="cj-stance">
-          <i className={stance.dot} aria-hidden="true" />
-          {stance.word}
-        </span>
-        <span className="cj-pill" style={{ marginLeft: "auto" }}>
-          {take.horizonLabel}
-        </span>
-      </div>
+      <p className="cj-meta">
+        {take.symbol}, <span className="cj-stance">{stance.word.toLowerCase()}</span>{" "}
+        <i className={stance.dot} aria-hidden="true" /> {take.horizonLabel}
+      </p>
 
       <h3 className="cj-title">
         <a href={`/take/${take.id}`}>{take.title}</a>
@@ -71,22 +65,11 @@ export function ClaimCard({
         ) : null}
       </div>
 
-      <div className="cj-foot">
-        <div className="cj-counts">
-          <span>
-            endorse <b>{take.endorse}</b>
-          </span>
-          <span>
-            challenge <b>{take.challenge}</b>
-          </span>
-          <span>
-            fork <b>{take.fork}</b>
-          </span>
-        </div>
-        {take.notionalPot === null ? null : (
-          <span className="cj-poolchip">{take.notionalPot} notional</span>
-        )}
-      </div>
+      <p className="cj-foot">
+        {take.endorse} {take.endorse === 1 ? "endorsement" : "endorsements"}, {take.challenge}{" "}
+        {take.challenge === 1 ? "challenge" : "challenges"}, {take.fork} {take.fork === 1 ? "fork" : "forks"}
+        {take.notionalPot === null ? "" : `, ${take.notionalPot} notional`}.
+      </p>
 
       {take.notionalPot === null ? null : (
         <p
@@ -104,13 +87,7 @@ export function ClaimCard({
 
       <div className="cj-actions">
         <a className="cj-b-s cj-primary" href={`/take/${take.id}`}>
-          Read
-        </a>
-        <a className="cj-b-s" href={`/take/${take.id}`}>
-          Challenge
-        </a>
-        <a className="cj-b-s" href={`/take/${take.id}`}>
-          Fork
+          Read the Take
         </a>
       </div>
       <div className="cj-claim-spacer" />

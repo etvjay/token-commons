@@ -28,7 +28,6 @@ export function ModerationBody({
   return (
     <div className="cjt cjmod">
       <header className="cjtk-head">
-        <p className="cj-eyebrow">Moderation</p>
         <h1>The queue</h1>
         <p className="cj-lede">
           Every item here has been reported. A report is a claim, not a verdict: nothing on this page

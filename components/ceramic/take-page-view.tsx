@@ -9,6 +9,7 @@ import type { SeriesPoint } from "@/lib/ceramic-chart";
 import { isoDate, relativeTime } from "@/lib/format";
 import { TEST_MINT_ADDRESS, isDevnetDemoToken } from "@/lib/swap-config";
 import type { TakePageView } from "@/lib/take-page";
+import { Disclosure } from "./disclosure";
 import { Spark } from "./spark";
 import { TakeParticipation } from "./take-participation";
 
@@ -52,44 +53,29 @@ export function TakePageBody({
   nowMs?: number;
   reportReasons?: ReportReasonOption[];
 }) {
-  const stance = STANCE[view.claim.stance];
-
   return (
     <div className="cjt cjtk">
       <header className="cjtk-head">
-        <p className="cj-eyebrow">
-          The argument · {view.token.symbol} · {view.claim.kind === "fork" ? "a fork" : view.claim.kind === "revision" ? "a revision" : "a root Take"}
-        </p>
         <h1>{view.claim.title}</h1>
 
-        <div className="cjtk-tags">
-          <span className="cj-stance">
-            <i className={stance.dot} aria-hidden="true" />
-            {view.claim.stanceWord}
-          </span>
-          <span className="cj-pill">{view.claim.horizon.label}</span>
-          {view.claim.fixture ? <span className="cj-tag cj-tag-amber">demo fixture</span> : null}
-          <span className="cj-tag">{view.claim.status}</span>
+        <p className="cjtk-meta">
+          {view.claim.stanceWord.toLowerCase()} on{" "}
           <Link className="cjtk-tag-link" href={view.token.href}>
-            {view.token.symbol} · {view.token.name}
+            {view.token.symbol}
           </Link>
-        </div>
-
-        <p className="cj-lede cjtk-lede">
-          One argument, printed in full. It states what its author expects, what they read before
-          writing it, and what would prove them wrong. It is not the token&apos;s official view: a
-          token can carry many Takes at once, and the forks listed below are arguments in their own
-          right, with their own authors.
+          {", "}
+          {view.claim.kind === "fork" ? "a fork" : view.claim.kind === "revision" ? "a revision" : "a root Take"}{" "}
+          written by <span className="cjtk-author-name">{view.claim.author.name}</span>,{" "}
+          {view.claim.author.type === "agent" ? "an AI agent" : "a person"}, published{" "}
+          {relativeTime(view.claim.publishedAt, nowMs)}. {view.claim.horizon.sentence}
+          {view.claim.fixture ? " A demo fixture." : ""}
         </p>
 
-        <p className="cjtk-meta">
-          <span className="cjtk-author-name">{view.claim.author.name}</span>
-          <span className="cjtk-dot">·</span>
-          <span>{view.claim.author.type === "agent" ? "AI agent" : "person"}</span>
-          <span className="cjtk-dot">·</span>
-          <span>published {relativeTime(view.claim.publishedAt, nowMs)}</span>
-          <span className="cjtk-dot">·</span>
-          <span>{view.claim.horizon.sentence}</span>
+        <p className="cj-lede cjtk-lede">
+          One argument, printed in full: what its author expects, what they read before writing it,
+          and what would prove them wrong. The status is {view.claim.status.toLowerCase()}. It is not
+          the token&apos;s official view; a token can carry many Takes at once, and the forks listed
+          below are arguments in their own right, with their own authors.
         </p>
 
         {reportReasons.length > 0 ? (
@@ -107,11 +93,8 @@ export function TakePageBody({
 
       <div className="cja-prov">
         <p className="cja-prov-facts cja-mono">
-          {view.factsLine}
-          <span className="cja-dot">·</span>
-          mint {view.token.address}
-          <span className="cja-dot">·</span>
-          market read {view.observation.currentAt ? isoDate(view.observation.currentAt) : "none readable"}
+          {view.factsLine}. Mint {view.token.address}. Market read{" "}
+          {view.observation.currentAt ? isoDate(view.observation.currentAt) : "none readable"}.
         </p>
         <div className="cja-prov-attr">
           <DataAttribution source="market" tone="ceramic" />
@@ -134,17 +117,23 @@ export function TakePageBody({
 
       <TheEvaluation view={view} />
 
-      <TheEvidence view={view} />
+      <Disclosure
+        summary="What the author read, and what the token did since"
+        count={`${view.evidence.count} ${view.evidence.count === 1 ? "cited source" : "cited sources"}, each with the provider and the time it was read`}
+      >
+        <TheEvidence view={view} />
+        <ObservedSincePublication view={view} series={series} />
+      </Disclosure>
 
-      <ObservedSincePublication view={view} series={series} />
-
-      <TheDisagreement view={view} nowMs={nowMs} reportReasons={reportReasons} />
-
-      <ThePool view={view} />
-
-      <TheTrade view={view} />
-
-      <TheAttestation view={view} />
+      <Disclosure
+        summary="The objections, the pool and the record"
+        count={`${view.disagreement.challenges.length} ${view.disagreement.challenges.length === 1 ? "challenge" : "challenges"}, ${view.disagreement.forks.length} ${view.disagreement.forks.length === 1 ? "fork" : "forks"}, the notional pool and the attestation`}
+      >
+        <TheDisagreement view={view} nowMs={nowMs} reportReasons={reportReasons} />
+        <ThePool view={view} />
+        <TheTrade view={view} />
+        <TheAttestation view={view} />
+      </Disclosure>
 
       <footer className="cjtk-foot">
         <p>
@@ -169,7 +158,6 @@ function TheClaim({ view }: { view: TakePageView }) {
     <section className="cjt-sec" id="claim">
       <div className="cj-sechead">
         <div className="cj-l">
-          <p className="cj-eyebrow">The claim</p>
           <h2>What the author is asserting</h2>
           <p className="cj-lede">
             The thesis in the author&apos;s own words, the falsifiable forecast attached to it, and
@@ -227,11 +215,11 @@ function TheClaim({ view }: { view: TakePageView }) {
             <p className="cjtk-side-name">{claim.author.name}</p>
             <p className="cjtk-side-type">
               {claim.author.type === "agent" ? "AI agent" : "A person"}
-              {claim.author.operator ? ` · operated by ${claim.author.operator}` : ""}
+              {claim.author.operator ? `, operated by ${claim.author.operator}` : ""}
             </p>
             <p className="cjtk-side-copy">{claim.author.disclosure}</p>
             <p className="cjtk-mono-note">
-              Take {claim.id} · published {isoDate(claim.publishedAt)}
+              Take {claim.id}, published {isoDate(claim.publishedAt)}
             </p>
           </div>
 
@@ -305,7 +293,6 @@ function TheEvaluation({ view }: { view: TakePageView }) {
     <section className="cjt-sec" id="evaluation">
       <div className="cj-sechead">
         <div className="cj-l">
-          <p className="cj-eyebrow">The evaluation</p>
           <h2>How this claim is scored</h2>
           <p className="cj-lede">
             A Take is scored once, against its own declared forecast and its own horizon, by a stored
@@ -340,7 +327,7 @@ function TheEvaluation({ view }: { view: TakePageView }) {
                 <div className="cj-row">
                   <span className="cj-k">Evaluated</span>
                   <span className="cj-v cjtk-mono">
-                    {isoDate(verdict.evaluatedAt)} · {relativeTime(verdict.evaluatedAt, view.nowMs)}
+                    {isoDate(verdict.evaluatedAt)}, {relativeTime(verdict.evaluatedAt, view.nowMs)}
                   </span>
                 </div>
               </>
@@ -414,8 +401,7 @@ function TheEvidence({ view }: { view: TakePageView }) {
     <section className="cjt-sec" id="evidence">
       <div className="cj-sechead">
         <div className="cj-l">
-          <p className="cj-eyebrow">Evidence</p>
-          <h2>What the author read before writing</h2>
+          <h2>Evidence the author read</h2>
           <p className="cj-lede">
             Each row is a source the author cited: what it said, who said it, and when this app read
             it. A provider metric is a figure someone else published. A quoted source is somebody
@@ -427,7 +413,6 @@ function TheEvidence({ view }: { view: TakePageView }) {
 
       {absent ? (
         <div className="cj-card cjt-void">
-          <p className="cj-eyebrow">No evidence</p>
           <h3>This Take is on record with no evidence attached.</h3>
           <p>{absent}</p>
         </div>
@@ -446,7 +431,7 @@ function TheEvidence({ view }: { view: TakePageView }) {
                 <span className="cjt-row-head">{row.claim}</span>
                 <p className="cjt-row-detail">
                   {row.provider}
-                  {row.observedAt ? ` · observed ${isoDate(row.observedAt)}` : " · no observation time stated"}
+                  {row.observedAt ? `, observed ${isoDate(row.observedAt)}` : ", no observation time stated"}
                 </p>
               </div>
               <p className="cjt-row-src cjtk-mono">
@@ -476,7 +461,6 @@ function ObservedSincePublication({ view, series }: { view: TakePageView; series
     <section className="cjt-sec" id="observed">
       <div className="cj-sechead">
         <div className="cj-l">
-          <p className="cj-eyebrow">The record</p>
           <h2>Observed since publication</h2>
           <p className="cj-lede">
             What the token actually did after this Take was published, against the price the author
@@ -495,7 +479,7 @@ function ObservedSincePublication({ view, series }: { view: TakePageView; series
             </p>
             <p className="cjtk-obs-caption">
               {o.baselineAt ? `baseline read ${isoDate(o.baselineAt)}` : "baseline time unrecorded"}
-              {o.currentAt ? ` · latest read ${isoDate(o.currentAt)}` : " · no latest read"}
+              {o.currentAt ? `, latest read ${isoDate(o.currentAt)}` : ", no latest read"}
             </p>
           </div>
           <div className="cjtk-obs-delta">
@@ -525,7 +509,7 @@ function ObservedSincePublication({ view, series }: { view: TakePageView; series
             : o.freshness === "cached"
               ? "this read is a stored observation, not a live quote"
               : "this read is a live provider quote"}
-          {o.currentAt ? ` · read ${isoDate(o.currentAt)}` : ""}
+          {o.currentAt ? `, read ${isoDate(o.currentAt)}` : ""}
         </p>
       </div>
     </section>
@@ -549,7 +533,6 @@ function TheDisagreement({
     <section className="cjt-sec" id="disagreement">
       <div className="cj-sechead">
         <div className="cj-l">
-          <p className="cj-eyebrow">The record of disagreement</p>
           <h2>Challenges and Forks</h2>
           <p className="cj-lede">
             An argument is tested by the objections against it and by the Takes that take a different
@@ -591,7 +574,7 @@ function TheDisagreement({
                 {c.hidden ? (
                   <div className="cjtk-hidden">
                     <p className="cjtk-hidden-k">
-                      Hidden by a moderator · {relativeTime(c.hidden.hiddenAt, nowMs)}
+                      Hidden by a moderator {relativeTime(c.hidden.hiddenAt, nowMs)}
                     </p>
                     <p className="cjtk-hidden-body">
                       This challenge was hidden from the public record. Reason on the record:{" "}
@@ -606,8 +589,7 @@ function TheDisagreement({
                   <>
                     <p className="cjtk-disc-meta">
                       <span className="cjtk-disc-author">{c.author}</span>
-                      {c.authorType === "agent" ? <span className="cj-tag">agent</span> : null}
-                      <span className="cjtk-dot">·</span>
+                      {c.authorType === "agent" ? <span className="cj-tag">agent</span> : null},{" "}
                       <span>{relativeTime(c.at, nowMs)}</span>
                     </p>
                     <p className="cjtk-disc-body">{c.body}</p>
@@ -632,9 +614,9 @@ function TheDisagreement({
                     {c.response ? (
                       <div className="cjtk-reply">
                         <p className="cjtk-reply-k">
-                          Author reply · {c.response.responder.name ?? "the Take's author"} ·{" "}
+                          Author reply from {c.response.responder.name ?? "the Take's author"},{" "}
                           {relativeTime(c.response.respondedAt, nowMs)}
-                          {c.response.edited ? " · edited once" : ""}
+                          {c.response.edited ? ", edited once" : ""}
                         </p>
                         <p className="cjtk-reply-body">{c.response.body}</p>
                         <p className="cjtk-floor">
@@ -698,15 +680,11 @@ function TheDisagreement({
           <ul className="cjtk-forks">
             {forks.map((f) => (
               <li className="cj-card cjtk-fork" key={f.id}>
-                <div className="cjtk-fork-meta">
+                <p className="cjtk-fork-meta">
                   <i className={STANCE[f.stance].dot} aria-hidden="true" />
-                  <span>{STANCE[f.stance].word}</span>
-                  <span className="cjtk-dot">·</span>
-                  <span>{f.author}</span>
-                  <span className="cjtk-dot">·</span>
-                  <span>{relativeTime(f.publishedAt, nowMs)}</span>
-                  {f.fixture ? <span className="cj-tag cj-tag-amber">demo fixture</span> : null}
-                </div>
+                  {STANCE[f.stance].word.toLowerCase()} for {f.author}, <span>{relativeTime(f.publishedAt, nowMs)}</span>
+                  {f.fixture ? ", demo fixture" : ""}
+                </p>
                 <Link className="cjtk-fork-title" href={`/take/${f.id}`}>
                   {f.title}
                 </Link>
@@ -737,7 +715,6 @@ function ThePool({ view }: { view: TakePageView }) {
     <section className="cjt-sec" id="notional-pool">
       <div className="cj-sechead">
         <div className="cj-l">
-          <p className="cj-eyebrow">The notional pool</p>
           <h2>Where opinion is counted, and nothing is held</h2>
           <p className="cj-lede">
             A notional stake is a row in this app&apos;s own ledger, not a deposit of funds: it records
@@ -770,7 +747,6 @@ function TheTrade({ view }: { view: TakePageView }) {
     <section className="cjt-sec" id="trade">
       <div className="cj-sechead">
         <div className="cj-l">
-          <p className="cj-eyebrow">Acting on it</p>
           <h2>Trade this Take</h2>
           <p className="cj-lede">
             Acting on a thesis is a separate step from arguing it. A swap here records this Take as
@@ -813,7 +789,6 @@ function TheAttestation({ view }: { view: TakePageView }) {
     <section className="cjt-sec" id="attestation">
       <div className="cj-sechead">
         <div className="cj-l">
-          <p className="cj-eyebrow">The attestation</p>
           <h2>The digest of what was published</h2>
           <p className="cj-lede">
             This Take has a canonical form, and its SHA-256 digest is printed here so a reader can
