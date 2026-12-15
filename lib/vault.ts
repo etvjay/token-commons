@@ -2,21 +2,26 @@ import {
   VAULT_ACCOUNT_ID,
   VAULT_LABEL,
   defaultPoolLedgerDeps,
+  storedUnits,
   type PoolLedgerStore,
 } from "./pool-ledger";
 
 /**
- * The Commons vault's ledger balance (#76).
+ * The Commons vault's ledger balance (#76), and what it has stood behind.
  *
  * The rake used to be a number in `pool_settlements.rake_amount` with no account behind
  * it, which read as money withheld from somewhere and accounted nowhere. `settle()` now
- * writes every settlement as postings that sum to zero, and the rake is credited to
- * `vault:commons` like any other line.
+ * writes every settlement as postings that sum to zero: the rake is credited to
+ * `vault:commons` like any other line, and a settlement that owes more than its pot holds
+ * debits it by the difference.
  *
- * This module only reads. It cannot pay out of the vault, lend from it, promise a return
- * or describe it as backing a pool — there is no writer here and nothing to write to. A
- * balance is the sum of the postings made to that account, and the same read proves the
- * ledger balances, so the figure on the page and the invariant are the same query.
+ * So the balance is two kinds of posting read as one account: the rake credited, minus
+ * whatever a shortfall has drawn. The reserve is what is left, and the same read proves the
+ * ledger still balances, so the figure on the page and the invariant are the same query.
+ *
+ * This module only reads. It cannot pay a person out of the vault, lend from it, or promise
+ * a return: the only debit a settlement can write is a shortfall inside a settlement that
+ * is already paying a depositor, and that line is written by `lib/pool-ledger.ts`.
  */
 
 export interface VaultAccount {
@@ -28,30 +33,38 @@ export interface VaultAccount {
 
 export interface VaultContribution {
   takeId: string;
-  /** Base units credited to the vault by that settlement. */
+  /** Signed base units posted to the vault by that settlement: rake positive, a draw negative. */
   units: number;
-  /** When the settlement that credited it was written. */
+  /** When the settlement that posted it was written. */
   creditedAt: string;
+}
+
+export interface VaultDraw {
+  takeId: string;
+  /** Positive magnitude of what the settlement took from the reserve. */
+  units: number;
+  drawnAt: string;
 }
 
 export interface VaultLedger {
   account: VaultAccount;
-  /** Sum of every posting to the vault. Zero until a settlement first takes a rake. */
+  /** Sum of every posting to the vault: the rake credited less every drawing. */
   balanceUnits: number;
-  /** Settlements that credited the vault, newest first. */
+  /** Settlements that posted to the vault, newest first. */
   contributions: VaultContribution[];
+  /** The rake alone, read from the rake lines rather than from the balance. */
+  rakeCreditedUnits: number;
+  /** What shortfalls have taken out of the reserve, as a positive number. */
+  drawnUnits: number;
+  /** Every settlement that drew on the reserve, newest first. */
+  draws: VaultDraw[];
+  /** `rakeCreditedUnits - drawnUnits`: what the balance has to be if every line is accounted for. */
+  expectedBalanceUnits: number;
   /** Sum of every posting in the ledger. Zero when the ledger balances. */
   ledgerTotalUnits: number;
-  /** First and last credit, for "accruing since". Null when the vault is empty. */
+  /** First and last posting to the account, for "accruing since". Null when there is none. */
   firstCreditedAt: string | null;
   lastCreditedAt: string | null;
-}
-
-function unitsOf(value: unknown): number {
-  const text = String(value ?? "0").trim();
-  if (!/^-?\d+$/.test(text)) return 0;
-  const units = Number(text);
-  return Number.isSafeInteger(units) ? units : 0;
 }
 
 async function readAccount(store: PoolLedgerStore): Promise<VaultAccount> {
@@ -70,35 +83,54 @@ async function readAccount(store: PoolLedgerStore): Promise<VaultAccount> {
 }
 
 /**
- * Read the vault: its balance from its own postings, the settlements that put it there,
- * and the ledger-wide total that must be zero.
+ * Read the vault: its balance from its own postings, the settlements that put it there or
+ * drew on it, and the ledger-wide total that must be zero.
  */
 export async function vaultLedger(
   store: PoolLedgerStore = defaultPoolLedgerDeps.store,
 ): Promise<VaultLedger> {
   const account = await readAccount(store);
-  const postings = await store.query<{ settlement_take_id: string; units: unknown; created_at: string | Date }>(
-    `SELECT settlement_take_id, units, created_at
+  const postings = await store.query<{
+    settlement_take_id: string;
+    role: string;
+    units: unknown;
+    created_at: string | Date;
+  }>(
+    `SELECT settlement_take_id, role, units, created_at
        FROM ledger_postings
       WHERE account_id = $1
-      ORDER BY created_at DESC, settlement_take_id DESC`,
+      ORDER BY created_at DESC, settlement_take_id DESC, role ASC`,
     [VAULT_ACCOUNT_ID],
   );
   const total = await store.query<{ total: unknown }>(
     "SELECT COALESCE(SUM(units), 0) AS total FROM ledger_postings",
   );
 
-  const contributions = postings.map((row) => ({
-    takeId: String(row.settlement_take_id),
-    units: unitsOf(row.units),
-    creditedAt: new Date(row.created_at).toISOString(),
-  }));
+  // Two reads of the same account, by role: the rake that came in, and the drawings that
+  // went out. Their difference is the balance, and a page that prints both is a page whose
+  // total can be checked against its parts.
+  let rakeCreditedUnits = 0;
+  const draws: VaultDraw[] = [];
+  const contributions: VaultContribution[] = postings.map((row) => {
+    const takeId = String(row.settlement_take_id);
+    const units = storedUnits(row.units);
+    const creditedAt = new Date(row.created_at).toISOString();
+    const role = String(row.role);
+    if (role === "rake") rakeCreditedUnits += units;
+    if (role === "draw") draws.push({ takeId, units: Math.abs(units), drawnAt: creditedAt });
+    return { takeId, units, creditedAt };
+  });
+  const drawnUnits = draws.reduce((sum, d) => sum + d.units, 0);
 
   return {
     account,
     balanceUnits: contributions.reduce((sum, c) => sum + c.units, 0),
     contributions,
-    ledgerTotalUnits: unitsOf(total[0]?.total),
+    rakeCreditedUnits,
+    drawnUnits,
+    draws,
+    expectedBalanceUnits: rakeCreditedUnits - drawnUnits,
+    ledgerTotalUnits: storedUnits(total[0]?.total),
     firstCreditedAt: contributions.length > 0 ? contributions[contributions.length - 1].creditedAt : null,
     lastCreditedAt: contributions.length > 0 ? contributions[0].creditedAt : null,
   };

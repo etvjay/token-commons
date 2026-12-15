@@ -45,6 +45,7 @@ import { POOL_PROVIDER, insertPoolSnapshots } from "../lib/pools";
 import {
   CAPTURE_PROVIDER,
   STOCK_CAPTURE_FILE,
+  UNDERLYING_BY_SYMBOL,
   capturedSnapshotRows,
   readStockCapture,
 } from "../lib/stock-capture";
@@ -64,20 +65,6 @@ import {
   proseBasketOf,
   type DerivedFigure,
 } from "../lib/seed-timeline";
-
-/**
- * The equity each captured wrapper wraps. Two issuers can wrap the same equity
- * at different prices, and naming the underlying is what lets the page find the
- * sibling wrapper and show the basis between them.
- */
-const UNDERLYING_BY_SYMBOL: Record<string, string> = {
-  NVDAx: "NVDA",
-  NVDAon: "NVDA",
-  TSLAx: "TSLA",
-  GOOGLx: "GOOGL",
-  MSTRx: "MSTR",
-  CRCLx: "CRCL",
-};
 
 /** The one crypto token kept beside the wrappers, as the long-tail contrast. */
 const CRYPTO_CONTRAST = {

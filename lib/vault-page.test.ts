@@ -7,11 +7,16 @@ import { newDb } from "pg-mem";
 import {
   VAULT_ACCOUNT_ID,
   deposit,
+  formatAmount,
   openSettlement,
+  parseAmount,
+  planSettlement,
   poolLedgerStoreForClient,
   settle,
+  type PoolDeposit,
   type PoolLedgerDeps,
   type PoolLedgerStore,
+  type SettlementPlan,
 } from "./pool-ledger";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -35,7 +40,11 @@ import type { EvaluationResult } from "./types";
  *     and the four lines sum to zero;
  *   - a refunded settlement contributes nothing, and the page names it as a
  *     refund rather than printing a zero as if it were a contribution;
- *   - a settlement with no rake posts no vault line at all.
+ *   - a settlement with no rake posts no vault line at all;
+ *   - the reserve is measured against the pots of settlements still to pay, and a gap
+ *     between the two is printed rather than hidden;
+ *   - a shortfall a settlement had to draw from the reserve is a posting the page lists,
+ *     and the balance is still the rake less the drawings.
  *
  * The suite runs the real queries on `pg-mem` by default;
  * `POOL_LEDGER_TEST_DATABASE_URL` runs the same assertions against PostgreSQL.
@@ -202,7 +211,7 @@ test("an empty vault reads zero from its own postings and names the absence", as
     assert.deepEqual(view.contributions, []);
     assert.deepEqual(view.refunds, []);
     assert.equal(view.firstCreditedAt, null, "nothing has credited it, so there is no 'accruing since'");
-    assert.equal(view.balanceMatchesRake, true, "0 read twice is still 0");
+    assert.equal(view.balanceMatchesRoles, true, "0 read twice is still 0");
     assert.equal(view.bookBalances, true);
     assert.equal(view.postingCount, 0);
     assert.equal(view.notional, "notional, no funds are held or transferred");
@@ -262,7 +271,7 @@ test("the balance equals the rake credited, read two different ways", async () =
     assert.equal(view.contributionCount, 2);
     assert.equal(view.balanceUnits, RAKE_18 * 2);
     assert.equal(view.rakeCreditedUnits, RAKE_18 * 2);
-    assert.equal(view.balanceMatchesRake, true);
+    assert.equal(view.balanceMatchesRoles, true);
 
     // The same money as `pool_settlements` stores it: a second, independent read.
     const stored = await h.rows(
@@ -319,7 +328,7 @@ test("a refund still posts a balanced entry, so the book stays at zero", async (
     await settledPool(h, "inconclusive");
     const view = await vaultPageView({ store: h.store, nowMs: Date.parse(SETTLES_AT) });
     assert.equal(view.bookBalances, true);
-    assert.equal(view.balanceMatchesRake, true);
+    assert.equal(view.balanceMatchesRoles, true);
     assert.equal(view.postingCount, 3, "two refund lines and the pot line, and no rake line");
   });
 });
@@ -357,7 +366,7 @@ test("an entry that does not balance is reported as not balancing", async () => 
     assert.equal(view.contributions[0].entryTotalUnits, 120_000_000);
     assert.equal(view.contributions[0].balances, false);
     assert.equal(view.bookBalances, false, "the book stops balancing too, which is the honest read");
-    assert.equal(view.balanceMatchesRake, true, "the vault's own balance is unaffected by a payout line");
+    assert.equal(view.balanceMatchesRoles, true, "the vault's own balance is unaffected by a payout line");
   });
 });
 
@@ -376,24 +385,149 @@ test("every amount on the rendered page carries the notional sentence", async ()
     assert.equal(renderedEmDashes(markup), 0, "no em dash in the rendered page");
     assert.ok(markup.includes("notional USDC"), "amounts name their unit");
     assert.ok(markup.includes(`pool:${view.contributions[0].takeId}`), "the pool is named");
-    assert.ok(markup.includes("the two reads agree"), "the balance check is printed");
+    assert.ok(markup.includes("the rake less the drawings is the balance"), "the balance check is printed");
     assert.ok(markup.includes("zero, because a settlement is a transfer between accounts"));
   });
 });
 
-test("the rendered page says what the vault will never do", async () => {
+test("the rendered page says what the vault does, and what it will never do", async () => {
   await withVault(async (h) => {
     const view = await vaultPageView({ store: h.store, nowMs: Date.parse(SETTLES_AT) });
     const markup = renderToStaticMarkup(createElement(VaultPageBody, { view }));
     for (const sentence of [
+      // The role the owner corrected: it stands behind settlement and covers a shortfall.
+      "It covers a shortfall",
+      "the reserve behind settlement",
+      "the reserve covers them",
+      // The refusals that did not change.
       "It pays nobody",
       "It promises no return",
-      "It backs no stake",
-      "It is not a reserve",
+      "It holds no custody",
+      "no funds are held or transferred",
     ]) {
       assert.ok(markup.includes(sentence), `missing: ${sentence}`);
     }
+    // The old promise is gone, not merely contradicted elsewhere on the page.
+    for (const retired of ["backs no stake", "covers no loss", "It is not a reserve"]) {
+      assert.equal(markup.includes(retired), false, `the page still says: ${retired}`);
+    }
     assert.ok(markup.includes("No settlement has taken a rake"), "the empty state is named");
+    assert.equal(renderedEmDashes(markup), 0);
+  });
+});
+
+/* --------------------------------------------------- the reserve and its cover */
+
+/** A pool whose settlement has opened and will not pay for 72h: what the reserve stands behind. */
+async function pendingPool(h: Harness, verdict: EvaluationResult = "met", yes = "10", no = "90") {
+  h.clock.value = Date.parse(CREATED_AT) + 24 * 3_600_000;
+  const takeId = await h.take(verdict);
+  const winner = await h.account("pending-winner");
+  const loser = await h.account("pending-loser");
+  assert.equal((await deposit({ takeId, accountId: winner, side: "yes", amount: yes }, h.deps)).ok, true);
+  assert.equal((await deposit({ takeId, accountId: loser, side: "no", amount: no }, h.deps)).ok, true);
+  h.clock.value = Date.parse(HORIZON_AT);
+  assert.equal((await openSettlement(takeId, h.deps)).status, "pending");
+  return takeId;
+}
+
+/** A planner that owes `extraUnits` more than the pool collected: the only way to force a shortfall. */
+function overpayingPlan(extraUnits: number) {
+  return (input: { outcome: EvaluationResult; deposits: PoolDeposit[] }): SettlementPlan => {
+    const plan = planSettlement(input);
+    const [first, ...rest] = plan.distribution.payouts;
+    return {
+      ...plan,
+      distribution: {
+        ...plan.distribution,
+        payouts: [{ ...first, payout: formatAmount(parseAmount(first.payout)! + extraUnits) }, ...rest],
+      },
+    };
+  };
+}
+
+test("the reserve is measured against the pots waiting to pay, and a gap is named in words", async () => {
+  await withVault(async (h) => {
+    // One pool owes 100 and no settlement has credited the reserve yet.
+    await pendingPool(h);
+    const uncovered = await vaultPageView({ store: h.store, nowMs: Date.parse(SETTLES_AT) });
+
+    assert.equal(uncovered.obligationCount, 1);
+    assert.equal(uncovered.obligationUnits, POT_100, "the obligation is the whole pot of a pending settlement");
+    assert.equal(uncovered.balanceUnits, 0);
+    assert.equal(uncovered.coversObligations, false, "a zero reserve does not cover 100");
+    assert.equal(uncovered.uncoveredUnits, POT_100, "the gap is the whole obligation");
+    assert.equal(uncovered.obligations[0].pot.value, "100.00");
+
+    const markup = renderToStaticMarkup(createElement(VaultPageBody, { view: uncovered }));
+    assert.ok(markup.includes("the reserve does not cover them"), "the shortfall of cover is said plainly");
+    assert.ok(markup.includes("The pool whose settlement is open and unpaid"), "the obligation is named");
+    assert.equal(renderedEmDashes(markup), 0);
+  });
+});
+
+test("the reserve covers its open obligations once the rake is larger than them", async () => {
+  await withVault(async (h) => {
+    // A settled pool raking 18 against a pending pool of 4: covered, and the page says so.
+    await settledPool(h);
+    await pendingPool(h, "not_met", "2", "2");
+
+    const view = await vaultPageView({ store: h.store, nowMs: Date.parse(SETTLES_AT) });
+    assert.equal(view.balanceUnits, RAKE_18);
+    assert.equal(view.obligationUnits, 4_000_000, "the pending pool is the only obligation");
+    assert.equal(view.coversObligations, true);
+    assert.equal(view.uncoveredUnits, 0);
+    assert.equal(view.drawnUnits, 0, "nothing has been drawn");
+
+    const markup = renderToStaticMarkup(createElement(VaultPageBody, { view }));
+    assert.ok(markup.includes("the reserve covers them"));
+    assert.ok(markup.includes("No settlement has ever owed more than its pot held"), "the drawings are named as zero");
+  });
+});
+
+test("a shortfall drawn from the reserve is a posting the page lists, and the balance is the rake less it", async () => {
+  await withVault(async (h) => {
+    // 18 of rake in the reserve, then a settlement that owes 5 more than its pot holds.
+    await settledPool(h);
+
+    h.clock.value = Date.parse(CREATED_AT) + 24 * 3_600_000;
+    const takeId = await h.take("met");
+    const yes = await h.account("shortfall-yes");
+    const no = await h.account("shortfall-no");
+    assert.equal((await deposit({ takeId, accountId: yes, side: "yes", amount: "10" }, h.deps)).ok, true);
+    assert.equal((await deposit({ takeId, accountId: no, side: "no", amount: "10" }, h.deps)).ok, true);
+    h.clock.value = Date.parse(HORIZON_AT);
+    assert.equal((await openSettlement(takeId, h.deps)).status, "pending");
+    h.clock.value = Date.parse(SETTLES_AT);
+    const outcome = await settle(takeId, { ...h.deps, planSettlement: overpayingPlan(5_000_000) });
+    assert.equal(outcome.status, "settled");
+
+    const view = await vaultPageView({ store: h.store, nowMs: Date.parse(SETTLES_AT) });
+
+    // The drawing is one posting: five units out of the reserve, in that settlement's entry.
+    const draw = await h.rows(
+      "SELECT units FROM ledger_postings WHERE settlement_take_id = $1 AND role = 'draw'",
+      [takeId],
+    );
+    assert.deepEqual(draw.map((row) => Number(row.units)), [-5_000_000]);
+
+    assert.equal(view.drawnUnits, 5_000_000, "the page reads the drawing from the draw postings");
+    assert.equal(view.balanceUnits, RAKE_18 + 2_000_000 - 5_000_000, "rake 18, this pool's rake 2, less 5 drawn");
+    assert.equal(view.balanceMatchesRoles, true);
+    assert.equal(view.bookBalances, true, "the book still totals zero after a drawing");
+
+    const entry = view.contributions.find((c) => c.takeId === takeId)!;
+    const drawEntry = entry.entries.find((e) => e.role === "draw")!;
+    assert.equal(drawEntry.signedUnits, -5_000_000);
+    assert.equal(drawEntry.debit, true);
+    assert.equal(drawEntry.accountId, VAULT_ACCOUNT_ID);
+    assert.equal(entry.entryTotalUnits, 0, "the entry with a drawing still balances");
+    assert.equal(entry.drawUnits, 5_000_000);
+
+    const markup = renderToStaticMarkup(createElement(VaultPageBody, { view }));
+    assert.ok(markup.includes("a shortfall, drawn from the vault"), "the drawing is labelled as what it is");
+    assert.ok(markup.includes("Shortfalls have been covered from this balance"), "the drawings are named in words");
+    assert.ok(markup.includes("the rake less the drawings is the balance"));
     assert.equal(renderedEmDashes(markup), 0);
   });
 });

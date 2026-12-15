@@ -7056,6 +7056,20 @@ a.cjt-row-head:hover {
   background: var(--neg);
 }
 
+.ceramic .cjv-oblig {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.ceramic .cjv-oblig-due {
+  display: block;
+  margin-top: 4px;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: var(--ink-3);
+}
+
 /* ---- contributions ------------------------------------------------------- */
 .ceramic .cjv-contributions,
 .ceramic .cjv-refunds {

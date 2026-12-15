@@ -166,6 +166,10 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     env:
       DATABASE_URL: ${{ secrets.TOKEN_COMMONS_DATABASE_URL }}
+      # A database reached across the internet needs sslmode in that URL. If it uses
+      # verify-ca or verify-full, the CA it verifies against comes from here, because
+      # the runner has no copy of it on disk. See docs/DEPLOY-VPS.md.
+      DATABASE_SSL_CA: ${{ secrets.TOKEN_COMMONS_DATABASE_CA }}
       COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
       COINGECKO_PLAN: ${{ secrets.COINGECKO_PLAN }}
     steps:

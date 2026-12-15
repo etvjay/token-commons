@@ -1,0 +1,101 @@
+# Token Commons on a single Docker host.
+#
+# Two long-running services (app, db) and one one-off service (tools) that
+# applies the schema and seeds the captured dataset. `deploy/deploy.sh` drives
+# all of it; nothing here needs to be run by hand after bootstrap.
+#
+# Network topology:
+#   * `db` has no published port at all. It is reachable only as `db:5432` on the
+#     `internal` network, so no firewall rule can accidentally expose it.
+#   * `app` listens on 3000 and is published on the host loopback only
+#     (127.0.0.1). The TLS proxy on the host is the sole way in from outside.
+#
+# Values come from `.env` beside this file (see .env.example). Compose refuses to
+# start if POSTGRES_PASSWORD is unset, so a default credential cannot run by
+# accident.
+
+name: token-commons
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-token_commons}
+      POSTGRES_USER: ${POSTGRES_USER:-token_commons}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      # Deterministic collation, so a restore onto another host sorts identically.
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB} -h 127.0.0.1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    networks:
+      - internal
+    # No `ports:`. The database is on the compose network and nowhere else.
+
+  app:
+    build:
+      context: .
+      target: runner
+    image: ${APP_IMAGE:-token-commons:current}
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      # Built here rather than in .env so the credential lives in exactly one
+      # place. The host is the compose service name, never a public address.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-token_commons}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-token_commons}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "healthcheck.mjs"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+    networks:
+      - internal
+      - edge
+
+  # One-off: apply the schema, then seed only when the database has no tokens.
+  # `docker compose --profile tools run --rm tools` (deploy.sh does this).
+  tools:
+    profiles: ["tools"]
+    build:
+      context: .
+      target: tools
+    image: ${APP_IMAGE:-token-commons:current}-tools
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${POSTGRES_USER:-token_commons}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-token_commons}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      # The seed fetches live CoinGecko data when a key is configured, so this
+      # one-off container needs the same outbound path the app has.
+      - internal
+      - edge
+
+volumes:
+  db_data:
+    name: token-commons_db_data
+
+networks:
+  internal:
+    internal: true
+  # The app joins a second network so the host loopback publish works while the
+  # database network stays off the outside world.
+  edge: {}

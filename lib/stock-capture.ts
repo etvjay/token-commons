@@ -31,6 +31,24 @@ import type { MarketSnapshotPayload } from "./coingecko";
 
 export const STOCK_CAPTURE_FILE = "data/tokenized-stocks-capture-2026-12-15.json";
 
+/**
+ * The equity each captured wrapper wraps.
+ *
+ * Two issuers can wrap the same equity at different prices, and naming the
+ * underlying is what lets a page find the sibling wrapper and show the basis
+ * between them. It lives here, beside the capture it describes, because both the
+ * seed and `npm run db:load-capture` write these tokens and a second copy of this
+ * map is a second answer to the same question.
+ */
+export const UNDERLYING_BY_SYMBOL: Record<string, string> = {
+  NVDAx: "NVDA",
+  NVDAon: "NVDA",
+  TSLAx: "TSLA",
+  GOOGLx: "GOOGL",
+  MSTRx: "MSTR",
+  CRCLx: "CRCL",
+};
+
 /** The provider that produced the market rows. */
 export const CAPTURE_PROVIDER = "CoinGecko";
 
