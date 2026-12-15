@@ -14,14 +14,17 @@ export function Disclosure({
   count,
   children,
   open = false,
+  id,
 }: {
   summary: string;
   count?: string;
   children: React.ReactNode;
   open?: boolean;
+  /** An anchor a link can land on. The fold itself is the target, not its body. */
+  id?: string;
 }) {
   return (
-    <details className="cja-disclosure" open={open}>
+    <details className="cja-disclosure" id={id} open={open}>
       <summary className="cja-disclosure-summary">
         <span className="cja-disclosure-label">{summary}</span>
         {count ? <span className="cja-disclosure-count">{count}</span> : null}

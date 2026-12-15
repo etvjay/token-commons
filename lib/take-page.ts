@@ -1,13 +1,20 @@
-import type { Challenge, ChallengeEvidenceRef, ChallengeResponse, Evaluation, Evidence, Stance, TakeStatus, TakeWithMeta } from "./types";
+import type { Challenge, ChallengeEvidenceRef, ChallengeResponse, Evaluation, Evidence, PaperPositionWithAuthor, Stance, TakeStatus, TakeWithMeta } from "./types";
 import { parseForecast, parseInvalidations } from "./types";
 import { resolveTakePredicateRead } from "./compile-forecast";
-import { buildAttestTakeArgs, toHex } from "./attestation";
+import {
+  TAKE_ATTESTATION_SCHEMA_VERSION,
+  attestationExplorerUrl,
+  buildAttestTakeArgs,
+  configuredAttestationProgramId,
+  deriveTakeAttestationPda,
+  toHex,
+} from "./attestation";
 import type { TakeAttestationRow } from "./attestation-store";
-import { takePoolView, type TakePoolView } from "./pool-view";
+import { NOTIONAL_LABEL, takePoolView, type TakePoolView } from "./pool-view";
 import type { TakeLedger } from "./pool-ledger";
 import { horizonLabel } from "./landing";
 import { POPULATION_WORD, marketPopulation, samePopulation } from "./market-population";
-import { isoDate, pct, relativeTime, usd } from "./format";
+import { isoDate, paperPnlPct, pct, relativeTime, usd } from "./format";
 import {
   enumWordOrRaw,
   humaniseText,
@@ -223,6 +230,52 @@ export interface TakeAttestationView {
   state: "none" | "submitted" | "confirmed" | "failed";
   txSignature: string | null;
   sentence: string;
+  /**
+   * The configured Anchor program and the PDA this Take would write. Null when
+   * the program is not configured in this environment, which is the state the
+   * page reports instead of offering a button that cannot work.
+   */
+  programId: string | null;
+  pda: string | null;
+  pdaExplorerUrl: string | null;
+  /**
+   * True only for a viewer who may sign this attestation: the Take's author, or
+   * the disclosed operator of an agent author, with a verified wallet to sign
+   * from. The server refuses everyone else, so the page does not offer it.
+   */
+  canAttest: boolean;
+}
+
+/**
+ * A paper position, as the page prints it.
+ *
+ * Notional amounts are quoted in units, never as money: a paper position is a
+ * simulation recorded against a Take, and the sentence that says so travels
+ * with the figure.
+ */
+export interface TakePaperPositionView {
+  id: string;
+  direction: "supports" | "opposes";
+  author: string;
+  entryAt: string;
+  entryPrice: string | null;
+  notional: string | null;
+  mark: string | null;
+  changePct: string | null;
+  changeTone: "up" | "down" | null;
+  status: "open" | "closed" | "resolved";
+  closeable: boolean;
+}
+
+export interface TakePaperView {
+  /** The price a new position would be recorded at, from this page's market read. */
+  entryPrice: number | null;
+  entryPriceAt: string | null;
+  freshness: "live" | "cached" | "unavailable";
+  positions: TakePaperPositionView[];
+  openCount: number;
+  /** Why no entry price can be recorded now. Null when a price is present. */
+  absent: string | null;
 }
 
 export interface TakePoolPanelView {
@@ -260,6 +313,7 @@ export interface TakePageView {
   disagreement: TakeDisagreementView;
   pool: TakePoolPanelView;
   attestation: TakeAttestationView;
+  paper: TakePaperView;
   next: TakePageNextView;
   /** "A bullish stance, a declared forecast, 3 evidence rows, 1 challenge", dated reads only. */
   factsLine: string;
@@ -271,7 +325,13 @@ export interface TakePageView {
     href: string;
   };
   /** The reader's own state, so a control can say what it needs. */
-  viewer: { signedIn: boolean; endorsed: boolean; canRespondToChallenges: boolean };
+  viewer: {
+    signedIn: boolean;
+    endorsed: boolean;
+    canRespondToChallenges: boolean;
+    /** The viewer may sign this Take's on-chain attestation. */
+    canAttest?: boolean;
+  };
   publishedAt: string;
   nowMs: number;
 }
@@ -317,8 +377,24 @@ export interface TakePageInput {
   /** The ledger read, or null when it could not be read at all. */
   ledger: TakeLedger | null;
   attestation: TakeAttestationRow | null;
-  viewer: { accountId: string | null; endorsed: boolean; canRespondToChallenges: boolean };
+  viewer: {
+    accountId: string | null;
+    endorsed: boolean;
+    canRespondToChallenges: boolean;
+    canAttest?: boolean;
+  };
   market: TakePageMarketInput;
+  /**
+   * The paper positions recorded on this Take, and the price a new one would be
+   * recorded at. Both come from the page's own reads; a position's mark is the
+   * same market read the rest of the page uses.
+   */
+  paper?: {
+    priceUsd: number | null;
+    retrievedAt: string | null;
+    freshness: "live" | "cached" | "unavailable";
+    positions: PaperPositionWithAuthor[];
+  };
   /**
    * Take ids the caller has confirmed exist, so an evidence row that cites
    * another Take links only to a page that will open. Omitted means unknown,
@@ -680,13 +756,39 @@ function forkView(f: TakeWithMeta): TakeForkView {
   };
 }
 
+/**
+ * The address this Take's attestation writes to, derived from the configured
+ * program. Derivation is pure, so the page can name the PDA before anything is
+ * signed; with no program configured there is no address to name.
+ */
+function attestationAddress(takeId: string): { programId: string | null; pda: string | null } {
+  const program = configuredAttestationProgramId();
+  if (!program) return { programId: null, pda: null };
+  try {
+    return {
+      programId: program.toBase58(),
+      pda: deriveTakeAttestationPda(takeId, program)[0].toBase58(),
+    };
+  } catch {
+    return { programId: program.toBase58(), pda: null };
+  }
+}
+
 function attestationView(
   takeId: string,
   attestation: TakeAttestationRow | null,
   contentHash: string | null,
   network: string,
   schemaVersion: string,
+  canAttest: boolean,
 ): TakeAttestationView {
+  const address = attestationAddress(takeId);
+  const control = {
+    programId: address.programId,
+    pda: address.pda,
+    pdaExplorerUrl: address.pda ? attestationExplorerUrl("address", address.pda) : null,
+    canAttest,
+  };
   if (!attestation) {
     return {
       contentHash,
@@ -696,6 +798,7 @@ function attestationView(
       txSignature: null,
       sentence:
         "No attestation transaction exists for this Take. The hash above is reproducible from the public attestation endpoint, which is a check on the record, not a proof that anything was broadcast.",
+      ...control,
     };
   }
   const state =
@@ -714,6 +817,50 @@ function attestationView(
       attestation.tx_signature
         ? `Attested on ${attestation.network} in transaction ${attestation.tx_signature}.`
         : `An attestation was recorded for this Take on ${attestation.network} but no transaction signature is stored, so there is nothing on chain to check. ${takeId}`,
+    ...control,
+  };
+}
+
+/**
+ * The paper positions recorded on this Take.
+ *
+ * A position is a simulation, so its mark and its change are printed only when
+ * this page holds a price to mark against; with no price the row says it is
+ * unmarked instead of carrying a stale number. The entry price is the price the
+ * server recorded at write time, not a recomputation.
+ */
+function paperView(takeId: string, input: TakePageInput["paper"]): TakePaperView {
+  const price = input?.priceUsd ?? null;
+  const priceAvailable = price !== null && Number.isFinite(price) && price > 0;
+  const positions: TakePaperPositionView[] = (input?.positions ?? []).map((p) => {
+    const mark = p.status === "open" ? (priceAvailable ? price : null) : p.resolved_price;
+    const change = paperPnlPct(p.direction, p.entry_price, mark);
+    return {
+      id: p.id,
+      direction: p.direction,
+      author: p.author_name ?? "an unnamed account",
+      entryAt: relativeTime(p.entry_at),
+      entryPrice: p.entry_price === null ? null : usd(p.entry_price),
+      notional:
+        p.size_quote_currency === null
+          ? null
+          : `${usd(p.size_quote_currency)} size, ${NOTIONAL_LABEL}`,
+      mark: mark === null ? null : usd(mark),
+      changePct: change === null ? null : pct(change),
+      changeTone: change === null ? null : change >= 0 ? "up" : "down",
+      status: p.status,
+      closeable: p.status === "open" && priceAvailable && input?.freshness !== "unavailable",
+    };
+  });
+  return {
+    entryPrice: priceAvailable ? price : null,
+    entryPriceAt: input?.retrievedAt ?? null,
+    freshness: input?.freshness ?? "unavailable",
+    positions,
+    openCount: positions.filter((p) => p.status === "open").length,
+    absent: priceAvailable
+      ? null
+      : `No current price could be read for this token, so a paper position cannot record an entry price until one is. ${takeId}`,
   };
 }
 
@@ -872,8 +1019,10 @@ export function assembleTakePage(input: TakePageInput): TakePageView {
       input.attestation,
       contentHash,
       input.attestation?.network ?? "solana-devnet",
-      input.attestation?.schema_version ?? "token-commons.take.v1",
+      input.attestation?.schema_version ?? TAKE_ATTESTATION_SCHEMA_VERSION,
+      input.viewer.accountId !== null && input.viewer.canAttest === true,
     ),
+    paper: paperView(take.id, input.paper),
     next: {
       tokenHref,
       tokenLabel: `${take.token_symbol} · ${take.token_name}`,

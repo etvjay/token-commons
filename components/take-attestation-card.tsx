@@ -1,99 +1,76 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Transaction } from "@solana/web3.js";
 import { abbreviateAddr, isoDate } from "@/lib/format";
-import { fetchSession, signInWithWallet, solanaProvider } from "@/lib/wallet-client";
-import { Badge } from "@/components/ui";
 import type { OnChainVerificationOutcome } from "@/lib/attestation";
 import type { TakeAttestationRow } from "@/lib/attestation-store";
+import type { TakeAttestationView } from "@/lib/take-page";
+import { fetchSession, signInWithWallet, solanaProvider } from "@/lib/wallet-client";
 
-interface AttestationApiPayload {
-  takeId: string;
-  schemaVersion: string;
-  canonicalJson: string;
-  takeIdHash: string;
-  contentHash: string;
-  network: string;
-  programId: string | null;
-  pda: string | null;
-  pdaExplorerUrl: string | null;
+interface AttestationPayload {
   dbRecord: (TakeAttestationRow & { txExplorerUrl: string | null }) | null;
   verification: OnChainVerificationOutcome;
+  error?: string;
 }
 
 /**
- * Cryptographic & on-chain attestation card for a Take (#20).
+ * The one control that writes a Take's attestation to Solana (#20, D-005).
  *
- * - Always displays the deterministic SHA-256 content_hash and canonical JSON
- *   so any reader can independently verify the record.
- * - When `TAKE_ATTESTATION_PROGRAM_ID` is configured, lets anyone run a live
- *   on-chain PDA verification and lets the Take author (or agent operator) sign
- *   and broadcast the one-time `attest_take` PDA transaction from their wallet.
+ * Custody: the app holds no key. The server builds the `attest_take`
+ * transaction and names the signer, this browser hands that transaction to the
+ * reader's own wallet, and the wallet approves or refuses it. Nothing is signed
+ * on the reader's behalf and no private key ever reaches this app.
+ *
+ * Honesty: the page's on-chain state comes from a read of the chain, never from
+ * this component's own optimism. After a submission the component re-reads the
+ * verification endpoint and reports what that read says, including the case
+ * where the server recorded a confirmation that the chain does not show.
  */
-export function TakeAttestationCard({
+export function TakeAttestationAction({
   takeId,
-  schemaVersion,
-  takeIdHash,
-  contentHash,
-  canonicalJson,
-  network,
-  programId,
-  pda,
-  pdaExplorerUrl,
-  initialRecord,
-  initialVerification,
-  canAttest,
+  attestation,
 }: {
   takeId: string;
-  schemaVersion: string;
-  takeIdHash: string;
-  contentHash: string;
-  canonicalJson: string;
-  network: string;
-  programId: string | null;
-  pda: string | null;
-  pdaExplorerUrl: string | null;
-  initialRecord: (TakeAttestationRow & { txExplorerUrl: string | null }) | null;
-  initialVerification: OnChainVerificationOutcome;
-  canAttest: boolean;
+  attestation: TakeAttestationView;
 }) {
   const router = useRouter();
-  const [record, setRecord] = useState(initialRecord);
-  const [verification, setVerification] = useState(initialVerification);
-  const [showCanonical, setShowCanonical] = useState(false);
-  const [verifying, setVerifying] = useState(false);
+  const [verification, setVerification] = useState<OnChainVerificationOutcome | null>(null);
+  const [record, setRecord] = useState<AttestationPayload["dbRecord"]>(null);
+  const [checking, setChecking] = useState(false);
   const [attesting, setAttesting] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [stage, setStage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const isConfirmed = verification.status === "verified" || record?.status === "confirmed";
+  const confirmed = attestation.state === "confirmed" || verification?.status === "verified";
 
-  async function refreshVerification() {
-    setVerifying(true);
-    setActionError(null);
+  const readChain = useCallback(async (): Promise<AttestationPayload | null> => {
+    setChecking(true);
+    setError(null);
     try {
       const res = await fetch(`/api/takes/${encodeURIComponent(takeId)}/attestation`, {
         cache: "no-store",
       });
-      const json = (await res.json()) as AttestationApiPayload & { error?: string };
+      const json = (await res.json()) as AttestationPayload;
       if (!res.ok) {
-        setActionError(json.error ?? `verification failed (${res.status})`);
-        return;
+        setError(json.error ?? `the chain could not be read (${res.status})`);
+        return null;
       }
       setRecord(json.dbRecord);
       setVerification(json.verification);
+      return json;
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : "verification failed");
+      setError(err instanceof Error ? err.message : "the chain could not be read");
+      return null;
     } finally {
-      setVerifying(false);
+      setChecking(false);
     }
-  }
+  }, [takeId]);
 
   async function attestOnChain() {
-    setActionError(null);
-    setStatusMessage(null);
+    setError(null);
+    setStage(null);
     setAttesting(true);
     try {
       let session = await fetchSession();
@@ -101,19 +78,19 @@ export function TakeAttestationCard({
         session = await signInWithWallet();
       }
       if (!session.signedIn) {
-        setActionError("Sign in with your Solana wallet to attest this Take.");
+        setError("Signing in did not complete, so nothing was built and nothing was sent.");
         return;
       }
 
       const provider = solanaProvider();
-      if (!provider?.signTransaction) {
-        setActionError(
-          "No Solana wallet with transaction signing found. Open this page in Phantom or a wallet browser.",
+      if (!provider || typeof provider.signTransaction !== "function") {
+        setError(
+          "No wallet that can sign transactions was found in this browser. Install Phantom, or open this page in a wallet browser.",
         );
         return;
       }
 
-      setStatusMessage("Building immutable PDA transaction…");
+      setStage("Building the attestation transaction");
       const buildRes = await fetch(`/api/takes/${encodeURIComponent(takeId)}/attestation/build`, {
         method: "POST",
       });
@@ -121,212 +98,171 @@ export function TakeAttestationCard({
         ok?: boolean;
         transactionBase64?: string;
         error?: string;
+        network?: string;
       };
       if (!buildRes.ok || !buildJson.ok || !buildJson.transactionBase64) {
-        setActionError(buildJson.error ?? `could not build transaction (${buildRes.status})`);
+        setError(buildJson.error ?? `the transaction could not be built (${buildRes.status})`);
         return;
       }
 
-      setStatusMessage("Approve the attestation in your wallet (~0.002 SOL rent)…");
-      const unsignedTx = Transaction.from(base64ToBytes(buildJson.transactionBase64));
-      const signedTx = await provider.signTransaction(unsignedTx);
-      const signedBase64 = bytesToBase64(signedTx.serialize());
-
-      setStatusMessage("Broadcasting and awaiting confirmation…");
-      const submitRes = await fetch(
-        `/api/takes/${encodeURIComponent(takeId)}/attestation/submit`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ signedTransaction: signedBase64 }),
-        },
+      setStage(
+        `Approve the attestation in your wallet. It writes one account on ${
+          buildJson.network ?? attestation.network
+        } and costs about 0.002 SOL of rent.`,
       );
-      const submitJson = (await submitRes.json()) as {
-        ok?: boolean;
-        error?: string;
-        signature?: string;
-      };
-      if (!submitRes.ok || !submitJson.ok) {
-        setActionError(submitJson.error ?? `submission failed (${submitRes.status})`);
-        await refreshVerification();
+      const unsigned = Transaction.from(base64ToBytes(buildJson.transactionBase64));
+      let signed: Transaction;
+      try {
+        signed = await provider.signTransaction(unsigned);
+      } catch (err) {
+        setError(
+          `The wallet did not sign, so nothing was broadcast. ${
+            err instanceof Error ? err.message : ""
+          }`.trim(),
+        );
         return;
       }
 
-      setStatusMessage("Confirmed on Solana.");
-      await refreshVerification();
+      setStage("Sent. Waiting for the network to confirm it");
+      let submitRes: Response;
+      let submitJson: { ok?: boolean; error?: string; signature?: string; slot?: number | null };
+      try {
+        submitRes = await fetch(
+          `/api/takes/${encodeURIComponent(takeId)}/attestation/submit`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ signedTransaction: bytesToBase64(signed.serialize()) }),
+          },
+        );
+        submitJson = (await submitRes.json()) as typeof submitJson;
+      } catch {
+        setError(
+          "The transaction was signed and sent, but its confirmation could not be read. Check the address on the explorer before trying again, because signing a second time could send a second attestation.",
+        );
+        return;
+      }
+
+      if (!submitRes.ok) {
+        setError(submitJson.error ?? `the submission failed (${submitRes.status})`);
+        await readChain();
+        return;
+      }
+
+      const confirmedSlot = submitJson.slot ?? null;
+      const after = await readChain();
+      if (after?.verification.status === "verified") {
+        setStage(
+          `Attested${
+            confirmedSlot === null ? "" : ` in slot ${confirmedSlot}`
+          }. The chain read above is the record of it.`,
+        );
+      } else {
+        setStage(
+          `The server recorded this transaction as confirmed${
+            confirmedSlot === null ? "" : ` in slot ${confirmedSlot}`
+          }, but the chain read that followed says ${
+            after?.verification.status ?? "it could not be made"
+          }, so treat the attestation as unverified until a later read shows it.`,
+        );
+      }
       router.refresh();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : String(err));
+      setError(err instanceof Error ? err.message : "the attestation could not be completed");
     } finally {
       setAttesting(false);
     }
   }
 
+  if (!attestation.canAttest) return null;
+
   return (
-    <section className="card flex flex-col gap-2.5 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-[12px] font-semibold uppercase tracking-wider text-ink-400">
-          On-chain attestation
-        </h3>
-        {verification.status === "verified" ? (
-          <Badge tone="jade">verified</Badge>
-        ) : verification.status === "mismatch" ? (
-          <Badge tone="rose">mismatch</Badge>
-        ) : record?.status === "failed" ? (
-          <Badge tone="amber">failed write</Badge>
-        ) : verification.status === "unconfigured" ? (
-          <Badge>pending deploy</Badge>
-        ) : (
-          <Badge>unattested</Badge>
-        )}
-      </div>
+    <div className="cjt-attest-write" data-control="attestation-write">
+      <p className="cjt-note">
+        {confirmed
+          ? "This Take is attested on chain. The digest above and the account below are the whole proof; a reader can recompute one and check the other without trusting this page."
+          : `Attesting writes one write-once account for this Take, at ${pdaLabel(attestation.pda)}, for about 0.002 SOL of rent. Your wallet signs the transaction; this app holds no key and cannot sign for you.`}
+      </p>
 
-      <div className="flex flex-col gap-1 text-[11px] text-ink-400">
-        <span className="text-[10px] uppercase tracking-wider text-ink-500">
-          Content hash ({schemaVersion})
-        </span>
-        <code
-          title={contentHash}
-          className="tnum break-all rounded border border-ink-800 bg-ink-950 px-2 py-1 text-[10.5px] text-ink-200"
+      {!confirmed && attestation.programId ? (
+        <button
+          type="button"
+          className="cj-btn cj-btn-primary cja-btn-sm"
+          onClick={() => void attestOnChain()}
+          disabled={attesting || checking}
         >
-          {contentHash.slice(0, 16)}…{contentHash.slice(-12)}
-        </code>
-      </div>
-
-      {verification.status === "verified" && verification.onChain ? (
-        <div className="flex flex-col gap-1 rounded-md border border-jade-500/25 bg-jade-500/5 px-2.5 py-2 text-[11px] text-ink-300">
-          <span className="font-medium text-jade-400">
-            Matches on-chain PDA on {verification.network}
-          </span>
-          <span className="tnum text-ink-400">
-            Clock timestamp: {isoDate(verification.onChain.publishedAtIso)}
-          </span>
-          <span className="tnum text-ink-400">
-            Author wallet: {abbreviateAddr(verification.onChain.author)}
-          </span>
-        </div>
+          {attesting
+            ? "Attesting"
+            : attestation.state === "failed"
+              ? "Retry the on-chain attestation"
+              : "Attest this Take on Solana"}
+        </button>
       ) : null}
 
-      {verification.status === "mismatch" ? (
-        <div className="flex flex-col gap-1 rounded-md border border-rose-500/30 bg-rose-500/5 px-2.5 py-2 text-[11px] text-rose-300">
-          <span className="font-medium">On-chain verification failed</span>
-          <ul className="list-disc pl-4 text-[10.5px]">
-            {verification.mismatches.map((m, i) => (
-              <li key={i}>{m}</li>
-            ))}
-          </ul>
+      {attestation.programId ? (
+        <div className="cjt-attest-links">
+          <button
+            type="button"
+            className="cj-btn cj-btn-ghost cja-btn-sm"
+            onClick={() => void readChain()}
+            disabled={checking || attesting}
+          >
+            {checking ? "Reading the chain" : "Read the chain now"}
+          </button>
+          {attestation.pdaExplorerUrl ? (
+            <a
+              href={attestation.pdaExplorerUrl}
+              target="_blank"
+              rel="noreferrer noopener"
+              className="cjt-mono-note"
+            >
+              The account this writes: {abbreviateAddr(attestation.pda ?? "")}
+            </a>
+          ) : null}
         </div>
-      ) : null}
+      ) : (
+        <p className="cjt-note">
+          No attestation program is configured on this server, so there is nothing for a wallet to
+          sign here. The digest above is still checkable against the public endpoint.
+        </p>
+      )}
 
-      {verification.status === "unconfigured" ? (
-        <p className="text-[11px] leading-relaxed text-ink-500">
-          Canonical hash is live and checkable below. Deploy{" "}
-          <code className="text-ink-300">programs/take_attestation</code> and set{" "}
-          <code className="text-ink-300">TAKE_ATTESTATION_PROGRAM_ID</code> to enable Solana PDA
-          anchoring on {network}.
-        </p>
-      ) : verification.status === "not_attested" ? (
-        <p className="text-[11px] leading-relaxed text-ink-500">
-          No on-chain PDA exists for this Take yet. One write-once PDA (~0.002 SOL rent) proves
-          publication time and content integrity to any stranger.
-        </p>
-      ) : verification.status === "rpc_error" ? (
-        <p className="text-[11px] text-amber-400">
-          Could not read chain state: {verification.error ?? "RPC unavailable"}
+      {verification ? (
+        <p className="cjt-note" data-chain-read={verification.status}>
+          {verification.status === "verified" && verification.onChain
+            ? `The chain holds this digest: written by ${abbreviateAddr(
+                verification.onChain.author,
+              )} at ${isoDate(verification.onChain.publishedAtIso)}.`
+            : verification.status === "mismatch"
+              ? `The account on chain does not match this record: ${verification.mismatches.join("; ")}.`
+              : verification.status === "not_attested"
+                ? "No account exists at that address yet, so nothing has been attested for this Take."
+                : verification.status === "rpc_error"
+                  ? `The chain could not be read: ${verification.error ?? "the RPC did not answer"}.`
+                  : "The attestation program is not configured, so there is nothing on chain to read."}
         </p>
       ) : null}
 
       {record?.status === "failed" && record.error_message ? (
-        <p className="text-[11px] text-amber-400">
-          Last attempt failed: {record.error_message}
+        <p className="cjtk-error">The last attempt failed: {record.error_message}</p>
+      ) : null}
+      {record?.tx_signature && record.txExplorerUrl ? (
+        <p className="cjt-note">
+          The stored transaction is{" "}
+          <a href={record.txExplorerUrl} target="_blank" rel="noreferrer noopener">
+            {abbreviateAddr(record.tx_signature)}
+          </a>
+          .
         </p>
       ) : null}
-
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
-        {pda && pdaExplorerUrl ? (
-          <a
-            href={pdaExplorerUrl}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="tnum text-violet-400 hover:text-violet-300"
-          >
-            PDA {abbreviateAddr(pda)} ↗
-          </a>
-        ) : null}
-        {record?.tx_signature && record.txExplorerUrl ? (
-          <a
-            href={record.txExplorerUrl}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="tnum text-violet-400 hover:text-violet-300"
-          >
-            tx {abbreviateAddr(record.tx_signature)} ↗
-          </a>
-        ) : null}
-        <a
-          href={`/api/takes/${encodeURIComponent(takeId)}/attestation`}
-          target="_blank"
-          rel="noreferrer noopener"
-          className="text-ink-400 hover:text-ink-200"
-        >
-          JSON proof ↗
-        </a>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2 pt-0.5">
-        {canAttest && programId && !isConfirmed ? (
-          <button
-            type="button"
-            onClick={() => void attestOnChain()}
-            disabled={attesting}
-            className="rounded-md bg-violet-500 px-3 py-1.5 text-[11.5px] font-semibold text-white transition hover:bg-violet-400 disabled:opacity-50"
-          >
-            {attesting
-              ? "Attesting…"
-              : record?.status === "failed"
-                ? "Retry on-chain attestation"
-                : "Attest on Solana"}
-          </button>
-        ) : null}
-
-        {programId ? (
-          <button
-            type="button"
-            onClick={() => void refreshVerification()}
-            disabled={verifying}
-            className="rounded-md border border-ink-700 bg-ink-900 px-2.5 py-1 text-[11px] text-ink-300 hover:bg-ink-800 disabled:opacity-50"
-          >
-            {verifying ? "Checking…" : "Verify on-chain"}
-          </button>
-        ) : null}
-
-        <button
-          type="button"
-          onClick={() => setShowCanonical((v) => !v)}
-          className="text-[11px] text-ink-500 hover:text-ink-300"
-        >
-          {showCanonical ? "Hide canonical bytes" : "Inspect canonical bytes"}
-        </button>
-      </div>
-
-      {statusMessage ? <p className="text-[11px] text-ink-300">{statusMessage}</p> : null}
-      {actionError ? <p className="text-[11px] text-rose-400">{actionError}</p> : null}
-
-      {showCanonical ? (
-        <div className="flex flex-col gap-1.5 rounded-md border border-ink-800 bg-ink-950 p-2.5 text-[10.5px]">
-          <div className="tnum text-ink-500">
-            take_id sha256: <span className="text-ink-300">{takeIdHash}</span>
-          </div>
-          <div className="tnum text-ink-500">
-            content sha256: <span className="text-ink-300">{contentHash}</span>
-          </div>
-          <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all text-[10px] text-ink-300">
-            {canonicalJson}
-          </pre>
-        </div>
-      ) : null}
-    </section>
+      {stage ? <p className="cjt-note">{stage}</p> : null}
+      {error ? <p className="cjtk-error">{error}</p> : null}
+    </div>
   );
+}
+
+function pdaLabel(pda: string | null): string {
+  return pda ? abbreviateAddr(pda) : "an address derived from this Take's id";
 }
 
 function base64ToBytes(b64: string): Uint8Array {

@@ -152,7 +152,7 @@ export function TakeParticipation({
         <a className="cj-btn cj-btn-ghost cja-btn-sm" href={forkHref}>
           Fork into a new Take
         </a>
-        <a className="cj-btn cj-btn-ghost cja-btn-sm" href="#pool">
+        <a className="cj-btn cj-btn-ghost cja-btn-sm" href="#record">
           Notional pool
         </a>
         <a className="cj-btn cj-btn-ghost cja-btn-sm" href={tokenHref}>
