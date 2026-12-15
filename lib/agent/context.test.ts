@@ -243,7 +243,7 @@ test("a position in a range is not printed as a signed change", () => {
   // The line the model reads carries the bare figure and the scale.
   assert.match(
     describeContext(context()),
-    /range_position_pct: \d+\.\d{4} \| position in the 24h range \(0 = the 24h low, 100 = the 24h high\)/,
+    /derived_3 \| position in the 24h range \(0 = the 24h low, 100 = the 24h high\): \d+\.\d{4}/,
   );
 });
 
