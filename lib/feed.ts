@@ -446,6 +446,20 @@ export function parseFeedQueryParams(searchParams: URLSearchParams): ParseFeedQu
  * Notice that neither `take_endorsements` nor `support_intents` appears
  * anywhere in this query (D-017).
  */
+/**
+ * The instant a snapshot belongs to, for day bucketing.
+ *
+ * A market snapshot has two times: `observed_at`, the instant the number is
+ * about, and `retrieved_at`, when the app read it. They coincide for a page view
+ * and they do not coincide at all for a captured series — one capture can hold
+ * three months of daily closes, all retrieved in the same second. Bucketing on
+ * the retrieval would file 90 days of closes under one "day", report that day as
+ * having 90 observations, and describe a three-month-old close as today's, so the
+ * day a row belongs to is the day it was observed. `retrieved_at` is the fallback
+ * only for rows written before `observed_at` was populated.
+ */
+const MARKET_DAY_EXPR = "COALESCE(s.observed_at, s.retrieved_at)";
+
 export const FEED_STREAM_LATEST_SQL = `
   SELECT 'token_event'::text AS kind,
          e.id AS id,
@@ -456,11 +470,11 @@ export const FEED_STREAM_LATEST_SQL = `
   UNION ALL
 
   SELECT 'market_update'::text AS kind,
-         '${MARKET_DAY_ID_PREFIX}' || to_char(timezone('UTC', s.retrieved_at), 'YYYY-MM-DD') AS id,
-         MAX(s.retrieved_at) AS at
+         '${MARKET_DAY_ID_PREFIX}' || to_char(timezone('UTC', ${MARKET_DAY_EXPR}), 'YYYY-MM-DD') AS id,
+         MAX(${MARKET_DAY_EXPR}) AS at
     FROM market_snapshots s
    WHERE s.token_id = $1
-   GROUP BY to_char(timezone('UTC', s.retrieved_at), 'YYYY-MM-DD')
+   GROUP BY to_char(timezone('UTC', ${MARKET_DAY_EXPR}), 'YYYY-MM-DD')
 
   UNION ALL
 
@@ -506,11 +520,11 @@ export const FEED_STREAM_ACTIVE_SQL = `
   UNION ALL
 
   SELECT 'market_update'::text AS kind,
-         '${MARKET_DAY_ID_PREFIX}' || to_char(timezone('UTC', s.retrieved_at), 'YYYY-MM-DD') AS id,
-         MAX(s.retrieved_at) AS at
+         '${MARKET_DAY_ID_PREFIX}' || to_char(timezone('UTC', ${MARKET_DAY_EXPR}), 'YYYY-MM-DD') AS id,
+         MAX(${MARKET_DAY_EXPR}) AS at
     FROM market_snapshots s
    WHERE s.token_id = $1
-   GROUP BY to_char(timezone('UTC', s.retrieved_at), 'YYYY-MM-DD')
+   GROUP BY to_char(timezone('UTC', ${MARKET_DAY_EXPR}), 'YYYY-MM-DD')
 
   UNION ALL
 
@@ -801,7 +815,7 @@ export async function queryFeedCounts(
        FROM market_snapshots WHERE token_id = $1
      UNION ALL
      SELECT 'market_days'::text AS k,
-            COUNT(DISTINCT to_char(timezone('UTC', retrieved_at), 'YYYY-MM-DD'))::int AS n
+            COUNT(DISTINCT to_char(timezone('UTC', COALESCE(observed_at, retrieved_at)), 'YYYY-MM-DD'))::int AS n
        FROM market_snapshots WHERE token_id = $1
      UNION ALL
      SELECT 'endorsements'::text AS k, COUNT(*)::int AS n
@@ -912,15 +926,15 @@ async function hydrateMarketDays(
   if (days.length === 0) return new Map();
 
   const aggregates = await db.query<MarketDayAggregateRow>(
-    `SELECT to_char(timezone('UTC', retrieved_at), 'YYYY-MM-DD') AS day,
+    `SELECT to_char(timezone('UTC', COALESCE(observed_at, retrieved_at)), 'YYYY-MM-DD') AS day,
             COUNT(*)::int AS observations,
-            MIN(retrieved_at) AS first_at,
-            MAX(retrieved_at) AS last_at
+            MIN(COALESCE(observed_at, retrieved_at)) AS first_at,
+            MAX(COALESCE(observed_at, retrieved_at)) AS last_at
        FROM market_snapshots
       WHERE token_id = $1
-        AND retrieved_at >= $2::timestamptz
-        AND retrieved_at < $3::timestamptz
-      GROUP BY to_char(timezone('UTC', retrieved_at), 'YYYY-MM-DD')`,
+        AND COALESCE(observed_at, retrieved_at) >= $2::timestamptz
+        AND COALESCE(observed_at, retrieved_at) < $3::timestamptz
+      GROUP BY to_char(timezone('UTC', COALESCE(observed_at, retrieved_at)), 'YYYY-MM-DD')`,
     [
       tokenId,
       `${shiftUtcDay(days[0], -1)}T00:00:00.000Z`,
@@ -937,15 +951,17 @@ async function hydrateMarketDays(
   const stampList = [...stamps];
   const edges = await db.query<StoredSnapshot>(
     `SELECT * FROM market_snapshots
-      WHERE token_id = $1 AND retrieved_at IN (${inPlaceholders(stampList.length, 2)})`,
+      WHERE token_id = $1 AND COALESCE(observed_at, retrieved_at) IN (${inPlaceholders(stampList.length, 2)})`,
     [tokenId, ...stampList],
   );
 
-  // Snapshots sharing a retrieval time are ordered by id, matching the stream's
-  // `(at, id)` tie-break so first/last agree with the row the entry sits at.
+  // Snapshots sharing an observation instant are ordered by id, matching the
+  // stream's `(at, id)` tie-break so first/last agree with the row the entry sits at.
   const byStamp = new Map<string, StoredSnapshot[]>();
   for (const row of edges.rows) {
-    const stamp = toIsoRequired(row.retrieved_at as unknown as Date | string);
+    const stamp = toIsoRequired(
+      (row.observed_at ?? row.retrieved_at) as unknown as Date | string,
+    );
     const list = byStamp.get(stamp) ?? [];
     list.push(row);
     byStamp.set(stamp, list);
@@ -979,7 +995,7 @@ async function hydrateMarketDays(
     const prior = priorRow ? toMarketUpdate(priorRow, now) : null;
 
     const intervalSeconds = prior
-      ? Math.round((Date.parse(last.retrievedAt) - Date.parse(prior.retrievedAt)) / 1000)
+      ? Math.round((Date.parse(last.observedAt ?? last.retrievedAt) - Date.parse(prior.observedAt ?? prior.retrievedAt)) / 1000)
       : null;
     const changePct =
       prior &&

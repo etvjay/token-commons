@@ -4,28 +4,24 @@ import { DEMO_ENGAGEMENT_PLAN, DEMO_GAP_DAYS_AGO, EMBEDDED_DEMO_MARKETS, buildBa
 
 const FIXED_NOW_MS = Date.parse("2026-12-14T15:30:00.000Z");
 
-test("EMBEDDED_DEMO_MARKETS covers all five demo tokens with positive finite prices", () => {
-  const expectedIds = [
-    "solana",
-    "jupiter-exchange-solana",
-    "jito-governance-token",
-    "pyth-network",
-    "helium",
-  ];
-  for (const id of expectedIds) {
-    const row = EMBEDDED_DEMO_MARKETS[id];
-    assert.ok(row, `missing embedded demo market for ${id}`);
-    assert.equal(row.id, id);
-    assert.ok(
-      row.current_price !== null && Number.isFinite(row.current_price) && row.current_price > 0,
-      `invalid current_price for ${id}`,
-    );
-  }
+test("the embedded fixture covers exactly the one crypto token in the universe", () => {
+  // The six tokenized equities are not fixtures: they are seeded from the
+  // captured CoinGecko dataset (lib/stock-capture.ts). Only the crypto contrast
+  // has an offline fallback, and it must not grow back into a basket of invented
+  // tokens beside it.
+  assert.deepEqual(Object.keys(EMBEDDED_DEMO_MARKETS), ["jupiter-exchange-solana"]);
+  const row = EMBEDDED_DEMO_MARKETS["jupiter-exchange-solana"];
+  assert.equal(row.id, "jupiter-exchange-solana");
+  assert.equal(row.symbol, "jup");
+  assert.ok(
+    row.current_price !== null && Number.isFinite(row.current_price) && row.current_price > 0,
+    "invalid current_price for the fallback",
+  );
 });
 
 test("buildBackdatedDemoSnapshots creates ~27 daily snapshots across 30 days with an honest 2-day gap", () => {
-  const anchor = EMBEDDED_DEMO_MARKETS.solana;
-  const snaps = buildBackdatedDemoSnapshots("SOL", anchor, FIXED_NOW_MS);
+  const anchor = EMBEDDED_DEMO_MARKETS["jupiter-exchange-solana"];
+  const snaps = buildBackdatedDemoSnapshots("JUP", anchor, FIXED_NOW_MS);
 
   // 29 historical days (days -29..-1) minus 2 deliberate gap days = 27 snapshots
   assert.equal(snaps.length, 29 - DEMO_GAP_DAYS_AGO.size);
@@ -56,11 +52,12 @@ test("buildBackdatedDemoSnapshots creates ~27 daily snapshots across 30 days wit
 });
 
 test("buildBackdatedDemoSnapshots returns empty array if anchor price is missing or non-positive", () => {
-  const broken = { ...EMBEDDED_DEMO_MARKETS.solana, current_price: null };
-  assert.deepEqual(buildBackdatedDemoSnapshots("SOL", broken, FIXED_NOW_MS), []);
+  const anchor = EMBEDDED_DEMO_MARKETS["jupiter-exchange-solana"];
+  const broken = { ...anchor, current_price: null };
+  assert.deepEqual(buildBackdatedDemoSnapshots("JUP", broken, FIXED_NOW_MS), []);
 
-  const zero = { ...EMBEDDED_DEMO_MARKETS.solana, current_price: 0 };
-  assert.deepEqual(buildBackdatedDemoSnapshots("SOL", zero, FIXED_NOW_MS), []);
+  const zero = { ...anchor, current_price: 0 };
+  assert.deepEqual(buildBackdatedDemoSnapshots("JUP", zero, FIXED_NOW_MS), []);
 });
 
 test("DEMO_ENGAGEMENT_PLAN spreads activity across >=3 tokens and multiple UTC days with strict causal ordering", () => {
@@ -114,7 +111,7 @@ test("DEMO_ENGAGEMENT_PLAN spreads activity across >=3 tokens and multiple UTC d
     }
   }
 
-  // At least 3 of the 5 tokens have multi-day activity
+  // At least 3 of the seeded tokens have multi-day activity
   const multiDayTokens = [...distinctDaysBySym.entries()].filter(([, days]) => days.size >= 3);
   assert.ok(
     multiDayTokens.length >= 3,
@@ -199,6 +196,41 @@ test("a percentage that no stored snapshot contains is rejected", () => {
     ]),
   });
   assert.ok(problems.some((p) => /12\.34%/.test(p)), JSON.stringify(problems));
+});
+
+test("a derived figure is accepted only when the seed passes the number it measured", () => {
+  // The wrapper basis between two tokens is not one of either snapshot's change
+  // fields, so it has to be declared with its measured value. Undeclared, it is
+  // just a percentage nobody can check.
+  const own = { price: 124.2, change24h: -2.86218, change7d: -6.65445 };
+  const basket = proseBasketOf([
+    { current_price: 124.2, price_change_percentage_24h: -2.86218, price_change_percentage_7d_in_currency: -6.65445 } as never,
+    { current_price: 124.59, price_change_percentage_24h: -2.54417, price_change_percentage_7d_in_currency: -6.27068 } as never,
+  ]);
+  const text = "NVDAx trades 0.31% below NVDAon at the same capture.";
+  const undeclared = checkSeededProse({ label: "NVDAx/basis", text, own, basket });
+  assert.ok(
+    undeclared.some((p) => /0\.31%/.test(p)),
+    `a derived number the seed did not declare must still be rejected: ${JSON.stringify(undeclared)}`,
+  );
+
+  const declared = checkSeededProse({
+    label: "NVDAx/basis",
+    text,
+    own,
+    basket,
+    derived: [{ label: "NVDAx to NVDAon basis", kind: "percent", value: 0.31 }],
+  });
+  assert.deepEqual(declared, []);
+
+  const wrong = checkSeededProse({
+    label: "NVDAx/basis",
+    text: "NVDAx trades 0.77% below NVDAon at the same capture.",
+    own,
+    basket,
+    derived: [{ label: "NVDAx to NVDAon basis", kind: "percent", value: 0.31 }],
+  });
+  assert.ok(wrong.some((p) => /0\.77%/.test(p)), JSON.stringify(wrong));
 });
 
 test("a direction word's window is the one its own figure points at", () => {

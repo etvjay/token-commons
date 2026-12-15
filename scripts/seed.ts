@@ -1,8 +1,26 @@
 /**
  * Seed the demo with real CoinGecko data and a realistic Take graph.
  *
- * Every number written here is either fetched live from CoinGecko at seed time
- * or derived from a fetched snapshot. Nothing is invented.
+ * Two sources, both real:
+ *
+ *   - **Six Solana tokenized equities** (NVDAx, NVDAon, TSLAx, GOOGLx, MSTRx,
+ *     CRCLx) from the captured CoinGecko dataset in
+ *     `data/tokenized-stocks-capture-2026-12-15.json`: ~90 daily USD closes with
+ *     the timestamps CoinGecko reported them, the market rows behind each
+ *     token's current price, and the top Solana pools from GeckoTerminal. The
+ *     rows carry their honest provider and two distinct times — `observed_at`
+ *     for the observation, `retrieved_at` for the one capture that retrieved
+ *     them — so nothing here is mislabelled as a fixture and no backfill is
+ *     passed off as a live read.
+ *   - **JUP**, the one crypto token kept as a long-tail contrast, either live
+ *     from CoinGecko when a credential is configured or from the embedded
+ *     fixture when one is not. A missing key is a reason not to call a provider,
+ *     so the seed says which of the two it used.
+ *
+ * Nothing is invented. The seeded Takes are written from the numbers stored
+ * beside them and checked against those numbers before they are written; the
+ * check fails the seed rather than shipping prose the data contradicts
+ * (`checkSeededProse`).
  *
  * Run: npm run seed
  */
@@ -14,8 +32,26 @@ loadEnv();
 import { closePool, execute, queryOne } from "../lib/db";
 import { createTake, insertSnapshot, listTokens, upsertToken } from "../lib/repo";
 import { ingestEventsForToken } from "../lib/events";
-import { getJson, type MarketSnapshotPayload } from "../lib/coingecko";
+import {
+  ONCHAIN_TOKEN_POOLS_ENDPOINT,
+  getJson,
+  type CoinGeckoOnchainPool,
+  type CoinGeckoOnchainPoolRaw,
+  type MarketSnapshotPayload,
+} from "../lib/coingecko";
 import { refreshAllTokenProfiles } from "../lib/token-profile";
+import { POOL_PROVIDER, insertPoolSnapshots } from "../lib/pools";
+import {
+  CAPTURE_PROVIDER,
+  STOCK_CAPTURE_FILE,
+  capturedSnapshotRows,
+  readStockCapture,
+} from "../lib/stock-capture";
+import {
+  wrapperBasisPct,
+  wrapperBasisSentence,
+  type WrapperQuote,
+} from "../lib/tokenized-equity";
 import {
   DEMO_ENGAGEMENT_PLAN,
   EMBEDDED_DEMO_MARKETS,
@@ -25,41 +61,69 @@ import {
   formatSeedPrice,
   isoDaysAgo,
   proseBasketOf,
-  signedPercent,
+  type DerivedFigure,
 } from "../lib/seed-timeline";
 
-const TOKENS = [
-  { cg: "solana", net: "solana-mainnet-beta", addr: "So11111111111111111111111111111111111111112", sym: "SOL", name: "Solana" },
-  { cg: "jupiter-exchange-solana", net: "solana-mainnet-beta", addr: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", sym: "JUP", name: "Jupiter" },
-  { cg: "jito-governance-token", net: "solana-mainnet-beta", addr: "jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL", sym: "JTO", name: "Jito" },
-  { cg: "pyth-network", net: "solana-mainnet-beta", addr: "HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3", sym: "PYTH", name: "Pyth Network" },
-  { cg: "helium", net: "solana-mainnet-beta", addr: "hntyVP6YFm1Hg25TN9WGLqM12b8TQmcknKrdu1oxWux", sym: "HNT", name: "Helium" },
-];
+/**
+ * The equity each captured wrapper wraps. Two issuers can wrap the same equity
+ * at different prices, and naming the underlying is what lets the page find the
+ * sibling wrapper and show the basis between them.
+ */
+const UNDERLYING_BY_SYMBOL: Record<string, string> = {
+  NVDAx: "NVDA",
+  NVDAon: "NVDA",
+  TSLAx: "TSLA",
+  GOOGLx: "GOOGL",
+  MSTRx: "MSTR",
+  CRCLx: "CRCL",
+};
+
+/** The one crypto token kept beside the wrappers, as the long-tail contrast. */
+const CRYPTO_CONTRAST = {
+  cg: "jupiter-exchange-solana",
+  net: "solana-mainnet-beta",
+  addr: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+  sym: "JUP",
+  name: "Jupiter",
+};
 
 function uid(prefix: string) {
   return `${prefix}_${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`;
 }
 
 async function main() {
-  let markets: MarketSnapshotPayload[];
+  const capture = readStockCapture();
+  console.log(
+    `→ captured dataset ${STOCK_CAPTURE_FILE}: ${capture.tokens.length} tokenized equities, captured ${capture.capturedAt}`,
+  );
+
+  // ---- the crypto contrast ----------------------------------------------
+  // A provider credential is what makes a live call responsible. Without one the
+  // seed states that it is seeding a fixture instead of quietly calling the
+  // public tier and mixing a live read into a captured universe.
+  let jupMarket: MarketSnapshotPayload;
   let usedLiveMarkets = false;
-  try {
-    console.log("→ fetching live market data from CoinGecko");
-    const ids = TOKENS.map((t) => t.cg).join(",");
-    // Route through the shared client so the seed honours COINGECKO_PLAN and the
-    // matching auth header, exactly as every route does.
-    markets = await getJson<MarketSnapshotPayload[]>(
-      `/coins/markets?vs_currency=usd&ids=${ids}&price_change_percentage=7d`,
-      0,
-    );
-    usedLiveMarkets = true;
-  } catch (err) {
-    console.warn(
-      `  ! CoinGecko unavailable (${err instanceof Error ? err.message : String(err)}); using embedded demo market fixtures`,
-    );
-    markets = Object.values(EMBEDDED_DEMO_MARKETS);
+  if (process.env.COINGECKO_API_KEY?.trim()) {
+    try {
+      console.log("→ fetching live market data from CoinGecko for JUP");
+      const markets = await getJson<MarketSnapshotPayload[]>(
+        `/coins/markets?vs_currency=usd&ids=${CRYPTO_CONTRAST.cg}&price_change_percentage=7d`,
+        0,
+      );
+      const row = markets[0];
+      if (!row) throw new Error("provider returned no row for JUP");
+      jupMarket = row;
+      usedLiveMarkets = true;
+    } catch (err) {
+      console.warn(
+        `  ! CoinGecko unavailable (${err instanceof Error ? err.message : String(err)}); using the embedded JUP fixture`,
+      );
+      jupMarket = EMBEDDED_DEMO_MARKETS[CRYPTO_CONTRAST.cg];
+    }
+  } else {
+    jupMarket = EMBEDDED_DEMO_MARKETS[CRYPTO_CONTRAST.cg];
+    console.log("  · no COINGECKO_API_KEY: JUP seeded from the embedded fixture, no provider call");
   }
-  const byId = new Map(markets.map((m) => [m.id, m]));
 
   // Fresh demo: clear the tables this script owns, keep the schema.
   await execute("TRUNCATE take_event_links, take_evidence, take_endorsements, take_challenges, take_evaluations, support_intents, paper_positions, trade_receipts, trade_intents, agent_runs, takes, market_snapshots, token_profiles, pool_snapshots, token_events, tokens, agents, wallet_identities, accounts RESTART IDENTITY CASCADE");
@@ -82,73 +146,146 @@ async function main() {
     );
   }
 
-  // ---- tokens + 30-day demo snapshots + baseline snapshot ---------------
-  const tokenRows: { id: string; cg: string; sym: string; price: number; snapId: string }[] = [];
-  for (const t of TOKENS) {
-    const m = byId.get(t.cg) ?? EMBEDDED_DEMO_MARKETS[t.cg];
-    if (!m || m.current_price === null) {
-      console.warn(`  ! no market row for ${t.cg}, skipping`);
+  interface SeededToken {
+    id: string;
+    cg: string;
+    sym: string;
+    address: string;
+    /** The snapshot a Take on this token cites as its baseline. */
+    snapId: string;
+    market: MarketSnapshotPayload;
+  }
+  const tokenRows: SeededToken[] = [];
+
+  // ---- tokenized equities, from the captured closes ----------------------
+  for (const captured of capture.tokens) {
+    const rows = capturedSnapshotRows(captured, capture.capturedAt);
+    if (rows.length === 0) {
+      console.warn(`  ! ${captured.symbol}: the capture holds no closes, skipping`);
       continue;
     }
-    const tokenRow = await upsertToken({
-      network: t.net,
-      address: t.addr,
-      symbol: t.sym,
-      name: t.name,
-      coingecko_id: t.cg,
-      decimals: 9,
-      metadata_source: usedLiveMarkets ? "coingecko" : "demo-fixture",
-    } as any);
-    const tokenId = tokenRow.id;
+    const underlying = UNDERLYING_BY_SYMBOL[captured.symbol] ?? null;
+    if (!underlying) {
+      throw new Error(`${captured.symbol} has no underlying in UNDERLYING_BY_SYMBOL; the page could not name the equity`);
+    }
 
-    // Backdate ~27 daily snapshots across the last 30 days (with an explicit
-    // 2-day gap) so the conviction/price chart renders immediately on a fresh seed (#40).
-    const backdated = buildBackdatedDemoSnapshots(t.sym, m, nowMs);
+    const tokenRow = await upsertToken({
+      network: captured.network,
+      address: captured.address,
+      symbol: captured.symbol,
+      name: captured.name,
+      coingecko_id: captured.coingeckoId,
+      decimals: 9,
+      metadata_source: "coingecko",
+      asset_class: "tokenized_equity",
+      underlying_symbol: underlying,
+    } as Parameters<typeof upsertToken>[0]);
+
+    let quotSnapId: string | null = null;
+    for (const row of rows) {
+      const id = await insertSnapshot({
+        tokenId: tokenRow.id,
+        provider: row.provider,
+        payload: row.payload,
+        observedAt: row.observedAt,
+        endpoint: row.endpoint,
+        retrievedAt: row.retrievedAt,
+      });
+      if (row.isQuote) quotSnapId = id;
+    }
+    if (!quotSnapId) throw new Error(`${captured.symbol}: the capture produced no live quote row`);
+
+    // The captured pool data is GeckoTerminal data: onchain reserves and DEX
+    // volume, not a market price. It is stored in `pool_snapshots` under that
+    // provider and never under CoinGecko. The capture did not record which DEX
+    // each pool runs on, so the venue says so rather than guessing a name.
+    if (captured.pools.length > 0) {
+      const pools: CoinGeckoOnchainPool[] = captured.pools.map((p) => ({
+        poolAddress: p.address,
+        poolName: p.name,
+        dex: "unreported",
+        reserveInUsd: p.reserveUsd,
+        volume24hUsd: p.volume24hUsd,
+        observedAt: capture.capturedAt,
+        raw: p as unknown as CoinGeckoOnchainPoolRaw,
+      }));
+      await insertPoolSnapshots({
+        tokenId: tokenRow.id,
+        provider: POOL_PROVIDER,
+        sourceEndpoint: ONCHAIN_TOKEN_POOLS_ENDPOINT(captured.address),
+        retrievedAt: capture.capturedAt,
+        pools,
+      });
+    } else {
+      console.log(`  · ${captured.symbol}: the capture holds no pool read, so no pool row is written`);
+    }
+
+    const quote = rows[rows.length - 1];
+    tokenRows.push({
+      id: tokenRow.id,
+      cg: captured.coingeckoId,
+      sym: captured.symbol,
+      address: captured.address,
+      snapId: quotSnapId,
+      market: quote.payload,
+    });
+    console.log(
+      `  ${captured.symbol} ${formatSeedPrice(quote.payload.current_price)} (${captured.address.slice(0, 6)}…, ${rows.length} observations, ${captured.pools.length} pools)`,
+    );
+  }
+
+  // ---- JUP: the crypto contrast -----------------------------------------
+  {
+    const tokenRow = await upsertToken({
+      network: CRYPTO_CONTRAST.net,
+      address: CRYPTO_CONTRAST.addr,
+      symbol: CRYPTO_CONTRAST.sym,
+      name: CRYPTO_CONTRAST.name,
+      coingecko_id: CRYPTO_CONTRAST.cg,
+      decimals: 6,
+      metadata_source: usedLiveMarkets ? "coingecko" : "demo-fixture",
+      asset_class: "crypto",
+      underlying_symbol: null,
+    } as Parameters<typeof upsertToken>[0]);
+
+    // Backdated daily snapshots so the conviction/price chart renders on a fresh
+    // seed (#40). These are scaled fixtures from an anchor price, so they carry
+    // the fixture label even when the anchor itself was fetched live.
+    const backdated = buildBackdatedDemoSnapshots(CRYPTO_CONTRAST.sym, jupMarket, nowMs);
     for (const snap of backdated) {
       await insertSnapshot({
-        tokenId,
+        tokenId: tokenRow.id,
         provider: usedLiveMarkets ? "CoinGecko (demo backfill)" : "demo-fixture",
         payload: snap.payload,
         observedAt: snap.observedAt,
-        endpoint: `/coins/markets?ids=${t.cg}#demo-backfill`,
+        endpoint: `/coins/markets?ids=${CRYPTO_CONTRAST.cg}#demo-backfill`,
         retrievedAt: snap.retrievedAt,
       });
     }
 
     const snapId = await insertSnapshot({
-      tokenId,
+      tokenId: tokenRow.id,
       provider: usedLiveMarkets ? "CoinGecko" : "demo-fixture",
-      payload: m,
-      observedAt: m.last_updated ?? now,
-      endpoint: `/coins/markets?ids=${t.cg}`,
+      payload: jupMarket,
+      observedAt: jupMarket.last_updated ?? now,
+      endpoint: `/coins/markets?ids=${CRYPTO_CONTRAST.cg}`,
       retrievedAt: now,
     });
-    tokenRows.push({ id: tokenId, cg: t.cg, sym: t.sym, price: m.current_price, snapId });
+
+    tokenRows.push({
+      id: tokenRow.id,
+      cg: CRYPTO_CONTRAST.cg,
+      sym: CRYPTO_CONTRAST.sym,
+      address: CRYPTO_CONTRAST.addr,
+      snapId,
+      market: jupMarket,
+    });
     console.log(
-      `  ${t.sym} $${m.current_price}  (${m.price_change_percentage_24h?.toFixed(2)}% 24h, +${backdated.length} backdated snapshots)`,
+      `  ${CRYPTO_CONTRAST.sym} ${formatSeedPrice(jupMarket.current_price)} (${jupMarket.price_change_percentage_24h?.toFixed(2)}% 24h, +${backdated.length} backfilled snapshots, provider ${usedLiveMarkets ? "CoinGecko" : "fixture"})`,
     );
   }
 
   const bySym = new Map(tokenRows.map((t) => [t.sym, t]));
-
-  /**
-   * The measured move a demo Take is allowed to describe.
-   *
-   * Every prose assertion below is built from these values, read off the very
-   * snapshot the Take cites. Seeded Takes used to assert movements the stored
-   * data contradicted ("down sharply over the week" against a -0.12% week),
-   * which a careful reader — and the agent, in a live run — correctly rejected.
-   * Demo content has to be internally consistent or it teaches the wrong thing.
-   */
-  const marketOf = (sym: string) => {
-    const row = tokenRows.find((t) => t.sym === sym);
-    if (!row) return null;
-    return byId.get(row.cg) ?? EMBEDDED_DEMO_MARKETS[row.cg] ?? null;
-  };
-  const ch24 = (sym: string) => marketOf(sym)?.price_change_percentage_24h ?? null;
-  const ch7 = (sym: string) => marketOf(sym)?.price_change_percentage_7d_in_currency ?? null;
-  const movePhrase = (sym: string, window: "24h" | "7d") =>
-    describeMove(window === "24h" ? ch24(sym) : ch7(sym), window);
 
   // ---- agent ------------------------------------------------------------
   const agentId = uid("agt");
@@ -182,8 +319,15 @@ async function main() {
   // Every seeded Take body is checked against the snapshot it cites before it is
   // written: a hardcoded price or a movement the data contradicts fails the seed
   // instead of shipping as demo content the agent is right to reject.
-  const basket = proseBasketOf([...byId.values()]);
+  const basket = proseBasketOf(tokenRows.map((t) => t.market));
   const proseProblems: string[] = [];
+
+  const marketOf = (sym: string) => bySym.get(sym)?.market ?? null;
+  const px = (sym: string) => marketOf(sym)?.current_price ?? null;
+  const ch24 = (sym: string) => marketOf(sym)?.price_change_percentage_24h ?? null;
+  const ch7 = (sym: string) => marketOf(sym)?.price_change_percentage_7d_in_currency ?? null;
+  const movePhrase = (sym: string, window: "24h" | "7d") =>
+    describeMove(window === "24h" ? ch24(sym) : ch7(sym), window);
 
   async function addTake(args: {
     takeKey: string;
@@ -197,7 +341,13 @@ async function main() {
     invalidations: string[];
     forecast?: { metric: string; operator: string; target?: number; quote_unit: string };
     parent?: string;
-    evidence: { claim: string; ref: string }[];
+    /** Numbers this body cites that the seed derived from stored data. */
+    derived?: DerivedFigure[];
+    evidence: Array<{
+      claim: string;
+      /** `onchain` for GeckoTerminal data (pool depth), `market` for CoinGecko. */
+      source?: "market" | "onchain";
+    }>;
   }): Promise<string | null> {
     const tok = bySym.get(args.sym);
     if (!tok) return null;
@@ -215,11 +365,20 @@ async function main() {
           low24h: market?.low_24h ?? null,
         },
         basket,
+        derived: args.derived,
       }),
     );
     const plan = planByKey.get(args.takeKey);
     const createdAt = plan ? isoDaysAgo(nowMs, plan.takeDaysAgo) : now;
     const horizonAt = new Date(nowMs + args.days * 86_400_000).toISOString();
+    // A captured token's evidence is CoinGecko data whichever market the crypto
+    // fallback used, and a pool claim is GeckoTerminal data. Neither is ever
+    // attributed to the other provider.
+    const marketProvider = tok.sym === CRYPTO_CONTRAST.sym
+      ? usedLiveMarkets
+        ? "CoinGecko"
+        : "demo-fixture"
+      : CAPTURE_PROVIDER;
     const id = await createTake({
       tokenId: tok.id,
       authorType: args.authorType,
@@ -241,87 +400,239 @@ async function main() {
       parentTakeId: args.parent ?? null,
       isDemo: true,
       createdAt,
-      evidence: args.evidence.map((e) => ({
-        kind: "market_metric" as const,
-        claim: e.claim,
-        provider: usedLiveMarkets ? "CoinGecko" : "demo-fixture",
-        source_ref: `coingecko:${tok.cg}`,
-        source_url: `https://www.coingecko.com/en/coins/${tok.cg}`,
-        observed_at: createdAt,
-        retrieved_at: createdAt,
-      })),
+      evidence: args.evidence.map((e) => {
+        const onchain = e.source === "onchain";
+        return {
+          kind: "market_metric" as const,
+          claim: e.claim,
+          provider: onchain ? POOL_PROVIDER : marketProvider,
+          source_ref: onchain
+            ? `geckoterminal:solana:${tok.address}`
+            : `coingecko:${tok.cg}`,
+          source_url: onchain
+            ? `https://www.geckoterminal.com/solana/pools/${tok.address}`
+            : `https://www.coingecko.com/en/coins/${tok.cg}`,
+          observed_at: onchain ? capture.capturedAt : createdAt,
+          retrieved_at: onchain ? capture.capturedAt : createdAt,
+        };
+      }),
     });
     takeIdByKey.set(args.takeKey, id);
     return id;
   }
 
-  const sol = bySym.get("SOL");
+  const nvdax = bySym.get("NVDAx");
+  const nvdaon = bySym.get("NVDAon");
   const jup = bySym.get("JUP");
-  const jto = bySym.get("JTO");
-  const pyth = bySym.get("PYTH");
 
-  if (sol) {
-    const solBull = await addTake({
-      takeKey: "sol_bull",
-      sym: "SOL",
+  // The two wrappers over NVDA, both priced at the same capture. This is the
+  // strongest argument in the data: same equity, two issuers, two prices.
+  const nvdaxQuote: WrapperQuote | null = nvdax
+    ? {
+        symbol: "NVDAx",
+        name: "NVIDIA xStock",
+        priceUsd: nvdax.market.current_price!,
+        observedAt: nvdax.market.last_updated ?? null,
+        retrievedAt: capture.capturedAt,
+      }
+    : null;
+  const nvdaonQuote: WrapperQuote | null = nvdaon
+    ? {
+        symbol: "NVDAon",
+        name: "NVIDIA (Ondo Tokenized)",
+        priceUsd: nvdaon.market.current_price!,
+        observedAt: nvdaon.market.last_updated ?? null,
+        retrievedAt: capture.capturedAt,
+      }
+    : null;
+  const basisPct =
+    nvdaxQuote && nvdaonQuote ? wrapperBasisPct(nvdaxQuote.priceUsd, nvdaonQuote.priceUsd) : null;
+  /** The basis as the magnitude a body writes, with its direction in words. */
+  const basisMagnitude = basisPct === null ? null : Number(Math.abs(basisPct).toFixed(2));
+
+  if (nvdaxQuote && nvdaonQuote) {
+    const basisFigure: DerivedFigure[] = [
+      { label: "NVDAx price against NVDAon, from both captured quotes", kind: "percent", value: basisMagnitude! },
+    ];
+
+    await addTake({
+      takeKey: "nvdax_lag",
+      sym: "NVDAx",
       authorType: "human",
       authorId: people[0].id,
-      title: "SOL holds the range low into year end",
-      body: `Solana trades at ${formatSeedPrice(sol.price)}, ${movePhrase("SOL", "24h")} on the day and ${movePhrase(
-        "SOL",
+      title: "NVDAx reprices the US session after it closes, not during it",
+      body: `NVDAx trades at ${formatSeedPrice(px("NVDAx"))}, ${movePhrase("NVDAx", "24h")} on the day and ${movePhrase(
+        "NVDAx",
         "7d",
-      )} on the week. ${
-        Math.abs(ch24("SOL") ?? 0) < Math.abs(ch7("SOL") ?? 0)
-          ? "The 24h move is smaller than the weekly one, which reads as decelerating selling rather than fresh downside."
-          : "The 24h move is not smaller than the weekly one, so this is a claim about the range rather than about decelerating momentum."
-      } I am not calling a reversal — I am calling that the marginal seller has already sold. My thesis breaks if we lose the prior week's low on rising volume.`,
+      )} on the week. The claim is about timing rather than direction. This token's day is the on-chain day: it contains the US session and the hours after it, so a move that happens in the last hour of the equity session reaches this price once the shares have stopped trading. If the token were the equity with a label on it, the two would print the same number at the same instant and the page would not need to tell you which clock it is on. My falsifier is a week in which the on-chain move and the equity session move have the same sign and the same size every day.`,
       stance: "bullish",
-      days: 21,
-      forecast: { metric: "price_usd", operator: ">=", target: Math.round(sol.price * 1.12 * 100) / 100, quote_unit: "USD" },
+      days: 28,
+      forecast: {
+        metric: "price_usd",
+        operator: ">=",
+        target: Math.round((px("NVDAx") ?? 0) * 1.08 * 100) / 100,
+        quote_unit: "USD",
+      },
       invalidations: [
-        "Daily close below the prior week's low",
-        "Volume on down days exceeds volume on up days for five consecutive sessions",
+        "A full week in which the token prints the equity session's move at the same instant",
+        "The wrapper basis to NVDAon closes within five basis points and stays there",
       ],
       evidence: [
-        { claim: `Spot price ${formatSeedPrice(sol.price)}`, ref: "coingecko" },
+        { claim: `NVDAx on-chain 24h ${movePhrase("NVDAx", "24h")} against 7d ${movePhrase("NVDAx", "7d")}`, source: "market" },
+        { claim: `The same equity at two prices: ${wrapperBasisSentence(nvdaxQuote, nvdaonQuote)}`, source: "market" },
+      ],
+    });
+
+    await addTake({
+      takeKey: "nvdax_lag_fork",
+      sym: "NVDAx",
+      authorType: "human",
+      authorId: people[1].id,
+      title: "Fork: a lag is a measurement, so measure it",
+      body: `Forking the timing argument because I think it is right and underspecified. "The session's move arrives on-chain after the close" is a claim about a delay, and a delay is something you can measure: the interval between the equity session's last print and the on-chain print that carries it. As written, the Take would survive if the token moved first. The narrower claim I would defend is that this token reprices the equity's final hour within the first hour after 16:00 ET, and the falsifier is a session whose move shows up on-chain before the shares have closed.`,
+      stance: "neutral",
+      days: 26,
+      parent: takeIdByKey.get("nvdax_lag"),
+      invalidations: ["A session move appears on-chain before the shares close"],
+      evidence: [
+        { claim: `NVDAx 24h ${movePhrase("NVDAx", "24h")}, measured on the on-chain clock`, source: "market" },
+      ],
+    });
+
+    await addTake({
+      takeKey: "nvdax_basis",
+      sym: "NVDAx",
+      authorType: "human",
+      authorId: people[2].id,
+      title: "NVDAx and NVDAon are one equity at two prices, and the gap is the measurable fact",
+      body: `${wrapperBasisSentence(nvdaxQuote, nvdaonQuote)}, at the same capture: ${formatSeedPrice(
+        nvdaxQuote.priceUsd,
+      )} against ${formatSeedPrice(nvdaonQuote.priceUsd)}. Both tokens claim NVDA, so the ${basisMagnitude?.toFixed(
+        2,
+      )}% gap is not a disagreement about the equity. It is a wrapper basis — two issuers, two custody arrangements, two redemption paths, and two pools a seller has to reach. I am not claiming which wrapper is right and I am not calling either one the share price. I am claiming the basis is the fact on this page you can measure, and that a month of it is worth more than a session of anyone's direction. My falsifier: a month in which the two trade inside five basis points of each other every day.`,
+      stance: "neutral",
+      days: 30,
+      invalidations: ["Thirty consecutive days inside five basis points of each other"],
+      derived: basisFigure,
+      evidence: [
         {
-          claim: `7d change ${movePhrase("SOL", "7d")} against 24h ${movePhrase("SOL", "24h")}`,
-          ref: "coingecko",
+          claim: `${wrapperBasisSentence(nvdaxQuote, nvdaonQuote)}; ${formatSeedPrice(
+            nvdaxQuote.priceUsd,
+          )} and ${formatSeedPrice(nvdaonQuote.priceUsd)} observed at the same capture`,
+          source: "market",
         },
       ],
     });
 
-    if (solBull) {
-      await addTake({
-        takeKey: "sol_fork",
-        sym: "SOL",
-        authorType: "human",
-        authorId: people[1].id,
-        title: "Fork: the drawdown is the thesis, not the invalidation",
-        body: `I am forking Mira's Take because I think the argument is right and the horizon is wrong. A three week window is short enough to be resolved by noise. The same evidence supports a longer claim: that this range is accumulation. I am taking the opposite side of the *time* question, not the direction question.`,
-        stance: "bullish",
-        days: 60,
-        forecast: { metric: "price_usd", operator: ">=", target: Math.round(sol.price * 1.35 * 100) / 100, quote_unit: "USD" },
-        invalidations: ["Sustained break of the range low on weekly close"],
-        parent: solBull,
-        evidence: [{ claim: "Same snapshot as parent Take, longer horizon", ref: "coingecko" }],
-      });
-    }
-
     await addTake({
-      takeKey: "sol_neutral",
-      sym: "SOL",
+      takeKey: "nvdaon_issuer",
+      sym: "NVDAon",
       authorType: "human",
-      authorId: people[2].id,
-      title: "SOL is fairly valued here and the range persists",
-      body: `I disagree with both of the above. The competing Takes on this page disagree about direction and agree that the evidence is strong enough to act on. It is not. A neutral stance with a tight band is the honest read: the data supports a range, not a trend.`,
-      stance: "neutral",
-      days: 21,
-      forecast: { metric: "price_usd", operator: ">=", target: Math.round(sol.price * 0.9 * 100) / 100, quote_unit: "USD" },
-      invalidations: ["Decisive break of either range boundary on volume"],
-      evidence: [{ claim: `Spot price ${formatSeedPrice(sol.price)}`, ref: "coingecko" }],
+      authorId: people[1].id,
+      title: "NVDAon is the dearer wrapper on the thinner market",
+      body: `NVDAon trades at ${formatSeedPrice(px("NVDAon"))}, and ${wrapperBasisSentence(
+        nvdaonQuote,
+        nvdaxQuote,
+      )} at the same capture. An issuer's size is an argument about its balance sheet; it is not an argument about the market a holder can reach. What this capture can show is venue depth. NVDAx's deepest Solana pool carries seven figures of reserve with real 24h volume behind it, while all three NVDAon pools together carry four figures and none of them recorded a trade in the last 24 hours. A wrapper that is dearer and harder to exit is not thereby the safer one, and a premium that thin venues cannot arbitrage is a liquidity premium. My claim is about the basis, not about NVIDIA: NVDAon's premium closes only if its depth improves. The falsifier is NVDAon's pool volume exceeding NVDAx's for a full week.`,
+      stance: "bearish",
+      days: 30,
+      invalidations: ["NVDAon pool volume exceeds NVDAx's for a full week"],
+      derived: basisFigure,
+      evidence: [
+        {
+          claim: `${wrapperBasisSentence(nvdaonQuote, nvdaxQuote)} at the same capture`,
+          source: "market",
+        },
+        {
+          claim: "NVDAon's three pools together hold four figures of reserve and zero 24h volume",
+          source: "onchain",
+        },
+        {
+          claim: "NVDAx's deepest pool holds seven figures of reserve with real 24h volume",
+          source: "onchain",
+        },
+      ],
     });
   }
+
+  await addTake({
+    takeKey: "tslax_hold",
+    sym: "TSLAx",
+    authorType: "human",
+    authorId: people[2].id,
+    title: "TSLAx recovers on its on-chain day while the week has not turned",
+    body: `TSLAx trades at ${formatSeedPrice(px("TSLAx"))}, ${movePhrase("TSLAx", "24h")} on the day against ${movePhrase(
+      "TSLAx",
+      "7d",
+    )} on the week. Those are two windows of different length over one series, so their disagreement is not evidence about two drivers — but it is evidence about what the token is doing now. I am not calling a reversal. The narrower claim is that the last on-chain day recovered part of the week's move without the week turning, and that the next equity session decides whether that holds. My falsifier is the next on-chain day giving the recovery back.`,
+    stance: "bullish",
+    days: 21,
+    forecast: {
+      metric: "price_usd",
+      operator: ">=",
+      target: Math.round((px("TSLAx") ?? 0) * 1.06 * 100) / 100,
+      quote_unit: "USD",
+    },
+    invalidations: ["The next on-chain day gives the recovery back in full"],
+    evidence: [
+      { claim: `TSLAx 24h ${movePhrase("TSLAx", "24h")} against 7d ${movePhrase("TSLAx", "7d")}`, source: "market" },
+    ],
+  });
+
+  await addTake({
+    takeKey: "googlx_drag",
+    sym: "GOOGLx",
+    authorType: "human",
+    authorId: people[0].id,
+    title: "GOOGLx's week is a token week, not Alphabet's week",
+    body: `GOOGLx trades at ${formatSeedPrice(px("GOOGLx"))}, ${movePhrase("GOOGLx", "24h")} on the day and ${movePhrase(
+      "GOOGLx",
+      "7d",
+    )} on the week. What that week is not is Alphabet's week. The token trades around the clock while the shares only trade 09:30–16:00 ET, and this footprint holds no equity price series at all, so the gap between the token and the shares cannot be measured from this page. The honest read is that a token move of this size is a token move, and pricing it as a discount to the shares would need a share price nobody here has. My falsifier is an equity session series added to this token's evidence that shows the token tracking it within ten basis points every day.`,
+    stance: "neutral",
+    days: 21,
+    invalidations: ["An equity session series shows the token tracking the shares within ten basis points daily"],
+    evidence: [
+      { claim: `GOOGLx 24h ${movePhrase("GOOGLx", "24h")} against 7d ${movePhrase("GOOGLx", "7d")}`, source: "market" },
+    ],
+  });
+
+  await addTake({
+    takeKey: "mstrx_beta",
+    sym: "MSTRx",
+    authorType: "human",
+    authorId: people[1].id,
+    title: "MSTRx's deepest market is quoted in SOL, so part of its move is SOL",
+    body: `MSTRx trades at ${formatSeedPrice(px("MSTRx"))}, ${movePhrase("MSTRx", "24h")} on the day and ${movePhrase(
+      "MSTRx",
+      "7d",
+    )} on the week. Its deepest Solana pool is quoted against SOL rather than a stablecoin, which means part of any print this token makes is the other side of that pair moving. The claim: on days when SOL weakens, this price overstates the demand to sell MSTRx, and the comparison that would settle it is the basis between the SOL-quoted pools and the stablecoin-quoted ones. There is no SOL series on this page to run that read against, so the falsifier is a week where that basis widens on exactly the days SOL weakens.`,
+    stance: "bearish",
+    days: 21,
+    invalidations: ["The SOL-quoted and stablecoin-quoted pools track within five basis points for a week"],
+    evidence: [
+      { claim: `MSTRx deep pool is quoted against SOL rather than a stablecoin`, source: "onchain" },
+      { claim: `MSTRx 24h ${movePhrase("MSTRx", "24h")} against 7d ${movePhrase("MSTRx", "7d")}`, source: "market" },
+    ],
+  });
+
+  await addTake({
+    takeKey: "crclx_quiet",
+    sym: "CRCLx",
+    authorType: "human",
+    authorId: people[2].id,
+    title: "CRCLx's move has no venue depth behind it, because none was captured",
+    body: `CRCLx trades at ${formatSeedPrice(px("CRCLx"))}, ${movePhrase("CRCLx", "24h")} on the day and ${movePhrase(
+      "CRCLx",
+      "7d",
+    )} on the week. Both are provider closes on the on-chain clock and I take them as given. What is missing is the other half of the sentence: the pool read for this mint did not come back at capture time, so there is no reserve and no volume figure to weigh the move against. A move of that size in a market whose depth nobody measured is not evidence about Circle, and I am not going to turn it into one. My falsifier is a pool capture with real depth behind the print.`,
+    stance: "neutral",
+    days: 21,
+    invalidations: ["A pool capture shows real reserve and 24h volume behind the print"],
+    evidence: [
+      { claim: `CRCLx 24h ${movePhrase("CRCLx", "24h")} against 7d ${movePhrase("CRCLx", "7d")}`, source: "market" },
+    ],
+  });
 
   if (jup) {
     const jupId = await addTake({
@@ -329,43 +640,43 @@ async function main() {
       sym: "JUP",
       authorType: "human",
       authorId: people[1].id,
-      title: "JUP outperforms SOL from here",
-      body: `Jupiter trades at ${formatSeedPrice(jup.price)}, ${movePhrase("JUP", "24h")} on the day while SOL is ${movePhrase(
-        "SOL",
-        "24h",
-      )}. The claim is relative, not absolute: I expect JUP to outperform SOL over the next three weeks, whatever the tape does, because relative strength is the only signal I trust at this size.`,
+      title: "JUP is the one token here that trades its own hours",
+      body: `Jupiter trades at ${formatSeedPrice(px("JUP"))}, ${movePhrase("JUP", "24h")} on the day and ${movePhrase(
+        "JUP",
+        "7d",
+      )} on the week. No session gates this print: there are no shares underneath it that stop trading at 16:00 ET, so its 24h move is a 24h move in the only sense the word has. That is the whole reason to keep one crypto token beside six wrappers — it is the control. When the wrappers and this token disagree, the disagreement separates what the market did from what a clock did. My falsifier is a week in which this token prints the same session-shaped gap the stock tokens print.`,
       stance: "bullish",
       days: 21,
-      forecast: { metric: "price_usd", operator: ">=", target: Math.round(jup.price * 1.15 * 100) / 100, quote_unit: "USD" },
-      invalidations: ["JUP underperforms SOL over any full week"],
+      forecast: {
+        metric: "price_usd",
+        operator: ">=",
+        target: Math.round((px("JUP") ?? 0) * 1.15 * 100) / 100,
+        quote_unit: "USD",
+      },
+      invalidations: ["A week in which JUP prints the same session-shaped gap as the stock tokens"],
       evidence: [
-        {
-          claim: `JUP $${jup.price}, 24h ${movePhrase("JUP", "24h")} against SOL at ${movePhrase("SOL", "24h")}`,
-          ref: "coingecko",
-        },
+        { claim: `JUP 24h ${movePhrase("JUP", "24h")} against 7d ${movePhrase("JUP", "7d")}`, source: "market" },
       ],
     });
 
-    // A second independent root Take on the same token. Competing roots are the
-    // point (D-011), so the demo must not read as one opinion per asset.
-    const jupRow = byId.get("jupiter-exchange-solana") ?? EMBEDDED_DEMO_MARKETS["jupiter-exchange-solana"];
-    const jup7d = jupRow?.price_change_percentage_7d_in_currency ?? null;
     await addTake({
       takeKey: "jup_bear",
       sym: "JUP",
       authorType: "human",
       authorId: people[2].id,
       title: "JUP's fee revenue does not reach the token holder",
-      body: `Taking the other side of the relative-strength Take. A single day's relative move says nothing about where value accrues; what matters is whether fee revenue has a path to the token rather than to the treasury. The 7d print is ${movePhrase("JUP", "7d")}, and the 24h print is ${movePhrase("JUP", "24h")}. My claim is structural, not a price call, and the falsifier is a disclosed, dated buyback or distribution mechanism.`,
+      body: `Taking the other side of the hours argument, which is true and tells you nothing about value. A single on-chain day says nothing about where fees go; what matters is whether fee revenue has a path to the token rather than to the treasury. It is ${movePhrase(
+        "JUP",
+        "7d",
+      )} on the week and ${movePhrase(
+        "JUP",
+        "24h",
+      )} on the day. My claim is structural, not a price call, and the falsifier is a disclosed, dated buyback or distribution mechanism.`,
       stance: "bearish",
       days: 45,
       invalidations: ["A disclosed cashflow-to-holder mechanism is announced and funded"],
       evidence: [
-        { claim: `Spot price $${jup.price}`, ref: "coingecko" },
-        {
-          claim: `7d change ${movePhrase("JUP", "7d")} against 24h ${movePhrase("JUP", "24h")}, so no durable trend on the weekly window`,
-          ref: "coingecko",
-        },
+        { claim: `JUP 7d ${movePhrase("JUP", "7d")} against 24h ${movePhrase("JUP", "24h")}`, source: "market" },
       ],
     });
 
@@ -375,62 +686,17 @@ async function main() {
         sym: "JUP",
         authorType: "human",
         authorId: people[0].id,
-        title: "Challenge: one day's print is not relative strength",
-        body: `Forking to argue the measurement, not the token. A single 24h print against a basket is noise at this market cap. If the claim is relative strength, the horizon should be measured in weeks of relative performance, not one session.`,
+        title: "Challenge: trading around the clock is a property, not a measurement",
+        body: `Forking to argue the measurement, not the token. Every crypto token trades around the clock, so "its hours are its own" is true of the whole category and distinguishes nothing. If the useful claim is that the comparison between this token and the wrappers is informative, it has to be a measured difference: a week in which this token's on-chain prints diverge from the wrappers' prints by more than the wrappers diverge from each other.`,
         stance: "neutral",
         days: 28,
-        invalidations: ["JUP underperforms the basket over four weeks"],
         parent: jupId,
-        evidence: [{ claim: "24h change is a single observation", ref: "coingecko" }],
+        invalidations: ["The wrappers diverge from each other more than this token diverges from them, over four weeks"],
+        evidence: [
+          { claim: `JUP 24h ${movePhrase("JUP", "24h")}; the wrappers print their own on-chain moves`, source: "market" },
+        ],
       });
     }
-  }
-
-  if (jto) {
-    await addTake({
-      takeKey: "jto_bear",
-      sym: "JTO",
-      authorType: "human",
-      authorId: people[2].id,
-      title: "JTO stays the weaker side of the basket",
-      body: `Jito trades at ${formatSeedPrice(jto.price)}, ${movePhrase("JTO", "24h")} on the day and ${movePhrase(
-        "JTO",
-        "7d",
-      )} on the week, against SOL's week at ${signedPercent(ch7("SOL"))}. My claim is about the next three weeks, not about this print: JTO keeps underperforming SOL while supply from the unlock keeps coming. The falsifier is simple: a week where JTO outperforms SOL.`,
-      stance: "bearish",
-      days: 21,
-      forecast: { metric: "price_usd", operator: "<=", target: Math.round(jto.price * 0.95 * 100) / 100, quote_unit: "USD" },
-      invalidations: ["JTO outperforms SOL over any trailing week"],
-      evidence: [
-        {
-          claim: `JTO $${jto.price}, 24h ${movePhrase("JTO", "24h")}, 7d ${movePhrase("JTO", "7d")}`,
-          ref: "coingecko",
-        },
-      ],
-    });
-  }
-
-  if (pyth) {
-    await addTake({
-      takeKey: "pyth_neutral",
-      sym: "PYTH",
-      authorType: "human",
-      authorId: people[0].id,
-      title: "PYTH is not tracking SOL today",
-      body: `Pyth trades at ${formatSeedPrice(pyth.price)}, ${movePhrase("PYTH", "24h")} on the day while SOL is ${movePhrase(
-        "SOL",
-        "24h",
-      )}. I expected these two to move together. Today's prints are close but not equal, and this snapshot cannot tell me whether the gap is beta drift or something specific to Pyth. Rather than invent a reason, I am taking a neutral stance with a tight band.`,
-      stance: "neutral",
-      days: 14,
-      invalidations: ["PYTH and SOL return to moving together over any trailing week"],
-      evidence: [
-        {
-          claim: `PYTH $${pyth.price}, 24h ${movePhrase("PYTH", "24h")} against SOL at ${movePhrase("SOL", "24h")}`,
-          ref: "coingecko",
-        },
-      ],
-    });
   }
 
   if (proseProblems.length > 0) {
@@ -505,8 +771,7 @@ async function main() {
   // history: whatever it decides on this data is what gets recorded.
   const { runAgent } = await import("../lib/agent/run");
   // Replay the snapshot seeded above rather than re-fetching: the agent then
-  // runs on exactly the bytes the token page shows, and the seed makes one
-  // CoinGecko call instead of six.
+  // runs on exactly the bytes the token page shows.
   for (const t of tokenRows) {
     const r = await runAgent({ agentId, tokenId: t.id, snapshotId: t.snapId });
     console.log(`  agent ${t.sym}: ${r.status}${r.reason ? ` — ${r.reason.slice(0, 70)}` : ""}`);
@@ -519,16 +784,20 @@ async function main() {
     evidence: string;
     events: string;
     runs: string;
+    equity: string;
+    pools: string;
   }>(
     `SELECT (SELECT COUNT(*) FROM tokens)::text AS tokens,
+            (SELECT COUNT(*) FROM tokens WHERE asset_class = 'tokenized_equity')::text AS equity,
             (SELECT COUNT(*) FROM market_snapshots)::text AS snapshots,
+            (SELECT COUNT(*) FROM pool_snapshots)::text AS pools,
             (SELECT COUNT(*) FROM takes)::text AS takes,
             (SELECT COUNT(*) FROM take_evidence)::text AS evidence,
             (SELECT COUNT(*) FROM token_events)::text AS events,
             (SELECT COUNT(*) FROM agent_runs)::text AS runs`,
   );
   console.log(
-    `\n✓ seeded: ${counts?.tokens} tokens, ${counts?.snapshots} snapshots, ${counts?.takes} takes, ${counts?.evidence} evidence rows, ${counts?.events} token events, ${counts?.runs} agent runs`,
+    `\n✓ seeded: ${counts?.tokens} tokens (${counts?.equity} tokenized equities), ${counts?.snapshots} snapshots, ${counts?.pools} pool rows, ${counts?.takes} takes, ${counts?.evidence} evidence rows, ${counts?.events} token events, ${counts?.runs} agent runs`,
   );
   await closePool();
 }

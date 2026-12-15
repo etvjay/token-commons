@@ -265,7 +265,7 @@ async function marketDataBehindRuns() {
   // One line on purpose: `psql()` passes the SQL through JSON.stringify into a
   // shell string, where a newline is not re-interpreted.
   const raw = await psql(
-    "SELECT json_agg(x ORDER BY x.symbol) FROM (SELECT t.symbol AS symbol, t.metadata_source AS metadata_source, s.provider AS provider, s.retrieved_at AS retrieved_at, s.payload_json AS p FROM tokens t LEFT JOIN LATERAL (SELECT m.provider, m.retrieved_at, m.payload_json FROM market_snapshots m WHERE m.token_id = t.id ORDER BY m.retrieved_at DESC LIMIT 1) s ON true) x",
+    "SELECT json_agg(x ORDER BY x.symbol) FROM (SELECT t.symbol AS symbol, t.metadata_source AS metadata_source, s.provider AS provider, s.retrieved_at AS retrieved_at, s.payload_json AS p FROM tokens t LEFT JOIN LATERAL (SELECT m.provider, m.retrieved_at, m.payload_json FROM market_snapshots m WHERE m.token_id = t.id ORDER BY m.retrieved_at DESC, m.observed_at DESC NULLS LAST LIMIT 1) s ON true) x",
   );
   if (!raw || raw === "") return { verdict: "unknown", read: "no token market snapshots readable" };
 
