@@ -57,8 +57,24 @@ CREATE TABLE IF NOT EXISTS tokens (
   decimals         integer,
   metadata_source  text NOT NULL,
   is_demo          boolean NOT NULL DEFAULT false,
+  -- What the token *is*, because it decides what its numbers mean. A tokenized
+  -- equity trades on-chain 24/7 while the shares it wraps only trade in US
+  -- session hours, so a 24h change on one is measured on a different clock than
+  -- on a crypto token. Surfaces read this to say which clock they are showing.
+  asset_class      text NOT NULL DEFAULT 'crypto'
+                     CHECK (asset_class IN ('crypto','tokenized_equity')),
+  -- For a tokenized equity, the equity it wraps (`NVDA` for NVDAx and NVDAon).
+  -- Two issuers can wrap the same equity at different prices; this is what lets
+  -- the app find the sibling wrapper and show the basis between them.
+  underlying_symbol text,
   UNIQUE (network, address)
 );
+-- Additive migration for databases created before the tokenized-stock universe.
+ALTER TABLE tokens ADD COLUMN IF NOT EXISTS asset_class text NOT NULL DEFAULT 'crypto';
+ALTER TABLE tokens ADD COLUMN IF NOT EXISTS underlying_symbol text;
+ALTER TABLE tokens DROP CONSTRAINT IF EXISTS tokens_asset_class_check;
+ALTER TABLE tokens ADD CONSTRAINT tokens_asset_class_check
+  CHECK (asset_class IN ('crypto','tokenized_equity'));
 
 CREATE TABLE IF NOT EXISTS market_snapshots (
   id             text PRIMARY KEY,

@@ -4,6 +4,14 @@ export type TakeStatus = "open" | "resolved" | "withdrawn" | "superseded";
 export type AuthorType = "human" | "agent";
 export type EvaluationResult = "met" | "not_met" | "inconclusive" | "not_evaluable";
 
+/**
+ * What a token is decides what its numbers measure. A `tokenized_equity` trades
+ * on-chain 24 hours a day while the shares it wraps only change price in US
+ * session hours, so a "24h change" on one is measured on a different clock. A
+ * `crypto` token has no such second clock.
+ */
+export type AssetClass = "crypto" | "tokenized_equity";
+
 export interface Token {
   id: string;
   network: string;
@@ -14,6 +22,10 @@ export interface Token {
   decimals: number | null;
   metadata_source: string;
   is_demo: boolean;
+  /** Defaults to `crypto` for rows that predate the tokenized-stock universe. */
+  asset_class?: AssetClass;
+  /** The equity a tokenized equity wraps (`NVDA`), null for everything else. */
+  underlying_symbol?: string | null;
 }
 
 export type TokenEventType =

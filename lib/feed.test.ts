@@ -1132,6 +1132,68 @@ test("snapshots coalesce to one entry per UTC day, carrying the move its close s
   assert.equal(feed.counts.marketDays, 2);
 });
 
+test("a captured series files one entry per observed day, not one per retrieval", async () => {
+  // The shape the tokenized-stock seed writes: 90 daily closes and one live
+  // quote, all pulled in a single capture, so every row shares one
+  // `retrieved_at` while `observed_at` walks back three months. Bucketing on the
+  // retrieval would file the whole series under one day and describe a
+  // three-month-old close as today's; the day a row belongs to is the day it was
+  // observed.
+  const { db, deps } = await createFeedDb();
+  const captureAt = "2026-12-15T03:35:56.000Z";
+  const closes: Array<[string, string, number]> = [
+    ["snap_c_11", "2026-12-11T00:00:00.000Z", 120],
+    ["snap_c_12", "2026-12-12T00:00:00.000Z", 126],
+    ["snap_c_13", "2026-12-13T00:00:00.000Z", 123],
+    ["snap_c_14", "2026-12-14T00:00:00.000Z", 128.06],
+    ["snap_c_15", "2026-12-15T03:34:40.000Z", 124.2],
+  ];
+  for (const [id, observedAt, price] of closes) {
+    await insertSnapshotRow(db, { id, price, retrievedAt: captureAt, observedAt });
+  }
+
+  const feed = await buildTokenFeed(TOKEN_1.network, TOKEN_1.address, "latest", {}, deps);
+  assert.ok(feed);
+  const market = marketEntries(feed.timeline);
+
+  assert.deepEqual(
+    market.map((e) => e.id),
+    [
+      "market-day:2026-12-15",
+      "market-day:2026-12-14",
+      "market-day:2026-12-13",
+      "market-day:2026-12-12",
+      "market-day:2026-12-11",
+    ],
+    "five observed days are five entries, not one",
+  );
+  for (const entry of market) {
+    assert.equal(entry.day.observations, 1, `${entry.id} holds the one observation made that day`);
+    assert.equal(
+      entry.day.windowStart.slice(0, 10),
+      entry.day.day,
+      "the stated window is the day the observation belongs to",
+    );
+  }
+  assert.equal(
+    market[0].at,
+    "2026-12-15T03:34:40.000Z",
+    "the entry sits at the observation, not at the retrieval four minutes later",
+  );
+
+  // The move spans the observations it names, not the retrieval times.
+  const day = market[1];
+  assert.equal(day.day.prior?.snapshotId, "snap_c_13");
+  assert.equal(day.day.intervalSeconds, 24 * 3600);
+  assert.ok(
+    Math.abs((day.day.changePct ?? NaN) - ((128.06 / 123 - 1) * 100)) < 1e-3,
+    `the move is 123 → 128.06, got ${day.day.changePct}`,
+  );
+
+  assert.equal(feed.counts.marketUpdates, 5);
+  assert.equal(feed.counts.marketDays, 5, "observation days, not retrieval days");
+});
+
 test("a day with no snapshot gets no entry, and the day after a gap states no move rather than a zero", async () => {
   const { db, deps } = await createFeedDb();
   await insertSnapshotRow(db, { id: "snap_before_gap", price: 100, retrievedAt: "2026-12-09T12:00:00.000Z" });

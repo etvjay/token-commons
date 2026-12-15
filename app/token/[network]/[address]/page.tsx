@@ -25,6 +25,10 @@ import { ConvictionChart } from "@/components/conviction-chart";
 import { TokenAboutPanel } from "@/components/token-about-panel";
 import { TokenLiquidityPanel } from "@/components/token-liquidity-panel";
 import { TokenFeedSurface } from "@/components/token-feed-surface";
+import { MarketHoursNote } from "@/components/market-hours-note";
+import { EquityWrapperCompare } from "@/components/equity-wrapper-compare";
+import { dailyChangeLabel } from "@/lib/tokenized-equity";
+import { wrapperComparisonForToken } from "@/lib/wrapper-comparison";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +53,7 @@ export default async function TokenPage({
 
   const initialSort: FeedSort = query.sort === "active" ? "active" : "latest";
 
-  const [feed, series, profile, pools, events, roots, accountId, conviction] = await Promise.all([
+  const [feed, series, profile, pools, events, roots, accountId, conviction, wrapper] = await Promise.all([
     buildTokenFeed(token.network, token.address, initialSort, { limit: 25 }),
     priceSeriesForToken(token.id, 7),
     getCachedTokenProfile(token),
@@ -60,6 +64,7 @@ export default async function TokenPage({
     loadConvictionModel(token.id, parseConvictionWindow(query.window), {
       series: parseConvictionSeries(query.series),
     }),
+    wrapperComparisonForToken(token),
   ]);
   if (!feed) notFound();
 
@@ -117,8 +122,14 @@ export default async function TokenPage({
                       : "text-rose-400"
                 }`}
               >
-                {m.change24hPct == null ? "—" : `${pct(m.change24hPct)} · 24h`}
-                {m.change7dPct != null ? `  ·  ${pct(m.change7dPct)} · 7d` : ""}
+                {/* A tokenized stock's move is measured on the on-chain clock,
+                    so the label says so rather than implying an equity session. */}
+                {m.change24hPct == null
+                  ? "—"
+                  : `${pct(m.change24hPct)} · ${dailyChangeLabel(token, "24h")}`}
+                {m.change7dPct != null
+                  ? `  ·  ${pct(m.change7dPct)} · ${dailyChangeLabel(token, "7d")}`
+                  : ""}
               </span>
             </div>
 
@@ -165,8 +176,17 @@ export default async function TokenPage({
               {pools.deepestPool?.reserveInUsd != null ? (
                 <DataAttribution source="onchain" />
               ) : null}
+              <MarketHoursNote token={token} />
             </div>
-            {series.error ? (
+            {/* A line drawn from stored observations says so: the provider did not
+                answer, and a stored series is a record of past closes, not a live read. */}
+            {series.source === "stored" ? (
+              <span className="text-[11px] text-ink-500">
+                7d series from stored CoinGecko observations
+                {series.observedFrom ? ` from ${series.observedFrom.slice(0, 10)}` : ""} — live refresh
+                failed
+              </span>
+            ) : series.error ? (
               <span className="text-[11px] text-amber-400">
                 chart unavailable — {series.error.slice(0, 60)}
               </span>
@@ -188,6 +208,7 @@ export default async function TokenPage({
         aboutSlot={
           <div className="flex flex-col gap-6">
             <TokenAboutPanel profile={profile} symbol={token.symbol} />
+            {wrapper ? <EquityWrapperCompare comparison={wrapper} /> : null}
             <TokenLiquidityPanel pools={pools} symbol={token.symbol} />
           </div>
         }

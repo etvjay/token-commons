@@ -52,9 +52,21 @@ export async function upsertToken(
   if (existing) return existing;
   const id = t.id ?? newId("tok");
   await execute(
-    `INSERT INTO tokens (id, network, address, symbol, name, coingecko_id, decimals, metadata_source, is_demo)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-    [id, t.network, t.address, t.symbol, t.name, t.coingecko_id, t.decimals, t.metadata_source, t.is_demo ?? false],
+    `INSERT INTO tokens (id, network, address, symbol, name, coingecko_id, decimals, metadata_source, is_demo, asset_class, underlying_symbol)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+    [
+      id,
+      t.network,
+      t.address,
+      t.symbol,
+      t.name,
+      t.coingecko_id,
+      t.decimals,
+      t.metadata_source,
+      t.is_demo ?? false,
+      t.asset_class ?? "crypto",
+      t.underlying_symbol ?? null,
+    ],
   );
   return (await getToken(t.network, t.address))!;
 }
@@ -274,9 +286,18 @@ export async function getSnapshot(id: string | null): Promise<StoredSnapshot | u
   return queryOne<StoredSnapshot>("SELECT * FROM market_snapshots WHERE id = $1", [id]);
 }
 
+/**
+ * The token's most recent snapshot.
+ *
+ * `observed_at` breaks ties on `retrieved_at` because one retrieval can hold a
+ * whole series: the seeded tokenized-stock capture stores 90 daily closes and a
+ * live quote from a single fetch, all sharing that fetch's `retrieved_at`. Ordering
+ * on `retrieved_at` alone would let a 90-day-old close come back as "latest"; the
+ * observation time is what actually distinguishes them.
+ */
 export async function latestSnapshotForToken(tokenId: string): Promise<StoredSnapshot | undefined> {
   return queryOne<StoredSnapshot>(
-    "SELECT * FROM market_snapshots WHERE token_id = $1 ORDER BY retrieved_at DESC LIMIT 1",
+    "SELECT * FROM market_snapshots WHERE token_id = $1 ORDER BY retrieved_at DESC, observed_at DESC NULLS LAST LIMIT 1",
     [tokenId],
   );
 }

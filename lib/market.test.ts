@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { MarketSnapshotPayload } from "./coingecko";
-import { marketForToken, type MarketDeps } from "./market";
+import { marketForToken, priceSeriesForToken, type MarketDeps, type PriceSeriesDeps } from "./market";
 
 /**
  * Freshness rules (BUILD_PLAN §6).
@@ -131,3 +131,76 @@ test("a token with no CoinGecko id is unavailable rather than fetched by ticker"
   assert.equal(view.payload, null);
   assert.equal(counter.fetches, 0);
 });
+
+/* ------------------------------------------------------- price series line */
+
+/**
+ * The chart's fallback. A tokenized stock holds three months of captured closes;
+ * a provider that answers 429 is a reason to draw the record the page already
+ * has, not a reason to render an empty box — as long as the caller is told which
+ * of the two it is looking at.
+ */
+function seriesDeps(over: {
+  fail?: boolean;
+  points?: number;
+  stored?: Array<{ t: number; p: number }>;
+}): PriceSeriesDeps {
+  return {
+    getTokenById: async () => TOKEN,
+    fetchPriceSeries: async () => {
+      if (over.fail) throw new Error("CoinGecko /coins/solana/market_chart -> 429");
+      const n = over.points ?? 3;
+      return Array.from({ length: n }, (_, i) => ({ t: NOW - (n - i) * 3_600_000, p: 100 + i }));
+    },
+    storedPrices: async () => over.stored ?? [],
+    now: () => NOW,
+  };
+}
+
+test("a live provider series is labelled as one", async () => {
+  const view = await priceSeriesForToken("tok_1", 7, seriesDeps({}));
+  assert.equal(view.source, "provider");
+  assert.equal(view.error, null);
+  assert.equal(view.series.length, 3);
+  assert.equal(view.observedFrom, null);
+});
+
+test("a failed provider read draws the stored observations and says what they are", async () => {
+  const view = await priceSeriesForToken(
+    "tok_1",
+    7,
+    seriesDeps({
+      fail: true,
+      stored: [
+        { t: Date.parse("2026-12-09T00:00:00.000Z"), p: 124.2 },
+        { t: Date.parse("2026-12-10T00:00:00.000Z"), p: 128.06 },
+        { t: Date.parse("2026-12-11T00:00:00.000Z"), p: 123.99 },
+      ],
+    }),
+  );
+  assert.equal(view.source, "stored");
+  assert.match(view.error ?? "", /429/, "the provider failure is still reported");
+  assert.equal(view.series.length, 3);
+  assert.equal(view.observedFrom, "2026-12-09T00:00:00.000Z");
+});
+
+test("a failed read with nothing stored is still an empty chart, never an invented line", async () => {
+  const empty = await priceSeriesForToken("tok_1", 7, seriesDeps({ fail: true, stored: [] }));
+  assert.equal(empty.source, "none");
+  assert.deepEqual(empty.series, []);
+  assert.match(empty.error ?? "", /429/);
+
+  const onePoint = await priceSeriesForToken(
+    "tok_1",
+    7,
+    seriesDeps({ fail: true, stored: [{ t: NOW, p: 100 }] }),
+  );
+  assert.equal(onePoint.source, "none", "one point is not a series");
+});
+
+test("a provider that answers with a single point is not a series either", async () => {
+  const view = await priceSeriesForToken("tok_1", 7, seriesDeps({ points: 1 }));
+  assert.equal(view.source, "none");
+  assert.deepEqual(view.series, []);
+});
+

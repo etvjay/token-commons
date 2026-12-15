@@ -1,11 +1,14 @@
 node_modules/
 .next/
+# Local database files live in data/ and are never committed. The captured market
+# dataset is different: it is the source the seed is built from, so it ships.
+data/*
+!data/tokenized-stocks-capture-2026-12-15.json
 data/*.db
 data/*.db-journal
 .env
 .env.local
 *.tsbuildinfo
 next-env.d.ts
-data/
 target/
 .anchor/

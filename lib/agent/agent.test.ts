@@ -98,6 +98,36 @@ test("a snapshot older than policy is stale", () => {
   assert.match(g.reason ?? "", /minutes old/);
 });
 
+test("a replay judges freshness on the instant it replays, not on the wall clock", () => {
+  // The seeded universe is a captured series: replayed today, it carries a
+  // retrieval time from the capture. Judged against the wall clock it is stale
+  // the moment the demo is reseeded later than the policy window, which would
+  // turn every replay into an abstention about the passage of time rather than
+  // about the evidence. Replayed on the data's own clock, the same snapshot is
+  // eight minutes old — which is what it was.
+  const capturedAt = "2026-12-15T03:35:56.000Z";
+  // The capture also stamps each quote's own observation time, four minutes earlier.
+  const s = snapshot(payload({ last_updated: "2026-12-15T03:34:40.000Z" }), capturedAt);
+  const replay = gradeEvidence(s, FRESHNESS_POLICY, Date.parse("2026-12-15T03:44:00.000Z"));
+  assert.equal(replay.verdict, "ok");
+  assert.equal(
+    replay.ageMs,
+    9 * 60_000 + 20_000,
+    "the age is measured from the replay instant, against the observation it carries",
+  );
+
+  const wallClock = gradeEvidence(s, FRESHNESS_POLICY, Date.parse("2026-12-16T03:35:56.000Z"));
+  assert.equal(wallClock.verdict, "stale", "and the same row a day later is still stale");
+});
+
+test("the replay clock never rewrites what the row says was retrieved", () => {
+  const capturedAt = "2026-12-15T03:35:56.000Z";
+  const s = snapshot(payload({ last_updated: "2026-12-15T03:34:40.000Z" }), capturedAt);
+  const grade = gradeEvidence(s, FRESHNESS_POLICY, Date.parse("2026-12-15T03:44:00.000Z"));
+  assert.equal(s.retrievedAt, capturedAt, "the snapshot keeps its own retrieval time");
+  assert.equal(grade.verdict, "ok");
+});
+
 test("a snapshot with no price is thin", () => {
   const g = gradeEvidence(snapshot(payload({ current_price: null })), FRESHNESS_POLICY, NOW);
   assert.equal(g.verdict, "thin");

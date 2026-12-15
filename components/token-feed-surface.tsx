@@ -25,8 +25,9 @@ import type {
   FeedSort,
   TokenFeedPayload,
 } from "@/lib/feed";
-import type { Stance, TakeWithMeta, TokenEvent } from "@/lib/types";
+import type { Stance, TakeWithMeta, Token, TokenEvent } from "@/lib/types";
 import { AgentAttribution, Badge, StancePill } from "@/components/ui";
+import { isTokenizedEquity, onchainCloseNote } from "@/lib/tokenized-equity";
 import { DataAttribution } from "@/components/data-attribution";
 import { SwapPanel } from "@/components/swap-panel";
 import { InlineTakeComposer } from "@/components/inline-take-composer";
@@ -459,6 +460,9 @@ export function TokenFeedSurface({
                 <StreamRow
                   key={`${item.kind}:${item.id}`}
                   item={item}
+                  symbol={token.symbol}
+                  assetClass={token.asset_class}
+                  underlyingSymbol={token.underlying_symbol}
                   endorsed={
                     (item.kind === "take" && endorsedIds.has(item.take.id)) ||
                     (item.kind === "fork" && endorsedIds.has(item.fork.id))
@@ -646,6 +650,9 @@ function intervalLabel(seconds: number): string {
 
 function StreamRow({
   item,
+  symbol,
+  assetClass,
+  underlyingSymbol,
   endorsed,
   endorseBusy,
   onEndorse,
@@ -655,6 +662,10 @@ function StreamRow({
   onFocusChallengeItem,
 }: {
   item: FeedItem;
+  /** What the token is decides which clock its daily row is on. */
+  symbol: string;
+  assetClass: Token["asset_class"];
+  underlyingSymbol: Token["underlying_symbol"];
   endorsed: boolean;
   endorseBusy: boolean;
   onEndorse: (take: TakeWithMeta) => void;
@@ -671,6 +682,13 @@ function StreamRow({
     const day = item.day;
     const close = day.last;
     const isPastDay = day.day < new Date().toISOString().slice(0, 10);
+    // On a tokenized equity this row is an on-chain observation, not an equity
+    // session close: the token trades 24 hours a day and the shares it wraps do
+    // not. The label and the note say which window the number belongs to.
+    const stock = isTokenizedEquity({ asset_class: assetClass });
+    const stockNote = stock
+      ? onchainCloseNote({ symbol, asset_class: assetClass, underlying_symbol: underlyingSymbol ?? null })
+      : null;
     return (
       <article data-feed-item="market-day" className="flex flex-col gap-1.5 px-4 py-3">
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
@@ -683,7 +701,7 @@ function StreamRow({
           <span className="tnum text-[13px] font-semibold text-ink-100">
             {close.priceUsd === null ? "unavailable" : usd(close.priceUsd)}
           </span>
-          <span className="text-[10px] text-ink-500">close</span>
+          <span className="text-[10px] text-ink-500">{stock ? "on-chain close" : "close"}</span>
           {day.changePct !== null && day.intervalSeconds !== null ? (
             <>
               <span
@@ -716,6 +734,11 @@ function StreamRow({
           <span>·</span>
           <span>retrieved {isoDate(close.retrievedAt)}</span>
         </div>
+        {stock && stockNote ? (
+          <p data-market-hours="row" className="text-[10.5px] leading-relaxed text-ink-500">
+            {stockNote}
+          </p>
+        ) : null}
       </article>
     );
   }

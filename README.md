@@ -257,12 +257,46 @@ sudo -u postgres psql -c "CREATE DATABASE token_commons OWNER tokencommons;"
 cp .env.example .env
 # then fill in DATABASE_URL and SESSION_SECRET (openssl rand -hex 32)
 
-# 3. Seed with live CoinGecko data, then run
+# 3. Seed the universe, then run
 npm run seed
 npm run dev            # http://localhost:3000
 ```
 
-The schema is applied automatically on first connection. `npm run seed` fetches live market data and builds a demo Take graph — seeded content is flagged `is_demo`.
+The schema is applied automatically on first connection. Seeded content — every Take, endorsement
+and challenge in the demo graph — is flagged `is_demo`.
+
+### The seeded universe
+
+Six Solana **tokenized equities** plus one crypto token kept as the long-tail contrast:
+
+| Token | Mints on Solana mainnet | Wraps |
+| --- | --- | --- |
+| `NVDAx` | `Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh` | NVDA |
+| `NVDAon` | `gEGtLTPNQ7jcg25zTetkbmF7teoDLcrfTnQfmn2ondo` | NVDA |
+| `TSLAx` | `XsDoVfqeBukxuZHWhdvWHBhgEHjGNst4MLodqsJHzoB` | TSLA |
+| `GOOGLx` | `XsCPL9dNWBMvFtTmwcCA5v3xWPSMEBCszbQdiLLq6aN` | GOOGL |
+| `MSTRx` | `XsP7xzNPvEHS1m6qfanPUGjNmdnmsLKEoNAnHjdxxyZ` | MSTR |
+| `CRCLx` | `XsueG8BtpquVJX9LVLLEGuViXUungE6WmK5YZ3p3bd1` | CRCL |
+| `JUP` | `JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN` | — (crypto) |
+
+The equities are seeded from a captured CoinGecko dataset
+(`data/tokenized-stocks-capture-2026-12-15.json`): ~90 daily USD closes per token with the timestamps
+the provider reported them, the market row behind each current price, and the top Solana pools with
+reserves and 24h volume. The seed makes **no provider call** for them. Each row keeps two times —
+`observed_at`, the instant the close belongs to, and `retrieved_at`, the one capture that retrieved
+the series — and its honest provider, so no fixture label is attached to a real observation and no
+backfill is passed off as a live read. Pool rows are stored separately and attributed to
+**GeckoTerminal**; market rows to **CoinGecko**; never the other way round.
+
+`JUP` is seeded live when `COINGECKO_API_KEY` is configured and from a labelled embedded fixture when
+it is not — a missing credential is a reason not to call a provider, not a reason to pretend.
+
+**Two clocks.** A tokenized stock trades on-chain 24 hours a day; the shares it wraps only change
+price in US market hours (09:30–16:00 ET). Every surface that prints a stock token's daily change or
+close states which window it measures (the on-chain day, 00:00–00:00 UTC) and what the underlying
+does, and never presents a token price as a share price. Two issuers can wrap the same equity at
+different prices — `NVDAx` and `NVDAon` both wrap NVDA — so the app shows the **wrapper basis**
+between them instead of implying they are the same number.
 
 ### Exercising the agent against the real model
 

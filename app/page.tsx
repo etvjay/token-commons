@@ -4,6 +4,7 @@ import { marketForToken } from "@/lib/market";
 import { usd, pct, relativeTime, freshnessCaption } from "@/lib/format";
 import { StancePill, Badge } from "@/components/ui";
 import { DataAttribution } from "@/components/data-attribution";
+import { MarketHoursListNote, hasTokenizedEquity } from "@/components/market-hours-note";
 import { TakeRow } from "@/components/take-row";
 
 export const dynamic = "force-dynamic";
@@ -79,6 +80,10 @@ export default async function HomePage() {
         {/* Every price and 24h change above is CoinGecko data; one line covers
             the list rather than one per card. */}
         {tokenCards.length > 0 ? <DataAttribution source="market" /> : null}
+        {/* The list mixes crypto with tokenized equities, whose 24h change is an
+            on-chain move while the wrapped shares are shut: one sentence covers
+            the list rather than one per card. */}
+        {hasTokenizedEquity(tokenCards.map((c) => c.token)) ? <MarketHoursListNote /> : null}
       </section>
 
       <section className="flex flex-col gap-4">
