@@ -776,12 +776,16 @@ test("a Take on a mainnet token does not print the attestation cluster as its ne
   const view = assembleTakePage(input());
   assert.equal(view.token.network, "solana-mainnet-beta");
   assert.equal(view.attestation.cluster, "solana-devnet");
-  assert.match(view.attestation.sentence, /would be recorded on solana-devnet/);
 
   const html = render(view);
   assert.match(html, /Token network<\/span><span class="cj-v cjtk-mono">solana-mainnet-beta</);
-  assert.match(html, /Attestation cluster<\/span><span class="cj-v cjtk-mono">solana-devnet</);
+  assert.match(
+    html,
+    /Attestation cluster, where an attestation would land<\/span><span class="cj-v cjtk-mono">solana-devnet</,
+  );
   assert.doesNotMatch(html, /<span class="cj-k">Network<\/span>/, "no bare Network label to misread");
+  // The cluster is stated once: in the labelled row, not again in the sentence.
+  assert.doesNotMatch(view.attestation.sentence, /solana-devnet/);
 });
 
 test("an attestation on the token's own cluster links to the explorer without a cluster override", () => {
