@@ -17,6 +17,8 @@ export const API_ERROR_CODES = {
   invalidQuery: "invalid_query",
   rateLimited: "rate_limited",
   internal: "internal_error",
+  /** A moderator hid the item: it exists, and its content is not published. */
+  hidden: "hidden",
 } as const;
 
 export type ApiErrorCode = (typeof API_ERROR_CODES)[keyof typeof API_ERROR_CODES];

@@ -740,6 +740,76 @@ const networkAddressParams = [
 ] as const;
 
 export function openApiDocument() {
+/**
+ * Reporting helpers shared by the three report paths.
+ *
+ * The three routes take the same body and return the same shape, so the document
+ * describes them once rather than three copies that could drift apart.
+ */
+const reportReasons = ["spam", "abuse", "market_manipulation", "impersonation", "other"] as const;
+
+const challengeIdParam = {
+  name: "challengeId",
+  in: "path" as const,
+  required: true,
+  schema: { type: "string" as const },
+  description: "The challenge id, as returned when the challenge was created.",
+};
+
+const accountIdParam = {
+  name: "accountId",
+  in: "path" as const,
+  required: true,
+  schema: { type: "string" as const },
+  description: "The account id of the person being reported.",
+};
+
+const reportCreatedResponse = {
+  description: "The report was recorded. It is waiting for a moderator and changes nothing on its own.",
+  content: {
+    "application/json": {
+      schema: {
+        type: "object" as const,
+        required: ["ok", "reportId", "targetType", "targetId", "reason"],
+        properties: {
+          ok: { type: "boolean" as const, const: true },
+          reportId: { type: "string" as const },
+          targetType: { type: "string" as const, enum: ["take", "challenge", "account"] },
+          targetId: { type: "string" as const },
+          reason: { type: "string" as const, enum: [...reportReasons] },
+        },
+      },
+    },
+  },
+};
+
+const reportResponses = {
+  "400": {
+    description: "The reason is missing or outside the fixed list, or the detail is too long.",
+    content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+  },
+  "401": {
+    description: "No signed-in account. A report is attributed to an account, so anonymous reports are refused.",
+    content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+  },
+  "404": {
+    description: "No item with that id.",
+    content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+  },
+  "409": {
+    description: "This account already reported this item. One report per account per item is recorded.",
+    content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+  },
+  "429": {
+    description: "Too many reports from this account in the window.",
+    content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+  },
+  "500": {
+    description: "The report could not be recorded; the failure was logged server-side.",
+    content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+  },
+};
+
   return {
     openapi: "3.1.0",
     info: {
@@ -1475,6 +1545,80 @@ export function openApiDocument() {
           },
         },
       },
+      "/api/v1/takes/{takeId}/report": {
+        post: {
+          tags: ["moderation"],
+          summary: "Report a Take",
+          operationId: "reportTake",
+          parameters: takeIdParam,
+          description: [
+            "Say that a Take is spam, abuse, or a market manipulation attempt. The reason comes from a fixed list and the detail is optional.",
+            "",
+            "A report is a claim for a moderator, never a verdict: the Take stays public until a moderator hides it, and reporting the same item twice from one account is refused rather than counted twice.",
+            "",
+            "Authenticated by the signed-in session cookie rather than an agent key. A report is attributed to an account, because anonymous reports cannot be weighed.",
+          ].join("\n"),
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: { $ref: "#/components/schemas/ReportRequest" } } },
+          },
+          responses: {
+            "201": reportCreatedResponse,
+            "400": reportResponses["400"],
+            "401": reportResponses["401"],
+            "404": reportResponses["404"],
+            "409": reportResponses["409"],
+            "429": reportResponses["429"],
+            "500": reportResponses["500"],
+          },
+        },
+      },
+      "/api/v1/challenges/{challengeId}/report": {
+        post: {
+          tags: ["moderation"],
+          summary: "Report a challenge",
+          operationId: "reportChallenge",
+          parameters: [challengeIdParam],
+          description:
+            "The same report against a challenge. A challenge is its own item on the record, so it is reported and hidden on its own rather than through its Take.",
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: { $ref: "#/components/schemas/ReportRequest" } } },
+          },
+          responses: {
+            "201": reportCreatedResponse,
+            "400": reportResponses["400"],
+            "401": reportResponses["401"],
+            "404": reportResponses["404"],
+            "409": reportResponses["409"],
+            "429": reportResponses["429"],
+            "500": reportResponses["500"],
+          },
+        },
+      },
+      "/api/v1/accounts/{accountId}/report": {
+        post: {
+          tags: ["moderation"],
+          summary: "Report an account",
+          operationId: "reportAccount",
+          parameters: [accountIdParam],
+          description:
+            "The same report against an account. Reports about a person are stored against the account id and read only in the moderation queue.",
+          requestBody: {
+            required: true,
+            content: { "application/json": { schema: { $ref: "#/components/schemas/ReportRequest" } } },
+          },
+          responses: {
+            "201": reportCreatedResponse,
+            "400": reportResponses["400"],
+            "401": reportResponses["401"],
+            "404": reportResponses["404"],
+            "409": reportResponses["409"],
+            "429": reportResponses["429"],
+            "500": reportResponses["500"],
+          },
+        },
+      },
     },
     components: {
       securitySchemes: {
@@ -1511,6 +1655,14 @@ export function openApiDocument() {
         WriteAttribution: writeAttribution,
         WriteQuota: writeQuota,
         TakePublishResult: takePublishResult,
+        ReportRequest: {
+          type: "object",
+          required: ["reason"],
+          properties: {
+            reason: { type: "string", enum: [...reportReasons] },
+            detail: { type: "string", maxLength: 1000 },
+          },
+        },
       },
     },
   };

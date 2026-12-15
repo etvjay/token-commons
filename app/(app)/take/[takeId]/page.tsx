@@ -1,6 +1,9 @@
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/ceramic/app-shell";
+import { HiddenItem } from "@/components/ceramic/hidden-item";
 import { TakePageBody } from "@/components/ceramic/take-page-view";
+import { liveHideFor } from "@/lib/moderation";
+import { REPORT_REASONS, REPORT_REASON_LABEL } from "@/lib/reports";
 import { getTakeAttestation } from "@/lib/attestation-store";
 import { marketForToken, priceSeriesForToken } from "@/lib/market";
 import { ledgerForTake } from "@/lib/pool-ledger";
@@ -66,10 +69,11 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
     ledgerForTake(take.id).catch(() => null),
   ]);
 
-  const [accountParent, market, series] = await Promise.all([
+  const [accountParent, market, series, hide] = await Promise.all([
     take.parent_take_id ? getTake(take.parent_take_id) : Promise.resolve(undefined),
     marketForToken(take.token_id),
     priceSeriesForToken(take.token_id, 30),
+    liveHideFor("take", take.id),
   ]);
 
   const baselineParsed = baseline
@@ -110,9 +114,36 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
     nowMs: Date.now(),
   });
 
+  // A hidden Take still answers: it says it was hidden, by whom, when and why,
+  // and shows no content. The author's name stays on the record.
+  if (hide) {
+    return (
+      <AppShell current={`/take/${take.id}`}>
+        <HiddenItem
+          kind="Take"
+          author={take.author_name ?? (take.agent_name ? (take.agent_name as string) : "an unnamed author")}
+          hiddenAt={hide.hiddenAt}
+          reason={hide.reason}
+          nowMs={Date.now()}
+          context={`A Take on ${take.token_symbol ?? "this token"}.`}
+        />
+      </AppShell>
+    );
+  }
+
+  const reportReasons = REPORT_REASONS.map((reason) => ({
+    value: reason,
+    label: REPORT_REASON_LABEL[reason],
+  }));
+
   return (
     <AppShell current={`/take/${take.id}`}>
-      <TakePageBody view={view} series={series.series} nowMs={view.nowMs} />
+      <TakePageBody
+        view={view}
+        series={series.series}
+        nowMs={view.nowMs}
+        reportReasons={reportReasons}
+      />
     </AppShell>
   );
 }

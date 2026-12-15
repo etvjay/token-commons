@@ -129,6 +129,7 @@ function response(over: Partial<ChallengeResponse> = {}): ChallengeResponse {
     respondedAt: "2026-12-15T04:00:00Z",
     editedAt: null,
     edited: false,
+    responder: { accountId: "acc_1", name: "Dele Achebe" },
     ...over,
   };
 }
@@ -205,8 +206,6 @@ function input(over: Partial<TakePageInput> = {}): TakePageInput {
         author_id: "acc_2",
         body: "Every crypto token trades around the clock, so trades its own hours is true of the whole category.",
         evidence_refs_json: null,
-        response_body: null,
-        responded_at: null,
         created_at: "2026-12-15T04:00:00Z",
         author_name: "Sana Iqbal",
         evidenceRefs: challengeRefs,
@@ -432,8 +431,6 @@ test("a challenge keeps its specifics: author, evidence references and the reply
           author_id: "acc_2",
           body: "Every crypto token trades around the clock.",
           evidence_refs_json: null,
-          response_body: null,
-          responded_at: null,
           created_at: "2026-12-15T04:00:00Z",
           author_name: "Sana Iqbal",
           evidenceRefs: challengeRefs,
@@ -445,7 +442,8 @@ test("a challenge keeps its specifics: author, evidence references and the reply
   const c = view.disagreement.challenges[0];
   assert.equal(c.author, "Sana Iqbal");
   assert.equal(c.evidence.length, 1);
-  assert.equal(c.response?.author, "Dele Achebe");
+  assert.equal(c.response?.responder.name, "Dele Achebe");
+  assert.equal(c.floorClosed, true);
 
   const html = render(view);
   assert.match(html, /Sana Iqbal/);

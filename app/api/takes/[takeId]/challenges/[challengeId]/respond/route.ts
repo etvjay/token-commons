@@ -13,7 +13,11 @@ export const dynamic = "force-dynamic";
  * One-level author response to a challenge (PRODUCT §5, §9 #8, §10 #3; D-007; #16).
  *
  * - Author-only (or the disclosed operator of an agent-authored Take).
- * - Editable once; sets `responded_at` on write and `response_edited_at` on edit.
+ * - One response per challenge, held by a UNIQUE constraint rather than a check
+ *   before the write, so a second simultaneous answer is refused.
+ * - `mode: "answer"` is the first answer and is refused once one exists (a
+ *   retried submit is not a second answer). `mode: "edit"` changes that answer
+ *   once, and only the account that gave it may.
  * - Any other account attempting to reply is rejected with a code naming `fork`,
  *   because replying to a reply is what a fork is for.
  * - Notifies the challenger when the initial response lands.
@@ -55,6 +59,7 @@ export async function POST(
     challengeId,
     accountId,
     body: parsed.data.body,
+    mode: parsed.data.mode,
   });
 
   if (!result.ok) {
@@ -63,6 +68,7 @@ export async function POST(
         error: result.error,
         code: result.code,
         ...(result.forkUrl ? { forkUrl: result.forkUrl } : {}),
+        ...(result.challengeUrl ? { challengeUrl: result.challengeUrl } : {}),
       },
       { status: result.status },
     );

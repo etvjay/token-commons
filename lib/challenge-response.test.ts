@@ -115,6 +115,7 @@ test("Take author answers a challenge, response survives refresh in read models,
   assert.equal(res.response.body, "Fair objection — I am anchoring on the 7d vs 24h deceleration, not absolute volume.");
   assert.equal(res.response.respondedAt, "2026-12-12T12:00:00.000Z");
   assert.equal(res.response.edited, false);
+  assert.equal(res.responderAccountId, "acc_author");
   assert.equal(res.notifiedRecipientId, "acc_challenger");
 
   // Challenger received a persisted `challenge_response` notification.
@@ -152,6 +153,7 @@ test("Take author answers a challenge, response survives refresh in read models,
     respondedAt: "2026-12-12T12:00:00.000Z",
     editedAt: null,
     edited: false,
+    responder: { accountId: "acc_author", name: "Author" },
   });
 });
 
@@ -180,8 +182,9 @@ test("attempting a nested reply from a different account is refused with a code 
   assert.equal(nestedByChallenger.ok, false);
   if (!nestedByChallenger.ok) {
     assert.equal(nestedByChallenger.status, 409);
-    assert.match(nestedByChallenger.code, /fork/i);
+    assert.equal(nestedByChallenger.code, "challenge_floor_closed");
     assert.equal(nestedByChallenger.forkUrl, "/new?parent=take_human&token=tok_sol");
+    assert.equal(nestedByChallenger.challengeUrl, "/take/take_human#disagreement");
   }
 
   // Unrelated bystander attempting a response on an unanswered challenge also gets a code naming fork.
@@ -212,11 +215,27 @@ test("response is editable once by the author and locked afterward", async () =>
   });
   assert.equal(initial.ok, true);
 
+  // A retried submit is not a second answer: the floor is closed to `answer`.
+  const retriedAnswer = await respondToChallenge({
+    takeId: "take_human",
+    challengeId: "chal_1",
+    accountId: "acc_author",
+    body: "First draft response.",
+    db,
+    now: () => "2026-12-12T12:05:00.000Z",
+  });
+  assert.equal(retriedAnswer.ok, false);
+  if (!retriedAnswer.ok) {
+    assert.equal(retriedAnswer.status, 409);
+    assert.equal(retriedAnswer.code, "challenge_floor_closed");
+  }
+
   const editOnce = await respondToChallenge({
     takeId: "take_human",
     challengeId: "chal_1",
     accountId: "acc_author",
     body: "Clarified response with exact baseline reference.",
+    mode: "edit",
     db,
     now: () => "2026-12-12T12:10:00.000Z",
   });
@@ -234,6 +253,7 @@ test("response is editable once by the author and locked afterward", async () =>
     challengeId: "chal_1",
     accountId: "acc_author",
     body: "Third attempt should be refused.",
+    mode: "edit",
     db,
     now: () => "2026-12-12T12:20:00.000Z",
   });

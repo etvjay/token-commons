@@ -150,7 +150,15 @@ export interface TakeChallengeView {
   at: string;
   body: string;
   evidence: ChallengeEvidenceRef[];
-  response: (ChallengeResponse & { author: string }) | null;
+  /**
+   * The one answer this challenge can carry: who gave it, when, and its body.
+   * Null while the floor is still open.
+   */
+  response: ChallengeResponse | null;
+  /** The floor is closed the moment an answer exists, whoever is reading. */
+  floorClosed: boolean;
+  /** Set when a moderator hid this challenge; the body is then not rendered. */
+  hidden: { reason: string; hiddenAt: string } | null;
 }
 
 export interface TakeForkView {
@@ -250,6 +258,7 @@ export interface TakePageInput {
     author_name: string | null;
     evidenceRefs: ChallengeEvidenceRef[];
     response: ChallengeResponse | null;
+    hidden?: { reason: string; hiddenAt: string } | null;
   })[];
   forks: TakeWithMeta[];
   evaluation: Evaluation | undefined;
@@ -534,8 +543,19 @@ function evaluationView(
 
 function challengeView(
   c: TakePageInput["challenges"][number],
-  authorName: string,
+  takeAuthorName: string,
 ): TakeChallengeView {
+  const response = c.response
+    ? {
+        ...c.response,
+        responder: {
+          accountId: c.response.responder.accountId,
+          // A response is the Take author's, so the Take's own name is the
+          // fallback when the answering account has no display name of its own.
+          name: c.response.responder.name ?? takeAuthorName,
+        },
+      }
+    : null;
   return {
     id: c.id,
     author: c.author_name ?? "an unnamed author",
@@ -543,7 +563,9 @@ function challengeView(
     at: c.created_at,
     body: c.body,
     evidence: c.evidenceRefs ?? [],
-    response: c.response ? { ...c.response, author: authorName } : null,
+    response,
+    floorClosed: response !== null,
+    hidden: c.hidden ?? null,
   };
 }
 

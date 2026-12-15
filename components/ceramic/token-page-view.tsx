@@ -739,6 +739,7 @@ function DiscussionSection({ view, nowMs }: { view: TokenPageView; nowMs: number
               {row.response ? (
                 <p className="cjt-disc-reply">
                   <span className="cjt-disc-reply-k">author reply</span> {row.response}
+                  {row.respondedBy ? <span className="cjt-disc-reply-w"> {row.respondedBy}</span> : null}
                 </p>
               ) : null}
             </li>
