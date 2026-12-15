@@ -40,7 +40,9 @@ export function LandingNav() {
           <a href="#method">Verdicts</a>
         </div>
         <div className="cj-navright">
-          <a className="cj-btn cj-btn-primary" href="/tokens">
+          {/* Labelled the feed, so it goes to the feed. It pointed at `/tokens`,
+              which is Markets: a control that does not do what it says. */}
+          <a className="cj-btn cj-btn-primary" href="/feed">
             Open the feed
           </a>
         </div>

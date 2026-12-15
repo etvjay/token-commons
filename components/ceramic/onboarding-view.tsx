@@ -92,7 +92,8 @@ export function OnboardingView({
           </p>
         </header>
         <section className="cj-card cjw-connect">
-          <ConnectPanel heading="Connect a Solana wallet" />
+          <h2 className="cjc-h">Connect a Solana wallet</h2>
+          <ConnectPanel label="Connect a Solana wallet" />
         </section>
         <p className="cjw-note">
           No wallet yet? Read <Link className="cjw-link" href="/tokens">the feed</Link> or the{" "}

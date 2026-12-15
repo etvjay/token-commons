@@ -362,8 +362,13 @@ export function WalletControl() {
 /* ------------------------------------------------------------------- panel */
 
 /**
- * The full sign-in surface: what it asks for, what it does not do, and the state
- * it is in with the words for that state.
+ * The control: the button, the stage it is in, and the words for a failure.
+ *
+ * It carries no heading and no policy list. The gate on the page states what a
+ * signature is for before it offers one; a panel that printed its own heading
+ * gave the page two, and a panel that printed its own list said the same three
+ * sentences the gate above it had already said. So the policy moved to
+ * `SignInPolicy` and the gate above it, and this renders the control alone.
  *
  * `onConfirmed` lets a page react to a confirmed session (the composer's gate
  * refreshes so the form appears). Nothing here is drawn from a signature alone:
@@ -371,12 +376,10 @@ export function WalletControl() {
  */
 export function ConnectPanel({
   onConfirmed,
-  heading = "Sign in with a Solana wallet",
-  lede,
+  label = "Connect wallet",
 }: {
   onConfirmed?: () => void;
-  heading?: string;
-  lede?: string;
+  label?: string;
 }) {
   const confirmed = useRef<HTMLParagraphElement | null>(null);
   const state = useWalletSignIn({
@@ -393,24 +396,6 @@ export function ConnectPanel({
 
   return (
     <div className="cjc">
-      <h2 className="cjc-h">{heading}</h2>
-      <p className="cjc-lede">
-        {lede ??
-          "A signature proves you control the address. It approves no transaction, moves no funds, and publishes no portfolio or trade history."}
-      </p>
-
-      <ul className="cjc-list">
-        <li>You sign a plain-text login message. The app never sees a private key.</li>
-        <li>
-          The signature is verified on this server and discarded. The session is a cookie holding your
-          account id for {SESSION_MAX_AGE_DAYS} days.
-        </li>
-        <li>
-          Identities are recorded on {APP_WALLET_NETWORK}. The same key controls the same address on every
-          Solana cluster.
-        </li>
-      </ul>
-
       <div className="cjc-actions">
         {phase === "connected" && session?.signedIn ? (
           <button type="button" className="cj-btn cj-btn-ghost cja-btn-sm" onClick={state.disconnect} disabled={busy}>
@@ -441,7 +426,7 @@ export function ConnectPanel({
             onClick={state.connect}
             disabled={busy}
           >
-            {busy ? stageLabel(stage) : phase === "failed" || phase === "ended" ? "Try again" : "Connect wallet"}
+            {busy ? stageLabel(stage) : phase === "failed" || phase === "ended" ? "Try again" : label}
           </button>
         )}
         {failure ? (
@@ -464,11 +449,7 @@ export function ConnectPanel({
           </>
         ) : null}
         {phase === "connected" && session?.signedIn ? (
-          <p
-            ref={confirmed}
-            className="cjc-confirmed"
-            tabIndex={-1}
-          >
+          <p ref={confirmed} className="cjc-confirmed" tabIndex={-1}>
             Signed in as <span className="cja-mono">{session.walletAddress}</span>
             {session.displayName ? ` as ${session.displayName}` : ", no handle set"}.
           </p>
@@ -492,5 +473,35 @@ export function ConnectPanel({
         </p>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * What a signature does, in full, for a gate's disclosure.
+ *
+ * One source for the four gates that offer the same signature. The same facts
+ * are printed on `/wallet` from its own model, so this is not a second policy:
+ * it is the sentence set a gate has to show before it asks for a key.
+ */
+export function SignInPolicy() {
+  return (
+    <>
+      <p>
+        You sign a plain-text login message, and the app never sees a private key. The signature is
+        verified on this server and discarded.
+      </p>
+      <p>
+        The session is a cookie holding your account id for {SESSION_MAX_AGE_DAYS} days. Ending it from
+        the header clears it.
+      </p>
+      <p>
+        Identities are recorded on {APP_WALLET_NETWORK}. The same key controls the same address on every
+        Solana cluster.
+      </p>
+      <p>
+        A signature approves no transaction, moves no funds and publishes no portfolio, balance or trade
+        history.
+      </p>
+    </>
   );
 }

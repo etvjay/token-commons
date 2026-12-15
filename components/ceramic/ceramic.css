@@ -1317,6 +1317,13 @@ body:has(.ceramic) {
   font-size: 14px;
   line-height: 1.63;
   color: var(--ink-2);
+  /* Two lines, clamped, in every layout: a card's caption is something a reader
+     scans to decide whether to open the Take, and a five-line excerpt turns the
+     feed back into a page of prose. The Take page prints it in full. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .ceramic .cj-chips {
   display: flex;
@@ -1701,6 +1708,13 @@ body:has(.ceramic) {
 .ceramic .cj-c4 {
   grid-column: span 4;
 }
+/* Four cards, two rows of two: the landing feed prints a lead and three peers,
+   and the 7/4/4/4 measure left a hole at the end of both rows. Scoped to the
+   landing grid, and written after the ladder, so the token page's own columns
+   keep their measure. */
+.ceramic .cj-feed .cj-claim {
+  grid-column: span 6;
+}
 .ceramic .cj-feednote {
   grid-column: span 12;
   display: flex;
@@ -1721,6 +1735,9 @@ body:has(.ceramic) {
   grid-template-columns: 1fr 1fr;
   gap: 64px;
   align-items: start;
+}
+.ceramic .cj-basis-chart {
+  margin-top: 48px;
 }
 .ceramic .cj-bfig {
   display: flex;
@@ -1885,6 +1902,12 @@ body:has(.ceramic) {
 .ceramic .cj-settle .cj-copy p + p {
   margin-top: 14px;
 }
+/* The ledger is now the section's first object rather than the right column of
+   a two-column card, so it keeps a table's measure instead of stretching to the
+   full width of the floor. */
+.ceramic .cj-ledger-wrap {
+  max-width: 780px;
+}
 .ceramic .cj-ledger {
   border-radius: var(--r-16);
   border: 1px solid #e7eaef;
@@ -2000,6 +2023,86 @@ body:has(.ceramic) {
   line-height: 1.62;
   color: var(--ink-2);
   max-width: 58ch;
+}
+
+/* ---- the stepper: four steps, one line each ------------------------------
+   Section 05 was four rows of two or three sentences, which is a document, not
+   a sequence. The step's own order is the only thing that needs marking, so the
+   number is a counter and the space between columns does the rest: no rules, no
+   cards, nothing that would need decoding. */
+.ceramic .cj-steps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 44px;
+  margin-top: 34px;
+  padding: 0;
+  list-style: none;
+  counter-reset: cjstep;
+}
+.ceramic .cj-steps li {
+  counter-increment: cjstep;
+}
+.ceramic .cj-steps li::before {
+  content: counter(cjstep, decimal-leading-zero);
+  display: block;
+  margin-bottom: 12px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink-4);
+}
+.ceramic .cj-steps h3 {
+  font-family: var(--serif);
+  font-size: 21px;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.ceramic .cj-steps p {
+  margin-top: 7px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  max-width: 30ch;
+}
+@media (max-width: 1024px) {
+  .ceramic .cj-steps {
+    grid-template-columns: 1fr 1fr;
+    gap: 32px 40px;
+  }
+}
+@media (max-width: 560px) {
+  .ceramic .cj-steps {
+    grid-template-columns: 1fr;
+    gap: 26px;
+  }
+  .ceramic .cj-steps p {
+    max-width: 46ch;
+  }
+}
+
+/* ---- the card caption ---------------------------------------------------
+   One line under each archetype in the rail, naming the job that card does. The
+   sentences that used to do this sat in the section lede, five of them, where a
+   reader met them before they met the cards they described. */
+.ceramic .cj-card-cap {
+  margin: 12px 4px 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+  color: var(--ink-3);
+}
+
+/* The feed's one action, on its own line under the four cards. */
+.ceramic .cj-feed-more {
+  grid-column: span 12;
+  margin-top: 10px;
+}
+
+.ceramic .cja-gate-attr {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--ink-3);
 }
 .ceramic .cj-pred {
   font-family: var(--mono);
@@ -5374,6 +5477,135 @@ a.cjt-row-head:hover {
 .ceramic .cjc-foot a:hover,
 .ceramic .cjw-link:hover {
   border-bottom-color: var(--acid);
+}
+
+/* ---- the gate -----------------------------------------------------------
+   One shape for the five screens that explain a policy before they ask for a
+   signature: one heading, one sentence, three or four single-line points, one
+   action, and everything else behind a named disclosure. The disclosure summary
+   is small here on purpose. At 15px it reads as a link to the policy; at the
+   24px it uses on a content section it would compete with the heading and turn
+   the gate back into the memo it replaced. */
+.ceramic .cja-gate {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  padding: 28px 30px;
+}
+.ceramic .cja-gate-h {
+  font-family: var(--serif);
+  font-size: 27px;
+  line-height: 1.16;
+  letter-spacing: -0.02em;
+  margin: 0;
+  max-width: 34ch;
+}
+.ceramic h1.cja-gate-h {
+  font-size: 34px;
+  line-height: 1.1;
+  max-width: 38ch;
+}
+.ceramic .cja-gate-p {
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--ink-2);
+  max-width: 60ch;
+}
+.ceramic .cja-gate-points {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ink-2);
+  max-width: 62ch;
+}
+.ceramic .cja-gate-points li::marker {
+  color: var(--ink-4);
+}
+.ceramic .cja-gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+.ceramic .cja-gate .cjc {
+  gap: 10px;
+  max-width: 62ch;
+}
+.ceramic .cja-gate .cja-disclosure {
+  margin-top: 10px;
+}
+.ceramic .cja-gate .cja-disclosure-summary {
+  padding: 8px 0;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+.ceramic .cja-gate .cja-disclosure-sign {
+  width: 14px;
+  height: 14px;
+}
+.ceramic .cja-gate-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 6px;
+}
+.ceramic .cja-gate-body p,
+.ceramic .cja-gate-body li {
+  font-size: 13.5px;
+  line-height: 1.66;
+  color: var(--ink-2);
+  max-width: 64ch;
+}
+.ceramic .cja-gate-body ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 18px;
+  list-style: disc;
+}
+.ceramic .cja-gate-body :is(h2, h3) {
+  font-size: 15.5px;
+  line-height: 1.3;
+  max-width: none;
+  margin: 10px 0 0;
+}
+.ceramic .cja-gate-body .cjw-cols {
+  margin-top: 4px;
+}
+.ceramic .cjag-count {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  color: var(--ink-3);
+}
+@media (max-width: 760px) {
+  /* The count is a hint about what is behind the disclosure. On a phone it
+     wraps under the label and pushes the sign onto a line of its own, so it
+     goes and the label carries the whole control. */
+  .ceramic .cja-gate .cja-disclosure-summary {
+    align-items: center;
+    gap: 10px;
+  }
+  .ceramic .cja-gate .cja-disclosure-count {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .ceramic .cja-gate {
+    padding: 20px 18px;
+  }
+  .ceramic h1.cja-gate-h {
+    font-size: 27px;
+  }
+  .ceramic .cja-gate-h {
+    font-size: 23px;
+  }
 }
 
 /* ---- the wallet page ---------------------------------------------------- */

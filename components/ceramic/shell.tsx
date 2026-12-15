@@ -201,7 +201,7 @@ export function DarkObject({
           <span>{a.symbol} {priceLabel(a.priceUsd)}</span>
           <span>{b.symbol} {priceLabel(b.priceUsd)}</span>
         </div>
-        <div className="cj-tagline">a basis is not a share price</div>
+        <div className="cj-tagline">the gap, not a price</div>
       </div>
     );
   }
