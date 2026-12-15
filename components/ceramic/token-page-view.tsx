@@ -641,7 +641,16 @@ function AboutSection({ view }: { view: TokenPageView }) {
           {profile ? (
             <>
               <p className="cjt-pool-k">{profile.provider} profile</p>
-              {profile.description ? <p className="cjt-profile-text">{profile.description}</p> : null}
+              {profile.description ? (
+                /* The provider's own words, quoted rather than paraphrased and
+                   marked with `data-provider-quote` so `lib/copy-guard.ts` can
+                   exclude them from our style rule: editing a vendor's sentence
+                   to match our punctuation would misquote it. */
+                <blockquote className="cjt-profile-text" data-provider-quote="coingecko">
+                  {profile.description}
+                  <cite className="cjt-profile-cite">quoted from the {profile.provider} profile</cite>
+                </blockquote>
+              ) : null}
               <dl className="cjt-facts cjt-facts-in">
                 <div className="cjt-fact">
                   <dt>Genesis</dt>

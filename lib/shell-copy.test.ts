@@ -1,0 +1,255 @@
+/**
+ * Rule 9 across every route in the ceramic shell, not one page at a time.
+ *
+ * Page one shipped with a hand-written list of twelve files to scan. The list
+ * was the bug: it only knew about the files someone remembered to add, so the
+ * token page could carry a dash and the guard still passed. This scan derives
+ * its file set from the route list itself:
+ *
+ *   1. every `page.tsx` under the app group whose URL sits under a route in
+ *      `CERAMIC_SHELL_ROUTES`;
+ *   2. every module that page imports, transitively, inside this repository;
+ *   3. the seeded prose, which becomes Take bodies and is never imported by a
+ *      page, so no import walk can reach it.
+ *
+ * A page added to the shell is scanned the moment it is listed. The rendered
+ * assertions at the end cover the other path a dash takes: data, including a
+ * provider's own description, which is quoted and excluded by name rather than
+ * rewritten.
+ *
+ * Run: npm test
+ */
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { TokenPageBody } from "../components/ceramic/token-page-view";
+import { TokenIndexBody } from "../components/ceramic/token-index-view";
+import { CERAMIC_SHELL_ROUTES } from "./shell-routes";
+import { EM_DASH, emDashCopyLines, emDashCount, renderedEmDashes, stripProviderQuotes } from "./copy-guard";
+import { assembleTokenPage } from "./token-page";
+import { assembleTokenIndex, type TokenIndexRead } from "./token-index";
+
+const ROOT = process.cwd();
+
+/** Every page in the app group, with the URL pattern its path implies. */
+function appPages(): { file: string; pattern: string }[] {
+  const out: { file: string; pattern: string }[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === "node_modules" || entry.name === ".next") continue;
+        walk(path);
+      } else if (entry.name === "page.tsx") {
+        const url = relative(join(ROOT, "app"), path)
+          .replace(/\\/g, "/")
+          .replace(/\/?page\.tsx$/, "")
+          .split("/")
+          .filter((segment) => segment.length > 0 && !segment.startsWith("("))
+          // A dynamic segment keeps its own brackets; a route group is dropped.
+          ;
+        out.push({ file: path, pattern: `/${url.join("/")}` });
+      }
+    }
+  };
+  walk(join(ROOT, "app"));
+  return out;
+}
+
+/** A page belongs to the shell when its URL sits at or under a shell route. */
+function shellPages(): { file: string; pattern: string }[] {
+  return appPages().filter((page) =>
+    CERAMIC_SHELL_ROUTES.some(
+      (route) => page.pattern === route || page.pattern.startsWith(`${route}/`),
+    ),
+  );
+}
+
+const IMPORT = /(?:from\s+|import\()\s*["']([^"']+)["']/g;
+
+/** One import specifier resolved to a file in this repository, or null. */
+function resolveImport(spec: string, from: string): string | null {
+  let base: string;
+  if (spec.startsWith("@/")) base = join(ROOT, spec.slice(2));
+  else if (spec.startsWith("./") || spec.startsWith("../")) base = resolve(dirname(from), spec);
+  else return null;
+
+  for (const candidate of [base, `${base}.ts`, `${base}.tsx`, `${base}.css`, join(base, "index.ts"), join(base, "index.tsx")]) {
+    if (!existsSync(candidate)) continue;
+    const info = statSync(candidate);
+    if (info.isFile()) return candidate;
+  }
+  return null;
+}
+
+/** Every repository module reachable from a page, the page included. */
+function reachableModules(entry: string): string[] {
+  const seen = new Set<string>();
+  const queue = [entry];
+  while (queue.length > 0) {
+    const file = queue.pop()!;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    if (!/\.(ts|tsx|css)$/.test(file) || /\.test\.(ts|tsx)$/.test(file)) continue;
+    const source = readFileSync(file, "utf8");
+    for (const match of source.matchAll(IMPORT)) {
+      const next = resolveImport(match[1], file);
+      if (next) queue.push(next);
+    }
+  }
+  return [...seen];
+}
+
+test("every page in the ceramic shell is found by the scan", () => {
+  const pages = shellPages();
+  assert.ok(pages.length >= 2, `expected the feed and the token page, found ${pages.length}`);
+  const patterns = pages.map((p) => p.pattern).sort();
+  assert.deepEqual(patterns, ["/token/[network]/[address]", "/tokens"]);
+});
+
+test("no module a shell page imports carries an em dash in copy", () => {
+  const offenders: string[] = [];
+  let scanned = 0;
+  for (const page of shellPages()) {
+    for (const file of reachableModules(page.file)) {
+      if (!/\.(ts|tsx|css)$/.test(file)) continue;
+      scanned += 1;
+      const lines = emDashCopyLines(readFileSync(file, "utf8"));
+      if (lines.length > 0) {
+        offenders.push(`${relative(ROOT, file)}:${lines.join(",")}`);
+      }
+    }
+  }
+  assert.ok(scanned > 10, `expected to scan the page surface, scanned ${scanned}`);
+  assert.deepEqual(offenders, [], `em dash in copy at: ${offenders.join("; ")}`);
+});
+
+test("the seeded prose that becomes Take bodies carries no em dash", () => {
+  // These two files write the demo Takes. They are data by the time a page
+  // reads them, so an import walk never reaches them and the guard has to name
+  // them. A dash here is rendered on the feed and on the token page alike.
+  const offenders: string[] = [];
+  for (const file of ["scripts/seed.ts", "lib/seed-timeline.ts"]) {
+    const lines = emDashCopyLines(readFileSync(join(ROOT, file), "utf8"));
+    if (lines.length > 0) offenders.push(`${file}:${lines.join(",")}`);
+  }
+  assert.deepEqual(offenders, [], `em dash in seeded prose at: ${offenders.join("; ")}`);
+});
+
+/* ------------------------------------------------------------- rendered pages */
+
+const NOW = Date.parse("2026-12-15T05:00:00Z");
+
+function tokenRead(): TokenIndexRead {
+  return {
+    token: {
+      id: "tok_JUP",
+      network: "solana-mainnet-beta",
+      address: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
+      symbol: "JUP",
+      name: "Jupiter",
+      coingecko_id: "jupiter-exchange-solana",
+      decimals: 6,
+      metadata_source: "coingecko",
+      is_demo: false,
+      asset_class: "crypto",
+      underlying_symbol: null,
+    },
+    payload: null,
+    observedAt: null,
+    retrievedAt: null,
+    provider: null,
+    pool: null,
+    openTakes: 0,
+    resolvedTakes: 0,
+    totalTakes: 0,
+    lastTakeAt: null,
+  };
+}
+
+const indexView = {
+  ...assembleTokenIndex([tokenRead()]),
+  error: null,
+} as unknown as Parameters<typeof TokenIndexBody>[0]["view"];
+
+const tokenView = assembleTokenPage({
+  token: tokenRead().token,
+  nowMs: NOW,
+  market: {
+    provider: "CoinGecko",
+    freshness: "unavailable",
+    retrievedAt: null,
+    observedAt: null,
+    error: null,
+    priceUsd: null,
+    change24hPct: null,
+    change7dPct: null,
+    marketCapUsd: null,
+    volume24hUsd: null,
+  },
+  series: [],
+  seriesNote: null,
+  takes: [],
+  counts: { rootTakes: 0, events: 0, marketUpdates: 0, marketDays: 0, challenges: 0, forks: 0, endorsements: 0 },
+  evaluations: new Map(),
+  pots: new Map(),
+  timeline: [],
+  marketRowsOmitted: 0,
+  pools: {
+    provider: "GeckoTerminal",
+    sourceEndpoint: null,
+    freshness: "unavailable",
+    retrievedAt: null,
+    deepestPool: null,
+    pools: [],
+    error: null,
+  },
+  wrapper: null,
+  profile: null,
+  sort: "latest",
+});
+
+const conviction = {
+  window: { kind: 30, label: "last 30 days", startIso: "2026-11-16T00:00:00.000Z", endIso: "2026-12-15T00:00:00.000Z", days: 30, truncatedToHistory: false },
+  empty: true,
+  emptyReason: "no observations in this window",
+  daily: [],
+  counts: { takes: 0, endorsements: 0, challenges: 0, forks: 0 },
+  price: null,
+  engagement: null,
+  omitted: [],
+} as never;
+
+test("the rendered shell pages carry no em dash of our own", () => {
+  const feed = renderToStaticMarkup(
+    createElement(TokenIndexBody, { view: indexView, query: { q: "", klass: "all", sort: "activity" } as never }),
+  );
+  const token = renderToStaticMarkup(
+    createElement(TokenPageBody, { view: tokenView, conviction, nowMs: NOW }),
+  );
+  assert.equal(renderedEmDashes(feed), 0, "em dash on the feed");
+  assert.equal(renderedEmDashes(token), 0, "em dash on the token page");
+});
+
+test("a quoted provider description is excluded from the rule, not edited into it", () => {
+  // The xStocks description published by CoinGecko contains dashes. Rewriting a
+  // vendor's sentence to satisfy our punctuation would misquote it, so the block
+  // is marked as a quotation and the guard steps over it.
+  const quoted = "It has been complicated, costly, and \u2014 for millions \u2014 out of reach.";
+  const markup = `<p>Ours, no dash.</p><blockquote data-provider-quote="coingecko">${quoted}<cite>quoted from the provider</cite></blockquote>`;
+  assert.equal(emDashCount(markup), 2, "the quotation does contain the dash");
+  assert.equal(renderedEmDashes(markup), 0, "and the guard excludes exactly that block");
+  assert.ok(stripProviderQuotes(markup).includes("Ours"), "our own copy is still scanned");
+});
+
+test("the guard fails on a dash in our own copy", () => {
+  const bad = `<p>It is a wrapper basis \u2014 two issuers, two custody arrangements.</p>`;
+  assert.equal(renderedEmDashes(bad), 1);
+  assert.deepEqual(emDashCopyLines('const copy = "one \u2014 two";'), [1]);
+  assert.deepEqual(emDashCopyLines("// a comment — with a dash"), []);
+  assert.equal(EM_DASH, "\u2014");
+});

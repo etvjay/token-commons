@@ -17,6 +17,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ConvictionChart } from "../components/conviction-chart";
 import { visibleText } from "../eval/visible-text.mjs";
+import { renderedEmDashes } from "./copy-guard";
 import { TokenPageBody } from "../components/ceramic/token-page-view";
 import { NOTIONAL_LABEL } from "./pool-view";
 import {
@@ -34,7 +35,6 @@ import type { PoolContextView } from "./pools";
 import type { ConvictionChartModel } from "./conviction";
 
 const NOW = Date.parse("2026-12-15T05:00:00Z");
-const EM_DASH = /\u2014/;
 
 function token(over: Partial<Token> = {}): Token {
   return {
@@ -611,7 +611,7 @@ test("the rendered page carries both provider attributions as links", () => {
 
 test("no rendered copy carries an em dash", () => {
   const html = render(baseInput({ pots: new Map([["t1", { total: 10, yes: 6, no: 4 }]]) }));
-  assert.equal((html.match(EM_DASH) || []).length, 0);
+  assert.equal(renderedEmDashes(html), 0);
 });
 
 test("the page denies a canonical Take instead of implying one", () => {
@@ -725,4 +725,40 @@ test("the chart's controls keep the page's sort, and the sort keeps the chart's 
   assert.ok(seen.includes("window=all"));
   assert.ok(seen.includes("series=cumulative"));
   assert.ok(html.includes("?window=7"));
+});
+
+test("a provider description is quoted, marked, and never edited to match our style", () => {
+  // CoinGecko's own xStocks copy carries dashes. On a page whose claim is that
+  // it does not put words in anyone's mouth, the description is printed as a
+  // quotation and marked, and the rule-9 scan steps over exactly that block.
+  const description = "It has been complicated, costly, and \u2014 for millions \u2014 out of reach.";
+  const profile = {
+    tokenId: "tok_JUP",
+    provider: "CoinGecko",
+    sourceEndpoint: "/coins/{id}",
+    observedAt: "2026-12-14T00:00:00Z",
+    retrievedAt: "2026-12-14T00:00:00Z",
+    description,
+    descriptionPreview: description,
+    descriptionTruncated: false,
+    categories: ["Solana Ecosystem"],
+    links: { homepage: ["https://example.org"], twitterUrl: null, twitterHandle: null, explorers: [], chat: [] },
+    genesisDate: null,
+    athUsd: null,
+    athDate: null,
+    atlUsd: null,
+    atlDate: null,
+    circulatingSupply: null,
+    totalSupply: null,
+    maxSupply: null,
+    marketCapRank: null,
+    sentimentVotesUpPct: null,
+    watchlistUsers: null,
+  } as never;
+
+  const html = render(baseInput({ profile }));
+  assert.match(html, /<blockquote[^>]*data-provider-quote="coingecko"/);
+  assert.match(html, /quoted from the CoinGecko profile/);
+  assert.equal(html.match(/\u2014/g)?.length, 2, "the provider's own dashes are printed as published");
+  assert.equal(renderedEmDashes(html), 0, "and none of them are counted against our copy");
 });

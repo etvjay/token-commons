@@ -4331,3 +4331,22 @@ a.cjt-row-head:hover {
     font-size: 21px;
   }
 }
+
+/* A quoted provider description is set as a quotation, with its citation on a
+   hairline, so the block is visibly someone else's words rather than ours. */
+.ceramic .cjt-profile blockquote {
+  margin: 12px 0 0;
+  padding-left: 14px;
+  border-left: 2px solid var(--hair);
+}
+
+.ceramic .cjt-profile-cite {
+  display: block;
+  margin-top: 8px;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  font-style: normal;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
