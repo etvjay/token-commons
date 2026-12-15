@@ -386,8 +386,9 @@ export function TakePool({ view }: { view: TakePoolView }) {
                 The rake is credited to{" "}
                 <code className="text-ink-200">{settlement.rakeVault.account}</code>, the{" "}
                 {settlement.rakeVault.label}, in the same entry that debits this pool, so the
-                settlement balances to zero. It is a ledger destination, not a treasury: nothing is
-                paid out of it, and it backs no deposit.
+                settlement balances to zero. It is the notional reserve behind settlement: it covers a
+                shortfall when a pool owes more than it took, and it pays no person, so nothing is
+                withdrawn from it.
               </p>
             ) : null}
             {settlement.viewerPayout ? (

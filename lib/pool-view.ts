@@ -86,8 +86,9 @@ export const PROJECTION_DISCLAIMER = "projection · not a balance";
 /**
  * The account a rake accrues to, named on the panel.
  *
- * The vault holds no funds: the words are the account's name and id, nothing more. A
- * settlement view that said "withheld" left the reader unable to tell withheld from lost.
+ * The vault holds no funds and covers a shortfall: the words are the account's name and
+ * id, nothing more. A settlement view that said "withheld" left the reader unable to tell
+ * withheld from lost.
  */
 export interface RakeDestination {
   account: string;
