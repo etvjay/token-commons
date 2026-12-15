@@ -336,15 +336,19 @@ which turns that skip into a failure, so the database half cannot go missing fro
 ### Exercising the agent against the real model
 
 ```bash
-npm run agent:live                      # news ingest, one run per token, then evaluate
+npm run agent:live                      # news ingest, one run per market instrument, then evaluate
 npm run agent:live -- JUP               # one token
 npm run agent:live -- --require-publish # exit non-zero unless a Take lands
 AGENT_DEBUG_RAW=1 npm run agent:live    # also store each raw model reply
 ```
 
-The runner ingests publisher news, runs the agent once per registered token through the real
+The runner ingests publisher news, runs the agent once per market instrument through the real
 pipeline, evaluates any Take it published, and prints every abstention reason and attempt outcome in
-full. With `AGENT_DEBUG_RAW=1` each raw model reply is kept in
+full. Candidates come from `lib/agent/candidates.ts`, which applies the definition in `lib/counts.ts`
+rather than `SELECT * FROM tokens`: the devnet test token exists so the swap widget has a pool, so it
+is not work the cadence can do. A token that cannot be sourced (no CoinGecko id) is printed as a
+`skipped` line with its reason and does not fail the run, so `agent:live failed:` in a worker's log
+means a run failed. With `AGENT_DEBUG_RAW=1` each raw model reply is kept in
 `agent_runs.prompt_meta_json.raw_outputs` (and printed), so a live failure can be captured as a
 fixture and reproduced in `npm test` without a model key. It never
 publishes on the model's behalf: an abstention is recorded as the honest outcome it is.
