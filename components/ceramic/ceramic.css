@@ -5856,3 +5856,417 @@ a.cjt-row-head:hover {
     padding: 18px 16px;
   }
 }
+
+/* ==========================================================================
+   PAGE FIVE: the profile (`.cjp-`)
+
+   A person's record. Two things are laid out differently from the rest of the
+   interior on purpose:
+
+     1. the headline object is a count with its denominators, not one figure, so
+        the dark card carries a sentence under its number rather than a caption;
+     2. every Take is a row that prints its declared condition and the reading
+        that settled it, so the section cannot be scanned as a leaderboard.
+
+   Nothing here ranks anything. There is no order control and no bar: the rows
+   are the order they were published in.
+   ========================================================================== */
+
+.ceramic .cjp {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.ceramic .cjp .cja-title h1 {
+  max-width: 26ch;
+}
+.ceramic .cjp-h2 {
+  font-family: var(--serif);
+  font-size: 22px;
+  line-height: 1.18;
+  letter-spacing: -0.018em;
+  margin-top: 8px;
+  max-width: 34ch;
+}
+.ceramic .cjp-h3 {
+  font-family: var(--serif);
+  font-size: 18px;
+  line-height: 1.2;
+  letter-spacing: -0.014em;
+  color: var(--ink);
+}
+.ceramic .cjp-note {
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: var(--ink-3);
+  max-width: 72ch;
+  margin-top: 10px;
+}
+.ceramic .cjp-note-h {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  margin-top: 8px;
+  max-width: 62ch;
+}
+.ceramic .cjp-link {
+  color: var(--ink);
+  border-bottom: 1px solid rgba(16, 24, 40, 0.26);
+}
+.ceramic .cjp-link:hover {
+  border-bottom-color: rgba(16, 24, 40, 0.6);
+}
+.ceramic .cjp-sec-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 20px;
+}
+.ceramic .cjp-count {
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+  max-width: 46ch;
+  line-height: 1.7;
+}
+.ceramic .cjp-sym {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+.ceramic .cjp-time {
+  color: var(--ink-4);
+  font-size: 9.5px;
+}
+.ceramic .cjp-note-card,
+.ceramic .cjp-ledger,
+.ceramic .cjp-takes,
+.ceramic .cjp-agents,
+.ceramic .cjp-challenges,
+.ceramic .cjp-endo,
+.ceramic .cjp-positions,
+.ceramic .cjp-owner,
+.ceramic .cjp-empty {
+  padding: 24px 26px;
+}
+.ceramic .cjp-note-card {
+  border-color: rgba(138, 90, 18, 0.24);
+  background: linear-gradient(180deg, #fffdf7, #fdf8ec);
+}
+
+/* ---- the record, in denominators ---------------------------------------- */
+.ceramic .cjp-ledger-list {
+  margin-top: 16px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(16, 24, 40, 0.1);
+}
+.ceramic .cjp-ledger-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 0;
+  border-bottom: 1px solid rgba(16, 24, 40, 0.07);
+}
+.ceramic .cjp-ledger-row:last-child {
+  border-bottom: 0;
+}
+.ceramic .cjp-ledger-row dt {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.ceramic .cjp-ledger-row dd {
+  font-family: var(--serif);
+  font-size: 20px;
+  line-height: 1;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- one Take, with the reading that settled it ------------------------- */
+.ceramic .cjp-take-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 16px;
+}
+.ceramic .cjp-take {
+  padding: 16px 0;
+  border-top: 1px solid rgba(16, 24, 40, 0.09);
+}
+.ceramic .cjp-take:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+.ceramic .cjp-take-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+}
+.ceramic .cjp-take-title {
+  font-family: var(--serif);
+  font-size: 17px;
+  line-height: 1.24;
+  letter-spacing: -0.012em;
+  color: var(--ink);
+  border-bottom: 1px solid rgba(16, 24, 40, 0.2);
+  max-width: 52ch;
+}
+.ceramic .cjp-take-title:hover {
+  border-bottom-color: rgba(16, 24, 40, 0.6);
+}
+.ceramic .cjp-take-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-4);
+  margin-top: 7px;
+  line-height: 1.8;
+}
+.ceramic .cjp-outcome {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 2px 22px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-12);
+  background: rgba(16, 24, 40, 0.025);
+}
+.ceramic .cjp-outcome dt {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+.ceramic .cjp-outcome dd {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--ink-2);
+  margin-top: 2px;
+}
+.ceramic .cjp-take-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: var(--ink-4);
+  margin-top: 9px;
+  line-height: 1.8;
+}
+
+/* A verdict is a word in a chip, never a coloured score. */
+.ceramic .cjp-chip {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  border-radius: var(--r-pill);
+  padding: 4px 10px;
+  border: 1px solid rgba(16, 24, 40, 0.16);
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.ceramic .cjp-chip-met {
+  color: var(--pos);
+  border-color: rgba(34, 96, 74, 0.3);
+  background: rgba(34, 96, 74, 0.06);
+}
+.ceramic .cjp-chip-not_met {
+  color: var(--neg);
+  border-color: rgba(125, 70, 75, 0.3);
+  background: rgba(125, 70, 75, 0.06);
+}
+.ceramic .cjp-chip-unsettled {
+  color: #6d5518;
+  border-color: rgba(138, 90, 18, 0.3);
+  background: rgba(138, 90, 18, 0.06);
+}
+.ceramic .cjp-chip-pending {
+  color: var(--ink-4);
+  background: rgba(16, 24, 40, 0.03);
+}
+
+/* ---- agents, objections and positions ----------------------------------- */
+.ceramic .cjp-agent {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(16, 24, 40, 0.09);
+}
+.ceramic .cjp-disc-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 14px;
+}
+.ceramic .cjp-disc {
+  padding: 12px 0;
+  border-top: 1px solid rgba(16, 24, 40, 0.08);
+}
+.ceramic .cjp-disc:first-child {
+  border-top: 0;
+  padding-top: 2px;
+}
+.ceramic .cjp-disc-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  font-size: 9.5px;
+  color: var(--ink-4);
+  line-height: 1.8;
+}
+.ceramic .cjp-disc-body {
+  font-size: 12.5px;
+  line-height: 1.62;
+  color: var(--ink-2);
+  margin-top: 5px;
+  max-width: 78ch;
+}
+.ceramic .cjp-pos-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 14px;
+}
+.ceramic .cjp-pos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 14px;
+  padding: 9px 0;
+  border-top: 1px solid rgba(16, 24, 40, 0.08);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.ceramic .cjp-pos:first-child {
+  border-top: 0;
+}
+
+/* ---- the owner's two controls ------------------------------------------- */
+.ceramic .cjp-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 10px 12px;
+  margin-top: 16px;
+}
+.ceramic .cjp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.ceramic .cjp-field-k {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+/* The note is a caption for the pair above it, so it takes a full row. */
+.ceramic .cjp-editor .cjp-note {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+.ceramic .cjp-input {
+  font-size: 13px;
+  color: var(--ink);
+  padding: 10px 12px;
+  border-radius: var(--r-12);
+  border: 1px solid rgba(16, 24, 40, 0.16);
+  background: rgba(255, 255, 255, 0.86);
+  min-width: 0;
+}
+.ceramic .cjp-input:focus-visible {
+  outline: 2px solid var(--acid);
+  outline-offset: 1px;
+}
+.ceramic .cjp-editor .cjp-error,
+.ceramic .cjp-editor .cjp-saved {
+  grid-column: 1 / -1;
+  font-size: 11.5px;
+}
+.ceramic .cjp-error {
+  color: var(--neg);
+}
+.ceramic .cjp-saved {
+  color: var(--pos);
+}
+.ceramic .cjp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+.ceramic .cjp-action {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink);
+  padding: 10px 14px;
+  border-radius: var(--r-pill);
+  border: 1px solid rgba(16, 24, 40, 0.22);
+  background: rgba(255, 255, 255, 0.7);
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.ceramic .cjp-action:hover {
+  background: #fff;
+  border-color: rgba(16, 24, 40, 0.42);
+}
+.ceramic .cjp-action[disabled] {
+  opacity: 0.45;
+}
+.ceramic .cjp-action-quiet {
+  border-color: rgba(16, 24, 40, 0.14);
+  color: var(--ink-3);
+  background: transparent;
+}
+
+/* ---- a name more than one account answers to ---------------------------- */
+.ceramic .cjp-shared-list {
+  display: flex;
+  flex-direction: column;
+  margin-top: 14px;
+}
+.ceramic .cjp-shared {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 0;
+  border-top: 1px solid rgba(16, 24, 40, 0.08);
+  font-size: 12.5px;
+}
+.ceramic .cjp-shared:first-child {
+  border-top: 0;
+}
+
+@media (max-width: 860px) {
+  .ceramic .cjp-note-card,
+  .ceramic .cjp-ledger,
+  .ceramic .cjp-takes,
+  .ceramic .cjp-agents,
+  .ceramic .cjp-challenges,
+  .ceramic .cjp-endo,
+  .ceramic .cjp-positions,
+  .ceramic .cjp-owner,
+  .ceramic .cjp-empty {
+    padding: 20px 18px;
+  }
+  .ceramic .cjp-h2 {
+    font-size: 20px;
+  }
+  .ceramic .cjp-take-title {
+    font-size: 16px;
+  }
+}
