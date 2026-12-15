@@ -6,6 +6,7 @@ import { decideOnEvidence, type AttemptLogEntry } from "./decide";
 import { EMPTY_AGENT_CONTEXT, loadAgentContext, type AgentContext } from "./context";
 import { FRESHNESS_POLICY, gradeEvidence, toBoundedSnapshot, type BoundedSnapshot } from "./snapshot";
 import { resolveAdapter, type ModelAdapter } from "./model";
+import { AGENT_PACE, paceGate } from "./throttle";
 import type { VerificationProblem } from "./types";
 
 export { normalizeModelOutput, normalizeAbstainReason } from "./normalize";
@@ -58,7 +59,19 @@ export interface RunResult {
   contextLayers?: { news: number; pools: number; rivalTakes: number; derived: number };
 }
 
-export const RUN_POLICY_VERSION = "tc-agent-run-2";
+/**
+ * The run policy version, bumped whenever what a run is allowed to do changes.
+ *
+ * `-3` adds the pace gate: a run now also has to show that something material
+ * changed since this agent's own last Take on the token, and that it has not
+ * already written about that token today. A row written under `-2` was not held
+ * to that, so the two are not the same kind of evidence.
+ */
+export const RUN_POLICY_VERSION = "tc-agent-run-3";
+
+/** The pace gate reads its own rows; it does not borrow the run's queries. */
+const paceRows = async (sql: string, params: unknown[] = []): Promise<Record<string, unknown>[]> =>
+  query<Record<string, unknown>>(sql, params) as Promise<Record<string, unknown>[]>;
 
 export async function getAgent(id: string): Promise<AgentRow | undefined> {
   return queryOne<AgentRow>("SELECT * FROM agents WHERE id = $1", [id]);
@@ -233,6 +246,8 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
   let promptChars = 0;
   /** Full attempt trail for the audit row: the count alone explains nothing. */
   let attemptTrail: AttemptLogEntry[] = [];
+  /** What the pace gate saw and concluded, so a held run is checkable. */
+  let paceAudit: Record<string, unknown> | null = null;
   let rawOutputs: { attempt: number; text: string }[] = [];
 
   const base: Omit<RunResult, "status" | "reason"> = {
@@ -281,6 +296,7 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
           attempts: attemptTrail,
           attempt_count: result.attempts,
           raw_outputs: result.rawOutputs?.length ? result.rawOutputs : undefined,
+          pace_gate: paceAudit,
           prompt_chars: promptChars,
           latency_ms: Date.now() - startedAt,
           hash_algorithm: "none",
@@ -320,7 +336,47 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
       });
     }
 
-    // --- 3. context layers ----------------------------------------------
+    // --- 3. pace gate ----------------------------------------------------
+    // A cadence is not a diversity problem, so it is fixed here rather than in
+    // the feed: nothing material has changed since the agent's own last Take on
+    // this token means there is nothing to add to the record, and a second hour
+    // of the same claim is worse than silence. This runs before the model call,
+    // so a held run costs no tokens and its reason is a fact rather than an
+    // interpretation.
+    const pace = await paceGate(paceRows, {
+      agentId: agent.id,
+      tokenId: token.id,
+      symbol: token.symbol,
+      nowMs: asOfMs,
+      priceUsd:
+        typeof snapshot.numbers.current_price === "number" ? snapshot.numbers.current_price : null,
+    });
+    paceAudit = {
+      policy: RUN_POLICY_VERSION,
+      held: pace.verdict.hold,
+      gate: pace.verdict.gate,
+      reason: pace.verdict.hold ? pace.verdict.reason : pace.verdict.because,
+      last_take_id: pace.facts.lastTake?.takeId ?? null,
+      last_take_at: pace.facts.lastTake
+        ? new Date(pace.facts.lastTake.createdAtMs).toISOString()
+        : null,
+      last_take_price: pace.facts.lastTake?.priceUsd ?? null,
+      price_now: pace.facts.priceUsd,
+      published_today: pace.facts.publishedToday,
+      news_since_last_take: pace.facts.newsSinceLastTake,
+      material_move_pct: AGENT_PACE.materialMovePct,
+      per_token_per_day: AGENT_PACE.perTokenPerDay,
+      per_token_per_day_with_news: AGENT_PACE.perTokenPerDayWithNews,
+    };
+    if (pace.verdict.hold) {
+      return await finish({
+        status: "abstained",
+        reason: pace.verdict.reason,
+        attemptLog: [{ attempt: 0, outcome: `held_by_${pace.verdict.gate}`, detail: pace.verdict.reason }],
+      });
+    }
+
+    // --- 4. context layers ----------------------------------------------
     // News, liquidity, rival Takes and derived facts are added evidence, never
     // a replacement for the snapshot: a failure in any layer is recorded and the
     // run continues with what it has.
@@ -345,7 +401,7 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
       derived: context.derived.length,
     };
 
-    // --- 4. bounded prompt -> model -> schema -> verification -------------
+    // --- 5. bounded prompt -> model -> schema -> verification -------------
     const outcome = await decideOnEvidence({ snapshot, context, adapter });
     promptChars = outcome.promptChars;
     base.attempts = outcome.attempts;
@@ -365,7 +421,7 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
       return await finish({ status: "failed", reason: outcome.reason ?? "no verifiable output" });
     }
 
-    // --- 5. publish ------------------------------------------------------
+    // --- 6. publish ------------------------------------------------------
     const takeId = await createTake({
       tokenId: token.id,
       authorType: "agent",

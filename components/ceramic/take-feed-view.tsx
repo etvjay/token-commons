@@ -3,6 +3,8 @@ import {
   FEED_PATH,
   TAKE_FEED_FILTERS,
   feedHref,
+  TAKE_FEED_PAGE_SIZE,
+  type TakeFeedDiversity,
   type TakeFeedFilter,
   type TakeFeedPageResult,
   type TakeFeedRowView,
@@ -116,6 +118,8 @@ export function TakeFeedBody({
             ))}
           </ul>
 
+          <DiversityNote diversity={page.diversity} />
+
           <div className="cjf-tail">
             <p>
               {page.nextCursor === null
@@ -129,6 +133,42 @@ export function TakeFeedBody({
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * The diversity rule, disclosed where a reader can check it.
+ *
+ * A page that quietly reorders the record to look better is a page telling a
+ * small lie about what the record is. So the caps are printed as a rule, the
+ * count of claims they moved is printed as a number, and when the rule had to
+ * give way the page says which part of it did and why.
+ */
+function DiversityNote({ diversity }: { diversity: TakeFeedDiversity }) {
+  const held = diversity.heldBackBy;
+  const who = held.length === 1 ? held[0] : null;
+  const heldLine =
+    diversity.heldBack === 0
+      ? null
+      : who
+        ? `${diversity.heldBack} further ${who.rows === 1 ? "claim" : "claims"} by ${who.author} ${
+            who.rows === 1 ? "is" : "are"
+          } held back from this page so one voice cannot take it over. ${who.rows === 1 ? "It appears" : "They appear"} further down the feed.`
+        : `${diversity.heldBack} claims by ${held.length} authors are held back from this page so one voice cannot take it over. They appear further down the feed.`;
+
+  const ruleLine = diversity.runRelaxed
+    ? diversity.authors <= 1
+      ? `Every claim in this range is by one author, so neither cap could be kept here: the rows are in date order.`
+      : `The claims left in range did not interleave, so one author appears more than ${diversity.maxRun} times running at the foot of this page.`
+    : diversity.shareRelaxed
+      ? `${diversity.authors} authors have claims in this range, too few to give each no more than ${diversity.shareCap} of ${TAKE_FEED_PAGE_SIZE}, so one of them holds more. No author appears more than ${diversity.maxRun} times in a row.`
+      : `Rule: no more than ${diversity.maxRun} claims in a row, and no more than ${diversity.shareCap} of ${TAKE_FEED_PAGE_SIZE}, from one author. It counts people and agents the same way.`;
+
+  return (
+    <p className="cjf-diversity">
+      {heldLine ? `${heldLine} ` : ""}
+      {ruleLine}
+    </p>
   );
 }
 

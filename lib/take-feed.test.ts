@@ -8,6 +8,7 @@ import { newDb } from "pg-mem";
 import { TakeFeedBody } from "../components/ceramic/take-feed-view";
 import { emDashCount } from "./copy-guard";
 import {
+  FEED_DIVERSITY,
   FEED_PATH,
   TAKE_FEED_FILTERS,
   TAKE_FEED_PAGE_SIZE,
@@ -15,12 +16,15 @@ import {
   encodeFeedCursor,
   feedDayLabel,
   feedHref,
+  feedShareCap,
+  composeDiversePage,
   feedPriceLabel,
   hydrateVerdicts,
   parseTakeFeedQuery,
   queryTakeFeedPage,
   takeFeedVerdict,
   toRow,
+  type TakeFeedDiversity,
   type TakeFeedFilter,
   type TakeFeedQueryable,
   type TakeFeedRow,
@@ -174,12 +178,19 @@ test("a filter is read from plain words, and an unknown one is said out loud", (
 });
 
 test("a cursor says which filter and which order it belongs to", () => {
-  const raw = encodeFeedCursor({ filter: "resolved", order: "created", at: iso(NOW), id: "take_a" });
+  const raw = encodeFeedCursor({
+    filter: "resolved",
+    order: "created",
+    at: iso(NOW),
+    id: "take_a",
+    held: [],
+  });
   assert.deepEqual(decodeFeedCursor(raw), {
     filter: "resolved",
     order: "created",
     at: iso(NOW),
     id: "take_a",
+    held: [],
   });
   assert.equal(decodeFeedCursor("not-a-cursor"), null);
   assert.equal(decodeFeedCursor(""), null);
@@ -508,6 +519,7 @@ test("a row carries no figure but the price", () => {
     author_name: "Mira Okonjo",
     author_wallet: "7xQ2abcdefghijklmnopqrst9abc",
     author_type: "human",
+    author_id: "acc_1",
     agent_name: null,
     baseline_snapshot_id: "snap_then",
   };
@@ -557,6 +569,7 @@ test("a take with no stored price says so instead of printing a zero", () => {
       author_name: null,
       author_wallet: null,
       author_type: "human",
+      author_id: "acc_1",
       agent_name: null,
       baseline_snapshot_id: null,
     },
@@ -633,6 +646,7 @@ function view(over: Partial<TakeFeedRow> = {}) {
     author_name: "Mira Okonjo",
     author_wallet: "7xQ2abcdefghijklmnopqrst9abc",
     author_type: "human",
+    author_id: "acc_1",
     agent_name: null,
     baseline_snapshot_id: "snap_1",
     ...over,
@@ -640,7 +654,15 @@ function view(over: Partial<TakeFeedRow> = {}) {
   return toRow(row, null, { priceUsd: 0.18, retrievedAt: iso(NOW - 3 * DAY), provider: "CoinGecko" }, NOW);
 }
 
-function render(rows: ReturnType<typeof view>[], over: { filter?: TakeFeedFilter; notice?: string | null; onRecord?: number } = {}) {
+function render(
+  rows: ReturnType<typeof view>[],
+  over: {
+    filter?: TakeFeedFilter;
+    notice?: string | null;
+    onRecord?: number;
+    diversity?: TakeFeedDiversity;
+  } = {},
+) {
   const filter = over.filter ?? "everything";
   const onRecord = over.onRecord ?? rows.length;
   return renderToStaticMarkup(
@@ -651,6 +673,15 @@ function render(rows: ReturnType<typeof view>[], over: { filter?: TakeFeedFilter
         nextCursor: null,
         facts: { onRecord, matching: rows.length, withVerdict: 0 },
         filterEmpty: rows.length === 0,
+        diversity: over.diversity ?? {
+          heldBack: 0,
+          heldBackBy: [],
+          authors: 0,
+          maxRun: FEED_DIVERSITY.maxRun,
+          shareCap: feedShareCap(),
+          shareRelaxed: false,
+          runRelaxed: false,
+        },
         error: null,
       },
       query: { filter, cursor: null },
@@ -690,6 +721,7 @@ test("a resolved claim leads with its verdict and is not buried", () => {
         author_name: "Mira Okonjo",
         author_wallet: null,
         author_type: "human",
+        author_id: "acc_1",
         agent_name: null,
         baseline_snapshot_id: null,
       },
@@ -757,6 +789,15 @@ test("a failed read is named as a failed read, not shown as an empty record", ()
         nextCursor: null,
         facts: { onRecord: 0, matching: 0, withVerdict: 0 },
         filterEmpty: true,
+        diversity: {
+          heldBack: 0,
+          heldBackBy: [],
+          authors: 0,
+          maxRun: FEED_DIVERSITY.maxRun,
+          shareCap: feedShareCap(),
+          shareRelaxed: false,
+          runRelaxed: false,
+        },
         error: "the read of the record did not complete, so this page cannot say what is on it",
       },
       query: { filter: "everything", cursor: null },
@@ -772,4 +813,276 @@ test("a failed read is named as a failed read, not shown as an empty record", ()
 test("the rendered feed carries no em dash", () => {
   const html = render([view()]);
   assert.equal(emDashCount(html), 0);
+});
+
+/* ------------------------------------------------------------- diversity */
+
+async function agentAuthor(q: TakeFeedQueryable, id: string, name: string): Promise<void> {
+  await q(
+    `INSERT INTO agents (id, name, description, model_label, is_demo)
+     VALUES ($1, $2, 'writes about the record', 'deterministic-stub', true) ON CONFLICT (id) DO NOTHING`,
+    [id, name],
+  );
+}
+
+/** The author a page's row was actually written by, read back from the record. */
+async function authorKeys(q: TakeFeedQueryable, ids: string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const id of ids) {
+    const [row] = await q(`SELECT author_type, author_id FROM takes WHERE id = $1`, [id]);
+    out.push(`${row?.author_type}:${row?.author_id}`);
+  }
+  return out;
+}
+
+/** The longest stretch of consecutive rows by one author. */
+function longestRun(keys: string[]): number {
+  let longest = 0;
+  let current = 0;
+  let previous = "";
+  for (const key of keys) {
+    current = key === previous ? current + 1 : 1;
+    previous = key;
+    longest = Math.max(longest, current);
+  }
+  return longest;
+}
+
+function countOf(keys: string[], key: string): number {
+  return keys.filter((k) => k === key).length;
+}
+
+async function burstRecord(q: TakeFeedQueryable, opts: {
+  burstAuthorType: "human" | "agent";
+  burstAuthorId: string;
+  burstName: string;
+  burstRows: number;
+  peopleRows: number;
+}): Promise<void> {
+  // The burst author writes under one identity; the other three authors share
+  // the days before it, so the record reads like the live one did.
+  await token(q, "tok_nvda", "NVDAx", "tokenized_equity");
+  await account(q, "acc_mira", "Mira Okonjo", "WalletMira1111111111111111111111111111111");
+  await account(q, "acc_sana", "Sana Iqbal", "WalletSana2222222222222222222222222222222");
+  await account(q, "acc_dele", "Dele Achebe", "WalletDele3333333333333333333333333333333");
+  await account(q, "acc_quiet_a", "Ruth Adeyemi", "WalletQuietA11111111111111111111111111111");
+  await account(q, "acc_quiet_b", "Tunde Bello", "WalletQuietB11111111111111111111111111111");
+  await account(q, "acc_quiet_c", "Ngozi Eze", "WalletQuietC11111111111111111111111111111");
+  for (let i = 0; i < opts.burstRows; i += 1) {
+    await take(q, {
+      id: `take_burst_${String(i).padStart(2, "0")}`,
+      tokenId: "tok_nvda",
+      createdAt: iso(NOW - i * 60_000),
+      horizonAt: iso(NOW + 14 * DAY),
+      authorType: opts.burstAuthorType,
+      authorId: opts.burstAuthorId,
+      stance: "bearish",
+      title: `${opts.burstName} claim ${i}`,
+    });
+  }
+  const people = ["acc_quiet_a", "acc_quiet_b", "acc_quiet_c"];
+  for (let i = 0; i < opts.peopleRows; i += 1) {
+    await take(q, {
+      id: `take_person_${String(i).padStart(2, "0")}`,
+      tokenId: "tok_nvda",
+      createdAt: iso(NOW - DAY - i * HOUR),
+      horizonAt: iso(NOW + 14 * DAY),
+      authorType: "human",
+      authorId: people[i % people.length],
+    });
+  }
+}
+
+test("twelve claims in one hour from one agent cannot take over the front page", async () => {
+  const { q, close } = await db();
+  try {
+    await agentAuthor(q, "agt_commons", "Commons Analyst");
+    await burstRecord(q, {
+      burstAuthorType: "agent",
+      burstAuthorId: "agt_commons",
+      burstName: "Commons Analyst",
+      burstRows: 12,
+      peopleRows: 14,
+    });
+
+    const first = await queryTakeFeedPage(q, { filter: "everything", cursor: null, nowMs: NOW });
+    const keys = await authorKeys(q, first.rows.map((r) => r.id));
+    const agent = countOf(keys, "agent:agt_commons");
+
+    assert.equal(first.rows.length, TAKE_FEED_PAGE_SIZE, "the page is still a full page");
+    assert.equal(agent, feedShareCap(), "the agent holds exactly the cap, not the page");
+    assert.equal(longestRun(keys), FEED_DIVERSITY.maxRun, "never more than two in a row");
+    assert.ok(
+      keys.slice(0, 3).includes("agent:agt_commons"),
+      "the agent is not suppressed: its newest claim leads the page",
+    );
+    assert.equal(first.diversity.heldBack, 12 - feedShareCap());
+    assert.equal(first.diversity.heldBackBy[0].author, "Commons Analyst");
+    assert.equal(first.diversity.shareRelaxed, false);
+    assert.equal(first.diversity.runRelaxed, false);
+
+    // The cap changes the order, never the record: walking the pages meets every
+    // claim exactly once, the held ones included.
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const page = await queryTakeFeedPage(q, { filter: "everything", cursor, nowMs: NOW });
+      seen.push(...page.rows.map((r) => r.id));
+      cursor = page.nextCursor;
+      pages += 1;
+      assert.ok(pages < 8, "pagination must terminate");
+    } while (cursor !== null);
+    assert.equal(seen.length, 26);
+    assert.equal(new Set(seen).size, 26, "no claim is shown twice and none is lost");
+    assert.ok(
+      seen.includes("take_burst_11"),
+      "the oldest claim of the burst reappears further down the feed",
+    );
+  } finally {
+    await close();
+  }
+});
+
+test("a person publishing in a burst is capped by the same rule", async () => {
+  const { q, close } = await db();
+  try {
+    await burstRecord(q, {
+      burstAuthorType: "human",
+      burstAuthorId: "acc_mira",
+      burstName: "Mira",
+      burstRows: 12,
+      peopleRows: 14,
+    });
+
+    const page = await queryTakeFeedPage(q, { filter: "everything", cursor: null, nowMs: NOW });
+    const keys = await authorKeys(q, page.rows.map((r) => r.id));
+    assert.equal(page.rows.length, TAKE_FEED_PAGE_SIZE);
+    assert.equal(countOf(keys, "human:acc_mira"), feedShareCap());
+    assert.equal(longestRun(keys), FEED_DIVERSITY.maxRun);
+    assert.equal(page.diversity.heldBack, 12 - feedShareCap());
+    assert.equal(page.diversity.heldBackBy[0].author, "Mira Okonjo");
+
+    // The same burst by an agent and by a person produces the same page shape,
+    // which is what makes the rule impossible to read as suppressing agents.
+    const html = render(page.rows, { diversity: page.diversity });
+    assert.match(html, /held back from this page so one voice cannot take it over/);
+    assert.match(html, /no more than 2 claims in a row, and no more than 6 of 20, from one author/);
+  } finally {
+    await close();
+  }
+});
+
+test("a record with one voice shows it and says the cap could not be kept", async () => {
+  const { q, close } = await db();
+  try {
+    await token(q, "tok_jup", "JUP");
+    await account(q, "acc_only", "Only Author", "WalletOnly1111111111111111111111111111111");
+    for (let i = 0; i < 25; i += 1) {
+      await take(q, {
+        id: `take_only_${String(i).padStart(2, "0")}`,
+        tokenId: "tok_jup",
+        createdAt: iso(NOW - i * HOUR),
+        horizonAt: iso(NOW + 14 * DAY),
+        authorId: "acc_only",
+      });
+    }
+    const page = await queryTakeFeedPage(q, { filter: "everything", cursor: null, nowMs: NOW });
+    assert.equal(page.rows.length, TAKE_FEED_PAGE_SIZE, "the page is never short of the record");
+    assert.equal(page.diversity.runRelaxed, true);
+    assert.equal(page.diversity.heldBack, 0);
+
+    const html = render(page.rows, { onRecord: 25, diversity: page.diversity });
+    assert.match(html, /Every claim in this range is by one author/);
+  } finally {
+    await close();
+  }
+});
+
+test("two authors cannot meet the fraction, and the page says which rule gave way", () => {
+  const row = (id: string, author: string): TakeFeedRow =>
+    ({
+      id,
+      title: id,
+      stance: "bullish",
+      status: "open",
+      created_at: iso(NOW),
+      horizon_at: iso(NOW + DAY),
+      has_forecast: true,
+      symbol: "JUP",
+      token_name: "Jupiter",
+      network: "solana-mainnet-beta",
+      address: "addr",
+      asset_class: "crypto",
+      author_name: author,
+      author_wallet: null,
+      author_type: "human",
+      author_id: author,
+      agent_name: null,
+      baseline_snapshot_id: null,
+    }) as TakeFeedRow;
+
+  const rows = [
+    ...Array.from({ length: 12 }, (_, i) => row(`a_${i}`, "a")),
+    ...Array.from({ length: 12 }, (_, i) => row(`b_${i}`, "b")),
+  ];
+  const composed = composeDiversePage(rows, TAKE_FEED_PAGE_SIZE);
+  assert.equal(composed.shown.length, TAKE_FEED_PAGE_SIZE);
+  // Six of twenty each is twelve rows in a page of twenty; the rest of the page
+  // comes from both authors, and the page reports that the fraction gave way.
+  assert.equal(composed.shareRelaxed, true);
+  assert.equal(composed.runRelaxed, false);
+  assert.ok(longestRun(composed.shown.map((r) => String(r.author_id))) <= FEED_DIVERSITY.maxRun);
+});
+
+test("the rule is two in a row and six of twenty, and both are enforced", () => {
+  const row = (id: string, author: string): TakeFeedRow =>
+    ({
+      id,
+      title: id,
+      stance: "bullish",
+      status: "open",
+      created_at: iso(NOW),
+      horizon_at: iso(NOW + DAY),
+      has_forecast: true,
+      symbol: "JUP",
+      token_name: "Jupiter",
+      network: "solana-mainnet-beta",
+      address: "addr",
+      asset_class: "crypto",
+      author_name: author,
+      author_wallet: null,
+      author_type: "human",
+      author_id: author,
+      agent_name: null,
+      baseline_snapshot_id: null,
+    }) as TakeFeedRow;
+
+  // One author with thirty claims and three others with five each.
+  const rows = [
+    ...Array.from({ length: 30 }, (_, i) => row(`burst_${i}`, "loud")),
+    ...Array.from({ length: 5 }, (_, i) => row(`a_${i}`, "a")),
+    ...Array.from({ length: 5 }, (_, i) => row(`b_${i}`, "b")),
+    ...Array.from({ length: 5 }, (_, i) => row(`c_${i}`, "c")),
+  ];
+
+  const composed = composeDiversePage(rows, TAKE_FEED_PAGE_SIZE);
+  assert.equal(composed.shown.length, TAKE_FEED_PAGE_SIZE);
+  assert.equal(composed.shown.filter((r) => r.author_id === "loud").length, feedShareCap());
+  assert.equal(composed.shareRelaxed, false);
+
+  // Held rows are the burst claims the page did not show, in record order, and
+  // every held row is above the last row the page showed.
+  assert.ok(composed.held.every((r) => r.author_id === "loud"));
+  assert.equal(composed.held[0].id, "burst_6");
+
+  // Nothing is invented and nothing is dropped: shown plus held plus the rows
+  // left below the last shown row is every candidate.
+  assert.equal(composed.shown.length + composed.held.length + composed.below, rows.length);
+
+  // An unbalanced record can still leave a longer run at the very bottom of the
+  // page. When it does, the composition says so rather than hiding it.
+  const keys = composed.shown.map((r) => String(r.author_id));
+  if (longestRun(keys) > FEED_DIVERSITY.maxRun) assert.equal(composed.runRelaxed, true);
+  else assert.equal(composed.runRelaxed, false);
 });

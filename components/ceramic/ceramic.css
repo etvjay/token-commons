@@ -8479,6 +8479,17 @@ a.cjt-row-head:hover {
   color: var(--ink-4);
 }
 
+/* ---- the diversity rule, said under the rows it moved ------------------- */
+.ceramic .cjf-diversity {
+  margin: 10px 4px 0;
+  font-size: 11px;
+  line-height: 1.65;
+  color: var(--ink-3);
+  max-width: 78ch;
+  border-left: 2px solid rgba(36, 53, 67, 0.16);
+  padding-left: 11px;
+}
+
 /* ---- the end of the list, and the states that are not the list ---------- */
 .ceramic .cjf-tail {
   display: flex;
