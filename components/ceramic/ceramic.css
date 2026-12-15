@@ -1737,10 +1737,11 @@ body:has(.ceramic) {
 }
 .ceramic .cj-bfig .cj-who {
   font-family: var(--mono);
-  font-size: 9px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+  text-transform: none;
   color: var(--ink-3);
+  margin-bottom: 6px;
 }
 .ceramic .cj-bfig .cj-nm2 {
   font-family: var(--serif);
@@ -4408,7 +4409,7 @@ a.cjt-row-head:hover {
 
 .ceramic .cjtk-tag-link {
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: 13px;
   letter-spacing: 0.04em;
   color: var(--ink-2);
   border-bottom: 1px solid rgba(16, 24, 40, 0.18);
@@ -4424,15 +4425,16 @@ a.cjt-row-head:hover {
   max-width: 74ch;
 }
 
+/* The byline was a flex row of separated fragments, which is why it read as a
+   badge row and wrapped between the fragments. It is one sentence now, so it
+   flows as one. */
 .ceramic .cjtk-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
   margin-top: 16px;
+  max-width: 74ch;
   font-family: var(--mono);
-  font-size: 10.5px;
-  letter-spacing: 0.04em;
+  font-size: 11.5px;
+  line-height: 1.85;
+  letter-spacing: 0.01em;
   color: var(--ink-3);
 }
 

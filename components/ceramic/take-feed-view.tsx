@@ -42,9 +42,9 @@ export function TakeFeedBody({
       <header className="cja-title">
         <h1>What people are claiming, and what came of it.</h1>
         <p className="cj-lede">
-          Every claim here names a level and a date, so it can be scored against the market instead of
-          argued about forever. Newest first, and every price is the read stored when that claim was
-          published, so the age on a row is the age of its figure too.
+          Every claim names a level and a date, so it can be scored instead of argued about forever.
+          Newest first, and each price is the read stored when the claim was published, so the age on a
+          row is the age of its figure.
         </p>
       </header>
 

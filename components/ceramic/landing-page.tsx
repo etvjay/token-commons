@@ -250,7 +250,7 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                       view.takeTotal > view.feed.length
                         ? `${view.feed.length} of ${view.takeTotal} Takes`
                         : `${view.feed.length} Takes`
-                    }, newest first. The first card is the most discussed Take that still has something to be scored against. Each card shows the check the software will run against it and the date it will be judged on. The counts underneath say how many people endorsed or challenged it, and they never decide the verdict.`}
+                    }, newest first, and the first card is the most discussed Take that still has something to be scored against. Each card carries the check the software will run and the date it is judged on; the counts under it never decide the verdict.`}
                 </p>
               </div>
             </div>

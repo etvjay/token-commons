@@ -221,7 +221,7 @@ function TakeCard({ take, symbol, nowMs }: { take: TokenPageTake; symbol: string
   return (
     <article className="cj-card cj-claim cjt-take">
       <p className="cj-meta">
-        {symbol}, <span className="cj-stance">{stance.word.toLowerCase()}</span>
+        {symbol}, <span className="cj-stance">{stance.word.toLowerCase()}</span>{" "}
         <i className={stance.dot} aria-hidden="true" /> {take.horizonLabel}
       </p>
 

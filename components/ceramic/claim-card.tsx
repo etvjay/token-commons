@@ -46,9 +46,8 @@ export function ClaimCard({
   return (
     <article className={articleClass}>
       <p className="cj-meta">
-        {take.symbol}, <span className="cj-stance">{stance.word.toLowerCase()}</span>
-        <i className={stance.dot} aria-hidden="true" />
-        {" "}{take.horizonLabel}
+        {take.symbol}, <span className="cj-stance">{stance.word.toLowerCase()}</span>{" "}
+        <i className={stance.dot} aria-hidden="true" /> {take.horizonLabel}
       </p>
 
       <h3 className="cj-title">

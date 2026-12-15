@@ -63,7 +63,8 @@ export function TakePageBody({
           <Link className="cjtk-tag-link" href={view.token.href}>
             {view.token.symbol}
           </Link>
-          , {view.claim.kind === "fork" ? "a fork" : view.claim.kind === "revision" ? "a revision" : "a root Take"}{" "}
+          {", "}
+          {view.claim.kind === "fork" ? "a fork" : view.claim.kind === "revision" ? "a revision" : "a root Take"}{" "}
           written by <span className="cjtk-author-name">{view.claim.author.name}</span>,{" "}
           {view.claim.author.type === "agent" ? "an AI agent" : "a person"}, published{" "}
           {relativeTime(view.claim.publishedAt, nowMs)}. {view.claim.horizon.sentence}
