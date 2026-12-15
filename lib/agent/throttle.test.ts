@@ -5,30 +5,73 @@ import { test } from "node:test";
 import { newDb } from "pg-mem";
 import {
   AGENT_PACE,
+  claimChange,
+  floorDecision,
+  invalidationKinds,
   loadPaceFacts,
-  paceDecision,
   paceGate,
+  readForecast,
   utcDayStart,
+  type ClaimRecord,
   type PaceFacts,
   type PaceQueryable,
 } from "./throttle";
 
 /**
- * The pace gate.
+ * The two questions a run has to answer before it writes.
  *
  * The record got the shape it did because one agent published twelve Takes about
- * the same tokens in one hour. These tests are about the two questions a run has
- * to answer before it writes: has anything material changed since this agent's
- * own last Take on this token, and has it already spoken about this token today.
+ * the same tokens in one hour, and then because a price-move gate let three
+ * near-identical Takes about JUP through in an afternoon: same direction, targets
+ * $0.17703, $0.17586 and $0.17557. The first question is the daily floor, which
+ * is about how often a voice speaks. The second is whether the claim itself is
+ * new, and these tests hold it to the record: direction, forecast target beyond a
+ * tolerance relative to the instrument, and the conditions that would prove it
+ * wrong.
  *
- * The rule is not "write less". A claim the evidence supports is still written
- * on the same terms as before; the gate only decides whether the run is worth
- * making at all, and an abstention is written down rather than swallowed.
+ * The rule is not "write less". A claim that differs is still written on the same
+ * terms as before; the gate only decides whether the run would be repeating
+ * itself, and an abstention is written down rather than swallowed.
  */
 
 const SCHEMA = fs.readFileSync(path.join(process.cwd(), "lib", "schema.sql"), "utf8");
 const NOW = Date.parse("2026-12-15T12:00:00Z");
 const HOUR = 3_600_000;
+
+/** The claim the JUP Takes of 15 December 2026 asserted, as the record stores it. */
+const JUP_EARLY: ClaimRecord = {
+  stance: "bearish",
+  forecast: { metric: "price_usd", operator: "<=", level: 0.17703 },
+  invalidations: [
+    "Price trades back above the 24h high of $0.19795 within the horizon.",
+    "A refreshed snapshot shows the 24h percentage change printing positive.",
+    "A publisher headline on JUP enters the evidence set, forcing a re-read.",
+  ],
+};
+
+/** The third Take, five days and two hours later, one level lower. */
+const JUP_LATE: ClaimRecord = {
+  stance: "bearish",
+  forecast: { metric: "price_usd", operator: "<=", level: 0.17557 },
+  invalidations: [
+    "A follow-up snapshot shows the 24h change positive with price back above 24h high $0.195816.",
+    "Price holds above 24h low $0.179453 and the position in the 24h range climbs above 50% on a later snapshot.",
+    "A routed headline reports a material positive development for Jupiter; none is routed today.",
+  ],
+};
+
+function claim(over: Partial<ClaimRecord> = {}): ClaimRecord {
+  return {
+    stance: "bearish",
+    forecast: { metric: "price_usd", operator: "<=", level: 116.9 },
+    invalidations: [
+      "A follow-up snapshot shows the 24h change positive.",
+      "Price trades back above the 24h high of $130.40.",
+      "A publisher headline reports a material event for the underlying.",
+    ],
+    ...over,
+  };
+}
 
 function facts(over: Partial<PaceFacts> = {}): PaceFacts {
   return {
@@ -40,7 +83,8 @@ function facts(over: Partial<PaceFacts> = {}): PaceFacts {
       createdAtMs: NOW - 26 * HOUR,
       stance: "bearish",
       priceUsd: 123,
-      decidedSince: false,
+      forecast: { metric: "price_usd", operator: "<=", level: 116.9 },
+      invalidations: ["A follow-up snapshot shows the 24h change positive."],
     },
     publishedToday: 0,
     newsSinceLastTake: 0,
@@ -55,14 +99,16 @@ test("the day is counted in UTC, like every other date on the record", () => {
   assert.equal(utcDayStart(Date.parse("2026-12-16T00:00:01Z")), Date.parse("2026-12-16T00:00:00Z"));
 });
 
-test("a token the agent has never written about is not held on cadence grounds", () => {
-  const verdict = paceDecision(facts({ lastTake: null, publishedToday: 0 }));
-  assert.equal(verdict.hold, false);
-  assert.equal(verdict.gate, "first_take");
+test("the thresholds are the ones the report and the page state", () => {
+  assert.equal(AGENT_PACE.targetTolerancePct, 2);
+  assert.equal(AGENT_PACE.perTokenPerDay, 1);
+  assert.equal(AGENT_PACE.perTokenPerDayWithNews, 2);
 });
 
+/* -------------------------------------------------------------- the floor */
+
 test("one Take a day per token, whatever the price did", () => {
-  const held = paceDecision(facts({ publishedToday: 1, priceUsd: 200 }));
+  const held = floorDecision(facts({ publishedToday: 1, priceUsd: 200 }));
   assert.equal(held.hold, true);
   assert.equal(held.gate, "daily_floor");
   assert.match(held.hold ? held.reason : "", /already published 1 Take about NVDAx today/);
@@ -70,56 +116,220 @@ test("one Take a day per token, whatever the price did", () => {
 });
 
 test("matched news lifts the floor by exactly one, never more", () => {
-  const second = paceDecision(facts({ publishedToday: 1, newsSinceLastTake: 1 }));
+  const second = floorDecision(facts({ publishedToday: 1, newsSinceLastTake: 1 }));
   assert.equal(second.hold, false);
-  assert.equal(second.gate, "matched_news");
+  assert.equal(second.gate, "floor_open");
 
-  const third = paceDecision(facts({ publishedToday: 2, newsSinceLastTake: 3 }));
+  const third = floorDecision(facts({ publishedToday: 2, newsSinceLastTake: 3 }));
   assert.equal(third.hold, true);
   assert.equal(third.gate, "daily_floor");
   assert.match(third.hold ? third.reason : "", /ceiling of 2/);
 });
 
-test("a move smaller than the threshold is not a reason to say the same thing again", () => {
-  // 1.2% on a token whose last claim was 123: inside the noise of a day.
-  const held = paceDecision(facts({ priceUsd: 124.5, lastTake: { ...facts().lastTake!, priceUsd: 123 } }));
-  assert.equal(held.hold, true);
-  assert.equal(held.gate, "material_change");
-  assert.match(held.hold ? held.reason : "", /moved 1\.22%/);
-  assert.match(held.hold ? held.reason : "", /under the 3% that counts as material/);
-});
-
-test("a move at or past the threshold is material in either direction", () => {
-  const up = paceDecision(facts({ priceUsd: 127, lastTake: { ...facts().lastTake!, priceUsd: 123 } }));
-  assert.equal(up.hold, false);
-  assert.equal(up.gate, "price_move");
-  assert.match(up.hold ? "" : up.because, /moved 3\.25%/);
-
-  const down = paceDecision(facts({ priceUsd: 119, lastTake: { ...facts().lastTake!, priceUsd: 123 } }));
-  assert.equal(down.hold, false);
-  assert.equal(down.gate, "price_move");
-});
-
-test("a claim that has since been scored is a reason to write again", () => {
-  const verdict = paceDecision(facts({ lastTake: { ...facts().lastTake!, decidedSince: true } }));
+test("a token the agent has never written about is not held on cadence grounds", () => {
+  const verdict = floorDecision(facts({ lastTake: null, publishedToday: 0 }));
   assert.equal(verdict.hold, false);
-  assert.equal(verdict.gate, "claim_decided");
+  assert.equal(verdict.gate, "floor_open");
 });
 
-test("a price the run cannot compare is not evidence that anything changed", () => {
-  const noBaseline = paceDecision(facts({ lastTake: { ...facts().lastTake!, priceUsd: null } }));
-  assert.equal(noBaseline.hold, true);
-  assert.match(noBaseline.hold ? noBaseline.reason : "", /carries no stored price/);
+/* ------------------------------------------------------ material change */
 
-  const noRead = paceDecision(facts({ priceUsd: null }));
-  assert.equal(noRead.hold, true);
-  assert.match(noRead.hold ? noRead.reason : "", /no price for NVDAx/);
+test("same direction and a target inside the tolerance is the same claim", () => {
+  const verdict = claimChange({
+    symbol: "NVDAx",
+    last: claim({ forecast: { metric: "price_usd", operator: "<=", level: 116.9 } }),
+    next: claim({ forecast: { metric: "price_usd", operator: "<=", level: 116.55 } }),
+  });
+  assert.equal(verdict.hold, true);
+  assert.equal(verdict.gate, "material_change");
+  const reason = verdict.hold ? verdict.reason : "";
+  assert.match(reason, /the target moved 0\.30% from the last Take about NVDAx/);
+  assert.match(reason, /under the 2% floor/);
+  assert.match(reason, /the direction is still bearish/);
+  assert.match(reason, /3 invalidation conditions are the same kinds of evidence/);
 });
 
-test("the thresholds are the ones the report and the page state", () => {
-  assert.equal(AGENT_PACE.materialMovePct, 3);
-  assert.equal(AGENT_PACE.perTokenPerDay, 1);
-  assert.equal(AGENT_PACE.perTokenPerDayWithNews, 2);
+test("a target outside the tolerance is a new claim", () => {
+  const verdict = claimChange({
+    symbol: "NVDAx",
+    last: claim({ forecast: { metric: "price_usd", operator: "<=", level: 116.9 } }),
+    next: claim({ forecast: { metric: "price_usd", operator: "<=", level: 112.4 } }),
+  });
+  assert.equal(verdict.hold, false);
+  assert.equal(verdict.gate, "claim_changed");
+  const because = verdict.hold ? "" : verdict.because;
+  assert.match(because, /the target moved 3\.85% from the last Take about NVDAx/);
+  assert.match(because, /above the 2% floor/);
+});
+
+test("a changed invalidation condition is a new claim", () => {
+  const verdict = claimChange({
+    symbol: "JUP",
+    last: JUP_EARLY,
+    next: {
+      ...JUP_EARLY,
+      forecast: { metric: "price_usd", operator: "<=", level: 0.177 },
+      invalidations: [
+        ...JUP_EARLY.invalidations,
+        "The deepest JUP pool holds under $500,000 of routed depth.",
+      ],
+    },
+  });
+  assert.equal(verdict.hold, false);
+  assert.equal(verdict.gate, "claim_changed");
+  const because = verdict.hold ? "" : verdict.because;
+  assert.match(because, /a pool or liquidity read/);
+  assert.match(because, /which its last Take about JUP did not say/);
+});
+
+test("an unchanged everything is the same claim", () => {
+  const verdict = claimChange({ symbol: "JUP", last: JUP_EARLY, next: JUP_EARLY });
+  assert.equal(verdict.hold, true);
+  assert.equal(verdict.gate, "material_change");
+  assert.match(verdict.hold ? verdict.reason : "", /the target moved 0\.00%/);
+});
+
+test("the three JUP Takes of 15 December, compared in order, are one claim", () => {
+  // The record: three root Takes, all bearish, 15:34, 16:12 and 17:14 UTC, with
+  // targets $0.17703, $0.17586 and $0.17557. Each was published because the price
+  // had moved 3% since the last one. Measured against the claim, none of them was
+  // new, and the gate now says so in its own words.
+  const middle: ClaimRecord = {
+    stance: "bearish",
+    forecast: { metric: "price_usd", operator: "<=", level: 0.17586 },
+    invalidations: [
+      "A follow-up snapshot shows the 24h change positive, breaking the measured downtrend.",
+      "Price trades back above 24h high $0.19637, reclaiming the top of the measured range.",
+      "A publisher headline for JUP is routed reporting a material event.",
+    ],
+  };
+
+  const second = claimChange({ symbol: "JUP", last: JUP_EARLY, next: middle });
+  assert.equal(second.hold, true);
+  assert.match(second.hold ? second.reason : "", /the target moved 0\.66%/);
+
+  const third = claimChange({ symbol: "JUP", last: middle, next: JUP_LATE });
+  assert.equal(third.hold, true);
+  assert.match(third.hold ? third.reason : "", /the target moved 0\.16%/);
+
+  const againstFirst = claimChange({ symbol: "JUP", last: JUP_EARLY, next: JUP_LATE });
+  assert.equal(againstFirst.hold, true);
+  assert.match(againstFirst.hold ? againstFirst.reason : "", /the target moved 0\.82%/);
+});
+
+test("the conditions are compared as kinds of evidence, not as sentences", () => {
+  // A model restates one condition in fresh words every hour. If the gate read
+  // the sentences it would call each restatement new.
+  assert.deepEqual(invalidationKinds(JUP_EARLY.invalidations), [
+    "headline",
+    "level",
+    "momentum",
+  ]);
+  assert.deepEqual(invalidationKinds(JUP_LATE.invalidations), ["headline", "level"]);
+  assert.equal(claimChange({ symbol: "JUP", last: JUP_EARLY, next: JUP_LATE }).hold, true);
+});
+
+test("a kind of condition the record does not recognise is treated as new", () => {
+  // Fails toward publishing: a gate that cannot tell two conditions apart should
+  // let the claim through and be seen, not hold a claim that may be different.
+  const verdict = claimChange({
+    symbol: "JUP",
+    last: claim({ invalidations: ["A publisher headline reports a material event."] }),
+    next: claim({ invalidations: ["Validators vote the fee switch on within the horizon."] }),
+  });
+  assert.equal(verdict.hold, false);
+  assert.equal(verdict.gate, "claim_changed");
+});
+
+test("a direction change is a new claim", () => {
+  const verdict = claimChange({ symbol: "NVDAx", last: claim(), next: claim({ stance: "bullish" }) });
+  assert.equal(verdict.hold, false);
+  assert.match(verdict.hold ? "" : verdict.because, /the direction changed from bearish to bullish/);
+});
+
+test("a forecast on a different metric is a new claim", () => {
+  const verdict = claimChange({
+    symbol: "NVDAx",
+    last: claim(),
+    next: claim({ forecast: { metric: "market_cap_usd", operator: "<=", level: 116.9 } }),
+  });
+  assert.equal(verdict.hold, false);
+  assert.match(verdict.hold ? "" : verdict.because, /moved from price_usd to market_cap_usd/);
+});
+
+test("a forecast on the other side of the level is a new claim", () => {
+  const verdict = claimChange({
+    symbol: "NVDAx",
+    last: claim(),
+    next: claim({ forecast: { metric: "price_usd", operator: ">=", level: 116.9 } }),
+  });
+  assert.equal(verdict.hold, false);
+  assert.match(verdict.hold ? "" : verdict.because, /flipped from <= to >=/);
+});
+
+test("a Take that stops declaring a forecast is a new claim", () => {
+  const dropped = claimChange({ symbol: "NVDAx", last: claim(), next: claim({ forecast: null }) });
+  assert.equal(dropped.hold, false);
+  assert.match(dropped.hold ? "" : dropped.because, /no longer falsifiable/);
+
+  const declared = claimChange({ symbol: "NVDAx", last: claim({ forecast: null }), next: claim() });
+  assert.equal(declared.hold, false);
+  assert.match(declared.hold ? "" : declared.because, /declared no forecast target and this one does/);
+});
+
+test("the tolerance is relative to the instrument, not a fixed number of cents", () => {
+  // 0.34 cents on a 17 cent token and $1.10 on a $366 one are the same 2% move,
+  // and neither is a level an author chose. A fixed cent threshold would call the
+  // $366 case new and the 17 cent case old for the same reason.
+  const jup = claimChange({
+    symbol: "JUP",
+    last: claim({ forecast: { metric: "price_usd", operator: "<=", level: 0.17703 } }),
+    next: claim({ forecast: { metric: "price_usd", operator: "<=", level: 0.1765 } }),
+  });
+  assert.equal(jup.hold, true);
+
+  const tsla = claimChange({
+    symbol: "TSLAx",
+    last: claim({ forecast: { metric: "price_usd", operator: "<=", level: 366.11 } }),
+    next: claim({ forecast: { metric: "price_usd", operator: "<=", level: 365.0 } }),
+  });
+  assert.equal(tsla.hold, true);
+
+  const moved = claimChange({
+    symbol: "TSLAx",
+    last: claim({ forecast: { metric: "price_usd", operator: "<=", level: 366.11 } }),
+    next: claim({ forecast: { metric: "price_usd", operator: "<=", level: 346.0 } }),
+  });
+  assert.equal(moved.hold, false);
+});
+
+test("a first Take has nothing of its own to repeat", () => {
+  const verdict = claimChange({ symbol: "JUP", last: null, next: JUP_EARLY });
+  assert.equal(verdict.hold, false);
+  assert.equal(verdict.gate, "first_claim");
+  assert.match(verdict.hold ? "" : verdict.because, /first Take about JUP/);
+});
+
+test("a claim that has since been scored is not, by itself, a new claim", () => {
+  // The verdict is new information about the old claim, not a reason to restate
+  // it unchanged. If the author has something to add, the claim differs and the
+  // comparison above lets it through.
+  const verdict = claimChange({ symbol: "NVDAx", last: claim(), next: claim() });
+  assert.equal(verdict.hold, true);
+});
+
+test("a stored forecast is read down to metric, side and level", () => {
+  assert.deepEqual(readForecast({ metric: "price_usd", operator: "<=", target: 116.9, quote_unit: "USD" }), {
+    metric: "price_usd",
+    operator: "<=",
+    level: 116.9,
+  });
+  assert.deepEqual(
+    readForecast({ metric: "price_usd", operator: "between", target_low: 100, target_high: 110 }),
+    { metric: "price_usd", operator: "between", level: 105 },
+  );
+  assert.equal(readForecast(null), null);
+  assert.equal(readForecast({}), null);
 });
 
 /* --------------------------------------------------------------- the read */
@@ -147,6 +357,9 @@ async function seed(q: PaceQueryable, opts: {
   takeAt: string | null;
   baselinePrice?: number | null;
   publishedToday?: number;
+  /** Stored forecast and conditions, so the read is exercised on real columns. */
+  forecast?: unknown;
+  invalidations?: string[];
   /** News items to write, dated this many minutes before `nowMs`. */
   newsAgesMinutes?: number[];
 }): Promise<void> {
@@ -165,12 +378,10 @@ async function seed(q: PaceQueryable, opts: {
     [agentId],
   );
 
-  const snapshots: { id: string; price: number }[] = [];
   const writeTake = async (id: string, at: string, price: number | null): Promise<void> => {
     let baseline: string | null = null;
     if (price !== null) {
       baseline = `snap_${id}`;
-      snapshots.push({ id: baseline, price });
       await q(
         `INSERT INTO market_snapshots (id, token_id, provider, payload_json, observed_at, retrieved_at, source_endpoint)
          VALUES ($1, $2, 'CoinGecko', $3::jsonb, $4, $4, '/coins/markets')`,
@@ -182,9 +393,19 @@ async function seed(q: PaceQueryable, opts: {
                           horizon_value, horizon_at, invalidation_conditions_json, forecast_spec_json,
                           baseline_snapshot_id, status, created_at)
        VALUES ($1, $2, 'agent', $3, 'A claim', 'The argument behind it.', 'bearish', 'duration', '14',
-               $4, '[]'::jsonb, '{"metric":"price_usd","operator":"<=","target":100,"quote_unit":"USD"}'::jsonb,
-               $5, 'open', $6)`,
-      [id, tokenId, agentId, new Date(Date.parse(at) + 14 * 86_400_000).toISOString(), baseline, at],
+               $4, $5::jsonb, $6::jsonb, $7, 'open', $8)`,
+      [
+        id,
+        tokenId,
+        agentId,
+        new Date(Date.parse(at) + 14 * 86_400_000).toISOString(),
+        JSON.stringify(opts.invalidations ?? ["A follow-up snapshot shows the 24h change positive."]),
+        JSON.stringify(
+          opts.forecast ?? { metric: "price_usd", operator: "<=", target: 100, quote_unit: "USD" },
+        ),
+        baseline,
+        at,
+      ],
     );
   };
 
@@ -207,10 +428,15 @@ async function seed(q: PaceQueryable, opts: {
   }
 }
 
-test("the last Take's baseline is what the move is measured from", async () => {
+test("the last Take's claim is read from the Take's own columns", async () => {
   const { q, close } = await db();
   try {
-    await seed(q, { takeAt: new Date(NOW - 26 * HOUR).toISOString(), baselinePrice: 123 });
+    await seed(q, {
+      takeAt: new Date(NOW - 26 * HOUR).toISOString(),
+      baselinePrice: 123,
+      forecast: { metric: "price_usd", operator: "<=", target: 116.9, quote_unit: "USD" },
+      invalidations: ["Price trades back above the 24h high of $130.40."],
+    });
     const loaded = await loadPaceFacts(q, {
       agentId: "agt_commons",
       tokenId: "tok_nvda",
@@ -218,14 +444,20 @@ test("the last Take's baseline is what the move is measured from", async () => {
       nowMs: NOW,
       priceUsd: 124,
     });
-    assert.equal(loaded.lastTake?.priceUsd, 123);
     assert.equal(loaded.lastTake?.takeId, "take_last");
+    assert.equal(loaded.lastTake?.priceUsd, 123);
+    assert.deepEqual(loaded.lastTake?.forecast, {
+      metric: "price_usd",
+      operator: "<=",
+      level: 116.9,
+    });
+    assert.deepEqual(loaded.lastTake?.invalidations, [
+      "Price trades back above the 24h high of $130.40.",
+    ]);
     // The last Take was yesterday, so nothing has been published today and the
-    // price is what has to justify the next one.
+    // floor is not what would hold this run.
     assert.equal(loaded.publishedToday, 0);
-    assert.equal(loaded.newsSinceLastTake, 0);
-    assert.equal(paceDecision(loaded).gate, "material_change");
-    assert.equal(paceDecision(loaded).hold, true);
+    assert.equal(floorDecision(loaded).hold, false);
   } finally {
     await close();
   }
@@ -244,7 +476,7 @@ test("a Take by another agent on the same token is not this agent's own last wor
     });
     assert.equal(loaded.lastTake, null);
     assert.equal(loaded.publishedToday, 0);
-    assert.equal(paceDecision(loaded).hold, false);
+    assert.equal(claimChange({ symbol: "NVDAx", last: loaded.lastTake, next: claim() }).hold, false);
   } finally {
     await close();
   }
@@ -289,39 +521,7 @@ test("news published after the last Take is counted, and news before it is not",
   }
 });
 
-test("a claim scored after it was published lifts the gate, and only then", async () => {
-  const { q, close } = await db();
-  try {
-    await seed(q, { takeAt: new Date(NOW - 26 * HOUR).toISOString() });
-    const before = await loadPaceFacts(q, {
-      agentId: "agt_commons",
-      tokenId: "tok_nvda",
-      symbol: "NVDAx",
-      nowMs: NOW,
-      priceUsd: 124,
-    });
-    assert.equal(before.lastTake?.decidedSince, false);
-
-    await q(
-      `INSERT INTO take_evaluations (id, take_id, evaluation_policy_version, result, methodology_json, evaluated_at)
-       VALUES ('eval_1', 'take_last', 'tc-eval-2', 'met', '{}'::jsonb, $1)`,
-      [new Date(NOW - 20 * HOUR).toISOString()],
-    );
-    const after = await paceGate(q, {
-      agentId: "agt_commons",
-      tokenId: "tok_nvda",
-      symbol: "NVDAx",
-      nowMs: NOW,
-      priceUsd: 124,
-    });
-    assert.equal(after.verdict.hold, false);
-    assert.equal(after.verdict.gate, "claim_decided");
-  } finally {
-    await close();
-  }
-});
-
-test("running twice in a row: the second run publishes nothing and says why", async () => {
+test("running twice in a row: the second run is held by the floor and says so", async () => {
   const { q, close } = await db();
   try {
     // The state right after a run: one Take, published today, no news since.

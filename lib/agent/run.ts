@@ -7,7 +7,7 @@ import { NO_PROVIDER_ID_REASON } from "./candidates";
 import { EMPTY_AGENT_CONTEXT, loadAgentContext, type AgentContext } from "./context";
 import { FRESHNESS_POLICY, gradeEvidence, toBoundedSnapshot, type BoundedSnapshot } from "./snapshot";
 import { resolveAdapter, type ModelAdapter } from "./model";
-import { AGENT_PACE, paceGate } from "./throttle";
+import { AGENT_PACE, claimChange, paceGate, readForecast } from "./throttle";
 import type { VerificationProblem } from "./types";
 
 export { normalizeModelOutput, normalizeAbstainReason } from "./normalize";
@@ -67,8 +67,13 @@ export interface RunResult {
  * changed since this agent's own last Take on the token, and that it has not
  * already written about that token today. A row written under `-2` was not held
  * to that, so the two are not the same kind of evidence.
+ *
+ * `-4` makes that material change a comparison of the claim rather than of the
+ * price. A `-3` row could publish the same direction and the same target three
+ * times in an afternoon because each snapshot was 3% away from the last one, so
+ * the two are not the same kind of evidence either.
  */
-export const RUN_POLICY_VERSION = "tc-agent-run-3";
+export const RUN_POLICY_VERSION = "tc-agent-run-4";
 
 /** The pace gate reads its own rows; it does not borrow the run's queries. */
 const paceRows = async (sql: string, params: unknown[] = []): Promise<Record<string, unknown>[]> =>
@@ -339,13 +344,12 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
       });
     }
 
-    // --- 3. pace gate ----------------------------------------------------
+    // --- 3. pace gate: the daily floor -----------------------------------
     // A cadence is not a diversity problem, so it is fixed here rather than in
-    // the feed: nothing material has changed since the agent's own last Take on
-    // this token means there is nothing to add to the record, and a second hour
-    // of the same claim is worse than silence. This runs before the model call,
-    // so a held run costs no tokens and its reason is a fact rather than an
-    // interpretation.
+    // the feed. The floor is the half of the gate that can be answered from the
+    // record alone, so it runs before the model call and a held run costs no
+    // tokens. Whether the claim is material is a question about a claim, and it
+    // is asked in step 5b once there is one to read.
     const pace = await paceGate(paceRows, {
       agentId: agent.id,
       tokenId: token.id,
@@ -367,9 +371,10 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
       price_now: pace.facts.priceUsd,
       published_today: pace.facts.publishedToday,
       news_since_last_take: pace.facts.newsSinceLastTake,
-      material_move_pct: AGENT_PACE.materialMovePct,
+      target_tolerance_pct: AGENT_PACE.targetTolerancePct,
       per_token_per_day: AGENT_PACE.perTokenPerDay,
       per_token_per_day_with_news: AGENT_PACE.perTokenPerDayWithNews,
+      claim_change: null,
     };
     if (pace.verdict.hold) {
       return await finish({
@@ -422,6 +427,38 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
     }
     if (outcome.status === "failed" || !outcome.take) {
       return await finish({ status: "failed", reason: outcome.reason ?? "no verifiable output" });
+    }
+
+    // --- 5b. pace gate: material change ----------------------------------
+    // The claim now exists, so it can be compared with this agent's own last
+    // Take on the token: direction, forecast target, and the conditions it names
+    // as proof it is wrong. Nothing else counts as new, and the reason says which
+    // of the three was compared and what it found, so a held run is checkable
+    // rather than a bare label.
+    const change = claimChange({
+      symbol: token.symbol,
+      last: pace.facts.lastTake,
+      next: {
+        stance: outcome.take.stance,
+        forecast: readForecast(outcome.take.forecast),
+        invalidations: outcome.take.invalidationConditions,
+      },
+    });
+    paceAudit.claim_change = {
+      held: change.hold,
+      gate: change.gate,
+      reason: change.hold ? change.reason : change.because,
+      ...change.compared,
+    };
+    if (change.hold) {
+      return await finish({
+        status: "abstained",
+        reason: change.reason,
+        attemptLog: [
+          ...base.attemptLog,
+          { attempt: outcome.attempts, outcome: `held_by_${change.gate}`, detail: change.reason },
+        ],
+      });
     }
 
     // --- 6. publish ------------------------------------------------------
