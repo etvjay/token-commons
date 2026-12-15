@@ -7,6 +7,7 @@ import {
   parseConvictionWindow,
 } from "@/lib/conviction";
 import { buildTokenFeed } from "@/lib/feed";
+import { latestBriefForToken } from "@/lib/news-read";
 import { priceSeriesForToken } from "@/lib/market";
 import { poolsForToken } from "@/lib/pools";
 import {
@@ -76,6 +77,10 @@ export default async function TokenPage({
   // chip beside each one is that Take's own latest row.
   const latest = await latestEvaluationsForTakes(roots.map((t) => t.id));
 
+  // The brief is read from stored rows only: a token with no matched news item
+  // has no brief, and the strip says so rather than carrying an empty card.
+  const news = await latestBriefForToken(token.id, Date.now());
+
   const seriesNote =
     series.source === "stored"
       ? `The 7 day line is drawn from stored observations${series.observedFrom ? ` from ${series.observedFrom.slice(0, 10)}` : ""}, because the live refresh failed. A stored line records past observations; it is not a current price.`
@@ -104,6 +109,7 @@ export default async function TokenPage({
     pots,
     timeline: feed.timeline,
     marketRowsOmitted: feed.page.marketRowsOmitted,
+    news,
     pools,
     wrapper,
     profile,

@@ -2,6 +2,8 @@ import { DataAttribution } from "@/components/data-attribution";
 import { MarketHoursListNote } from "@/components/market-hours-note";
 import { AppShell } from "@/components/ceramic/app-shell";
 import { IndexProvenance, TokenIndexBody } from "@/components/ceramic/token-index-view";
+import { NewsBriefFeed } from "@/components/ceramic/news-brief-feed";
+import { newestBriefs } from "@/lib/news-read";
 import { parseIndexQuery, tokenIndexView } from "@/lib/token-index";
 
 export const dynamic = "force-dynamic";
@@ -23,12 +25,17 @@ export default async function TokensPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const [params, view] = await Promise.all([searchParams, tokenIndexView()]);
+  const [params, view, briefs] = await Promise.all([
+    searchParams,
+    tokenIndexView(),
+    newestBriefs(4).catch(() => []),
+  ]);
   const query = parseIndexQuery(params);
 
   return (
     <AppShell current="/tokens" search={query.q}>
       <TokenIndexBody view={view} query={query}>
+        <NewsBriefFeed briefs={briefs} />
         <IndexProvenance facts={view.facts} capturedAt={view.capturedAt}>
           <DataAttribution source="market" tone="ceramic" />
           <DataAttribution source="onchain" tone="ceramic" />

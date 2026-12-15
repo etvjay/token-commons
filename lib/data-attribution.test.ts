@@ -172,7 +172,7 @@ test("the on-chain attribution names GeckoTerminal and links to geckoterminal.co
 });
 
 test("the attribution is text and a link only: no logo asset, no partnership claim", () => {
-  for (const source of ["market", "onchain"] as const) {
+  for (const source of ["market", "onchain", "news"] as const) {
     const { html } = render(h(DataAttribution, { source }));
     assert.doesNotMatch(html, /<img|<svg|<picture/i, `${source}: ships no logo asset`);
     const words = textOf(html).toLowerCase();
@@ -280,7 +280,7 @@ test("the conviction chart attributes its price line, and only when a price line
  * here, so their wiring is read from the source: if the mount is deleted, this
  * fails. The rendered tests above prove what the mount produces.
  */
-const WIRED: Array<{ surface: string; file: string; source: "market" | "onchain" }> = [
+const WIRED: Array<{ surface: string; file: string; source: "market" | "onchain" | "news" }> = [
   { surface: "token page (deepest-pool figure)", file: "components/ceramic/token-page-view.tsx", source: "onchain" },
   { surface: "token page (every market figure)", file: "components/ceramic/token-page-view.tsx", source: "market" },
   { surface: "token page price card via the freshness note", file: "components/ui.tsx", source: "market" },
@@ -290,6 +290,8 @@ const WIRED: Array<{ surface: string; file: string; source: "market" | "onchain"
   { surface: "about panel", file: "components/token-about-panel.tsx", source: "market" },
   { surface: "conviction chart", file: "components/conviction-chart.tsx", source: "market" },
   { surface: "liquidity panel", file: "components/token-liquidity-panel.tsx", source: "onchain" },
+  { surface: "token page news brief", file: "components/ceramic/news-brief-strip.tsx", source: "news" },
+  { surface: "feed news briefs", file: "components/ceramic/news-brief-feed.tsx", source: "news" },
 ];
 
 test("every surface that shows provider data mounts its attribution", () => {
