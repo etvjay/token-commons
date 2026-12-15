@@ -21,6 +21,12 @@
  *      than a claim.
  *
  * Run: npm run db:init
+ *
+ * This is the only command that takes a blank database to a seeded one. Two
+ * neighbours do different jobs and are not alternatives: `npm run db:migrate`
+ * applies the schema alone, inside a transaction under an advisory lock, for a
+ * deployment whose app role has no `CREATE`; `npm run db:load-capture` rewrites the
+ * captured market rows in place on a database that already holds real accounts.
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
