@@ -9,6 +9,11 @@ import { execute, newId, nowIso, query, queryOne } from "./db";
  *
  * Writing one is best effort. The challenge or fork is the record that matters,
  * so a failed insert is logged and dropped rather than failing the action.
+ *
+ * A response notification (#16) is written by `lib/challenge-response.ts`
+ * instead, in the same function that saves the answer: it needs the same
+ * transaction handle and the same challenge lookup, so it lives beside that
+ * work rather than reading the rows a second time from here.
  */
 
 export type NotificationKind = "challenge" | "fork" | "challenge_response";
@@ -153,44 +158,6 @@ export async function notifyForkCreated(args: {
     challengeId: null,
     recordId: args.forkTakeId,
   });
-}
-
-/**
- * The Take author answered a challenge (#16). Notifies the challenger (best
- * effort so a notification failure never rolls back the saved response).
- */
-export async function notifyChallengeResponded(args: {
-  takeId: string;
-  challenge: NotifiableAuthor;
-  actorAccountId: string;
-}): Promise<void> {
-  try {
-    let operatorAccountId: string | null = null;
-    if (args.challenge.author_type === "agent") {
-      const row = await queryOne<{ operator_account_id: string | null }>(
-        "SELECT operator_account_id FROM agents WHERE id = $1",
-        [args.challenge.author_id],
-      );
-      operatorAccountId = row?.operator_account_id ?? null;
-    }
-    const recipient = resolveChallengeResponseRecipient({
-      challenge: args.challenge,
-      operatorAccountId,
-      actorAccountId: args.actorAccountId,
-    });
-    if (!recipient) return;
-    await execute(
-      `INSERT INTO notifications
-         (id, recipient_account_id, kind, actor_account_id, take_id, challenge_id, created_at)
-       VALUES ($1,$2,'challenge_response',$3,$4,$5,$6)`,
-      [newId("ntf"), recipient, args.actorAccountId, args.takeId, args.challenge.id, nowIso()],
-    );
-  } catch (err) {
-    console.error(
-      `notification write failed (challenge_response ${args.challenge.id}):`,
-      err instanceof Error ? err.message : String(err),
-    );
-  }
 }
 
 /** Recent notifications for one account, newest first. */
