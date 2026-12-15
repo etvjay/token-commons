@@ -117,12 +117,6 @@ export const DISCLOSED_ITEMS: readonly DisclosureItem[] = [
     detail:
       "When a horizon ends, the result is recorded against the Take: met, not met, inconclusive or not evaluable. It is part of the public record either way.",
   },
-  {
-    key: "payout",
-    label: "Your payout address, when support is sent to it",
-    detail:
-      "A support intent names the recipient before it is signed, so that address is visible to the payer.",
-  },
 ];
 
 /** Everything a signature does not put on the record. */
@@ -137,12 +131,6 @@ export const PRIVATE_ITEMS: readonly DisclosureItem[] = [
     label: "Your trade history",
     detail:
       "Swap intents and receipts are attached to your account and shown to you on this page. No public surface lists them.",
-  },
-  {
-    key: "support-paid",
-    label: "Support payments you make",
-    detail:
-      "The recipient sees the payment. The record of what you paid is yours, not a public ledger line.",
   },
   {
     key: "session",

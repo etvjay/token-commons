@@ -3,9 +3,8 @@
  *
  * The page's claim is that everything it prints about an account came from a read
  * of that account's own rows, so what is tested here is the assembly: which row
- * becomes "the address", when a payment amount is withheld rather than guessed,
- * when a signature has no explorer to link to, and what a signed-out visitor is
- * told.
+ * becomes "the address", when a signature has no explorer to link to, and what a
+ * signed-out visitor is told.
  *
  * Run: npm test
  */
@@ -29,16 +28,13 @@ function input(overrides: Partial<WalletPageInput> = {}): WalletPageInput {
         network: "solana-mainnet-beta",
         wallet_address: ADDRESS,
         verified_at: "2026-12-01T09:30:00Z",
-        is_payout_wallet: true,
       },
     ],
     operatedAgents: [],
     counts: { takes: 2, challenges: 0, endorsements: 1 },
     publishActivity: false,
     trades: [],
-    payments: [],
     symbols: {},
-    supportAsset: { mint: USDC, decimals: 6 },
     nowMs: NOW,
     ...overrides,
   };
@@ -65,7 +61,7 @@ test("a verified_at that was not stored is named as absent, not rendered as a da
   const view = assembleWalletPage(
     input({
       identities: [
-        { id: "wid_1", network: "solana-mainnet-beta", wallet_address: ADDRESS, verified_at: null, is_payout_wallet: true },
+        { id: "wid_1", network: "solana-mainnet-beta", wallet_address: ADDRESS, verified_at: null },
       ],
     }),
   );
@@ -75,64 +71,6 @@ test("a verified_at that was not stored is named as absent, not rendered as a da
 test("a handled account and an unhandled one are distinguishable", () => {
   assert.equal(assembleWalletPage(input()).handle, "market-scribe");
   assert.equal(assembleWalletPage({ ...input(), handle: null }).handle, null);
-});
-
-test("a support amount is withheld when the asset's decimals could not be read", () => {
-  const view = assembleWalletPage(
-    input({
-      supportAsset: null,
-      payments: [
-        {
-          id: "sup_1",
-          amount_atomic: "2500000",
-          token_mint: USDC,
-          status: "confirmed",
-          tx_signature: "sig-1",
-          network: "solana-devnet",
-          created_at: "2026-12-14T10:00:00Z",
-          target_type: "take",
-          target_title: "JUP into the unlock",
-          target_take_id: "take_1",
-          recipient_display_name: "someone",
-          recipient_wallet_address: SECOND,
-        },
-      ],
-    }),
-  );
-  assert.equal(view.supportAssetUnreadable, true);
-  assert.match(view.payments[0].amountLabel, /withheld/);
-  // Without a symbol for the mint the label is the mint itself, never an invented ticker.
-  assert.match(view.payments[0].amountLabel, new RegExp(USDC));
-  assert.equal(view.payments[0].targetHref, "/take/take_1");
-  assert.equal(view.payments[0].settled, true);
-});
-
-test("a confirmed support amount is formatted from the mint's own decimals", () => {
-  const view = assembleWalletPage(
-    input({
-      symbols: { [USDC]: "USDC" },
-      payments: [
-        {
-          id: "sup_1",
-          amount_atomic: "2500000",
-          token_mint: USDC,
-          status: "confirmed",
-          tx_signature: null,
-          network: "solana-devnet",
-          created_at: "2026-12-14T10:00:00Z",
-          target_type: "challenge",
-          target_title: null,
-          target_take_id: null,
-          recipient_display_name: null,
-          recipient_wallet_address: SECOND,
-        },
-      ],
-    }),
-  );
-  assert.equal(view.payments[0].amountLabel, "2.5 USDC");
-  assert.equal(view.payments[0].explorer, null, "no signature means no explorer link");
-  assert.match(view.payments[0].targetLabel, /no title stored/);
-  assert.equal(view.payments[0].targetHref, null);
 });
 
 test("a trade without a receipt is a record, never a fill", () => {

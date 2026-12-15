@@ -7,14 +7,12 @@
  * fill a gap, and a figure with no read prints its absence instead of a zero.
  *
  * Split from the route so every state can be rendered from fixtures in a test:
- * signed out, signed in with no handle, an account with no identity row, an
- * account that operates an agent, and an unreadable support asset.
+ * signed out, signed in with no handle, an account with no identity row, and an
+ * account that operates an agent.
  */
 
 import { abbreviateAddr, isoDate, relativeTime } from "./format";
-import { formatAtoms } from "./swap-amounts";
 import {
-  describeSupportStatus,
   describeTradeStatus,
   explorerTxUrl,
   formatRecordedAmount,
@@ -32,7 +30,6 @@ export interface WalletIdentityView {
   network: string;
   verifiedAt: string | null;
   verifiedLabel: string;
-  isPayout: boolean;
 }
 
 export interface WalletTradeView {
@@ -50,21 +47,6 @@ export interface WalletTradeView {
   explorer: string | null;
 }
 
-export interface WalletPaymentView {
-  id: string;
-  amountLabel: string;
-  symbol: string;
-  statusLabel: string;
-  statusDetail: string;
-  tone: StatusTone;
-  settled: boolean;
-  targetLabel: string;
-  targetHref: string | null;
-  paidAt: string;
-  signature: string | null;
-  explorer: string | null;
-}
-
 export interface WalletPageView {
   signedIn: boolean;
   accountId: string | null;
@@ -77,9 +59,6 @@ export interface WalletPageView {
   recordLine: string;
   publishActivity: boolean;
   trades: WalletTradeView[];
-  payments: WalletPaymentView[];
-  /** Named absence: the support asset's decimals could not be read. */
-  supportAssetUnreadable: boolean;
   /** True when the page was reloaded because its session had gone. */
   sessionEnded: boolean;
 }
@@ -92,7 +71,6 @@ export interface WalletPageInput {
     network: string;
     wallet_address: string;
     verified_at: string | null;
-    is_payout_wallet: boolean;
   }[];
   operatedAgents: readonly OperatedAgent[];
   counts: IdentityCounts;
@@ -109,22 +87,7 @@ export interface WalletPageInput {
     created_at: string;
     receipt_signature: string | null;
   }[];
-  payments: readonly {
-    id: string;
-    amount_atomic: string;
-    token_mint: string;
-    status: string;
-    tx_signature: string | null;
-    network: string;
-    created_at: string;
-    target_type: "take" | "challenge";
-    target_title: string | null;
-    target_take_id: string | null;
-    recipient_display_name: string | null;
-    recipient_wallet_address: string;
-  }[];
   symbols: Readonly<Record<string, string>>;
-  supportAsset: { mint: string; decimals: number } | null;
   sessionEnded?: boolean;
   nowMs?: number;
 }
@@ -137,7 +100,6 @@ function identityView(row: WalletPageInput["identities"][number]): WalletIdentit
     network: row.network,
     verifiedAt: row.verified_at,
     verifiedLabel: row.verified_at ? `${isoDate(row.verified_at)}` : "no verification time stored",
-    isPayout: row.is_payout_wallet,
   };
 }
 
@@ -176,29 +138,6 @@ export function assembleWalletPage(input: WalletPageInput): WalletPageView {
     };
   });
 
-  const payments = input.payments.map((p): WalletPaymentView => {
-    const status = describeSupportStatus(p.status);
-    const symbol = mintLabel(p.token_mint, input.symbols);
-    const amount =
-      input.supportAsset && input.supportAsset.mint === p.token_mint
-        ? `${formatAtoms(p.amount_atomic, input.supportAsset.decimals)} ${symbol}`
-        : `amount withheld (${symbol})`;
-    return {
-      id: p.id,
-      amountLabel: amount,
-      symbol,
-      statusLabel: status.label,
-      statusDetail: status.detail,
-      tone: status.tone,
-      settled: status.settled,
-      targetLabel: p.target_title ?? `${p.target_type} with no title stored`,
-      targetHref: p.target_take_id ? `/take/${p.target_take_id}` : null,
-      paidAt: relativeTime(p.created_at, nowMs),
-      signature: p.tx_signature,
-      explorer: explorerTxUrl(p.tx_signature, p.network),
-    };
-  });
-
   return {
     signedIn: Boolean(input.accountId),
     accountId: input.accountId,
@@ -210,8 +149,6 @@ export function assembleWalletPage(input: WalletPageInput): WalletPageView {
     recordLine: recordSentence(input.counts),
     publishActivity: input.publishActivity,
     trades,
-    payments,
-    supportAssetUnreadable: input.supportAsset === null && input.payments.length > 0,
     sessionEnded: input.sessionEnded === true,
   };
 }

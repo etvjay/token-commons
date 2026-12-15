@@ -8,15 +8,15 @@
  *     a row in `notifications`, addressed to this account, with a stored read
  *     state. Marking one read is a write that persists, so the unread count is
  *     the count of rows whose `read_at` is null. Nothing else is counted there.
- *   * **read from the record.** A verdict on your Take, a support payment that
- *     reached you, and the endorsements your Takes have received are facts the
- *     record already holds. They are read on each load and carry no unread mark,
- *     because no read state is stored for them and inventing one would make a
- *     "mark read" control that does not persist.
+ *   * **read from the record.** A verdict on your Take and the endorsements your
+ *     Takes have received are facts the record already holds. They are read on
+ *     each load and carry no unread mark, because no read state is stored for
+ *     them and inventing one would make a "mark read" control that does not
+ *     persist.
  *
  * Nothing here scores anyone. There is no accuracy percentage, no reputation, no
- * rank: an endorsement is printed as a count, a support payment as an amount, and
- * a verdict as the word the evaluation wrote, with its own metric and target.
+ * rank: an endorsement is printed as a count, and a verdict as the word the
+ * evaluation wrote, with its own metric and target.
  *
  * Signed out, the page must not look like a quiet account. `signedIn: false` is a
  * distinct view shape, and the page says what a signature would reveal rather
@@ -28,14 +28,12 @@ import { query } from "./db";
 import type { EvaluationResult } from "./types";
 import { toIso } from "./agent-identity";
 import { retrievedLabel, relativeTime } from "./format";
-import { formatAtoms } from "./swap-amounts";
 
 export type NoticeKind =
   | "challenge"
   | "fork"
   | "challenge_response"
   | "verdict"
-  | "support"
   | "endorsement";
 
 export const NOTICE_KIND_LABEL: Record<NoticeKind, string> = {
@@ -43,7 +41,6 @@ export const NOTICE_KIND_LABEL: Record<NoticeKind, string> = {
   fork: "Fork",
   challenge_response: "Response",
   verdict: "Verdict",
-  support: "Support",
   endorsement: "Endorsement",
 };
 
@@ -68,10 +65,6 @@ export interface NoticeItem {
   readAt: string | null;
   /** The verdict word, for a verdict item. */
   verdict: string | null;
-  /** The formatted amount, when one can be read honestly. */
-  amount: string | null;
-  /** A named absence beside an amount that could not be formatted. */
-  amountNote: string | null;
   /** The endorsement count, for an endorsement item. */
   count: number | null;
   /** True when this item was read from the record rather than written for you. */
@@ -85,7 +78,6 @@ export interface NoticeCounts {
   fork: number;
   challenge_response: number;
   verdict: number;
-  support: number;
   endorsement: number;
 }
 
@@ -94,17 +86,8 @@ export const EMPTY_NOTICE_COUNTS: NoticeCounts = {
   fork: 0,
   challenge_response: 0,
   verdict: 0,
-  support: 0,
   endorsement: 0,
 };
-
-export interface SupportAssetView {
-  /** The mint the support route prices in, from config. */
-  mint: string;
-  symbol: string;
-  /** Decimals as read from the chain. Null when that read failed. */
-  decimals: number | null;
-}
 
 export type NoticePageView =
   | { signedIn: false }
@@ -121,7 +104,6 @@ export type NoticePageView =
       unreadCount: number;
       /** True when nothing at all has happened to this account's arguments. */
       empty: boolean;
-      supportAsset: SupportAssetView | null;
       readAt: string;
       readLabel: string;
     };
@@ -149,17 +131,6 @@ export interface VerdictSourceRow {
   agent_name: string | null;
 }
 
-export interface SupportSourceRow {
-  id: string;
-  take_id: string | null;
-  take_title: string | null;
-  token_symbol: string | null;
-  payer_name: string | null;
-  amount_atomic: string;
-  token_mint: string;
-  confirmed_at: string | null;
-}
-
 export interface EndorsementSourceRow {
   take_id: string;
   n: unknown;
@@ -173,9 +144,7 @@ export interface AssembleInput {
   accountId: string;
   notifications: NotificationSourceRow[];
   verdicts: VerdictSourceRow[];
-  support: SupportSourceRow[];
   endorsements: EndorsementSourceRow[];
-  supportAsset: SupportAssetView | null;
   nowMs: number;
   /** The display cap. Items beyond it are counted, never dropped silently. */
   limit?: number;
@@ -190,8 +159,7 @@ function actorOf(name: string | null): string | null {
 
 /**
  * Assemble the view. Pure: every row it needs is passed in, so a test can hand it
- * a dangling Take, a support payment in a mint nobody can read, and an empty
- * record without a database.
+ * a dangling Take and an empty record without a database.
  */
 export function assembleNoticePage(input: AssembleInput): NoticePageView {
   const limit = input.limit ?? NOTICE_LIMIT;
@@ -219,8 +187,6 @@ export function assembleNoticePage(input: AssembleInput): NoticePageView {
       unread: readAt === null,
       readAt,
       verdict: null,
-      amount: null,
-      amountNote: null,
       count: null,
       fromRecord: false,
       viaAgent: null,
@@ -244,48 +210,9 @@ export function assembleNoticePage(input: AssembleInput): NoticePageView {
       unread: null,
       readAt: null,
       verdict: String(row.result),
-      amount: null,
-      amountNote: null,
       count: null,
       fromRecord: true,
       viaAgent: row.agent_name ? String(row.agent_name) : null,
-    });
-  }
-
-  for (const row of input.support) {
-    const at = row.confirmed_at ?? "";
-    const asset = input.supportAsset;
-    const priced =
-      asset !== null && asset.decimals !== null && asset.mint === row.token_mint
-        ? `${formatAtoms(row.amount_atomic, asset.decimals)} ${asset.symbol}`
-        : null;
-    items.push({
-      id: `support:${row.id}`,
-      kind: "support",
-      kindLabel: NOTICE_KIND_LABEL.support,
-      actor: actorOf(row.payer_name),
-      takeId: String(row.take_id ?? ""),
-      takeTitle: row.take_title ? String(row.take_title) : null,
-      symbol: row.token_symbol ? String(row.token_symbol) : null,
-      href: row.take_id && row.take_title ? `/take/${row.take_id}` : null,
-      at,
-      atLabel: relativeTime(at, input.nowMs),
-      atTitle: at ? new Date(at).toISOString() : "",
-      unread: null,
-      readAt: null,
-      verdict: null,
-      amount: priced,
-      amountNote:
-        priced !== null
-          ? null
-          : asset === null
-            ? "amount withheld: no support asset is configured in this environment"
-            : asset.mint !== row.token_mint
-              ? `amount withheld: paid in ${row.token_mint.slice(0, 6)}…, a mint this page cannot price`
-              : "amount withheld: the support asset's decimals could not be read",
-      count: null,
-      fromRecord: true,
-      viaAgent: null,
     });
   }
 
@@ -306,8 +233,6 @@ export function assembleNoticePage(input: AssembleInput): NoticePageView {
       unread: null,
       readAt: null,
       verdict: null,
-      amount: null,
-      amountNote: null,
       count: Number(row.n ?? 0),
       fromRecord: true,
       viaAgent: row.agent_name ? String(row.agent_name) : null,
@@ -333,7 +258,6 @@ export function assembleNoticePage(input: AssembleInput): NoticePageView {
     truncated: total > page.length,
     unreadCount,
     empty: total === 0,
-    supportAsset: input.supportAsset,
     readAt,
     readLabel: retrievedLabel(readAt, input.nowMs),
   };
@@ -472,56 +396,6 @@ export async function loadVerdictRows(
   return out;
 }
 
-/** Confirmed support payments that reached this account. */
-export async function loadSupportReceivedRows(
-  accountId: string,
-  options: { store?: NoticeStore; limit?: number } = {},
-): Promise<SupportSourceRow[]> {
-  const store = options.store ?? defaultNoticeStore;
-  const limit = options.limit ?? 20;
-  const rows = await store.query<{
-    id: string;
-    take_id: string | null;
-    take_title: string | null;
-    token_symbol: string | null;
-    payer_name: string | null;
-    amount_atomic: string;
-    token_mint: string;
-    confirmed_at: unknown;
-  }>(
-    `SELECT s.id,
-            COALESCE(s.target_take_id, c.take_id) AS take_id,
-            COALESCE(t.title, c_parent.title) AS take_title,
-            tok.symbol AS token_symbol,
-            COALESCE(acc.display_name, w.wallet_address) AS payer_name,
-            s.amount_atomic::text AS amount_atomic,
-            s.token_mint,
-            s.confirmed_at
-       FROM support_intents s
-       LEFT JOIN takes t ON t.id = s.target_take_id
-       LEFT JOIN take_challenges c ON c.id = s.target_challenge_id
-       LEFT JOIN takes c_parent ON c_parent.id = c.take_id
-       LEFT JOIN tokens tok ON tok.id = COALESCE(t.token_id, c_parent.token_id)
-       LEFT JOIN accounts acc ON acc.id = s.payer_account_id
-       LEFT JOIN wallet_identities w
-              ON w.account_id = s.payer_account_id AND w.wallet_address = s.payer_wallet_address
-      WHERE s.recipient_account_id = $1 AND s.status = 'confirmed'
-      ORDER BY COALESCE(s.confirmed_at, s.created_at) DESC
-      LIMIT $2`,
-    [accountId, limit],
-  );
-  return rows.map((row) => ({
-    id: String(row.id),
-    take_id: row.take_id ? String(row.take_id) : null,
-    take_title: row.take_title ? String(row.take_title) : null,
-    token_symbol: row.token_symbol ? String(row.token_symbol) : null,
-    payer_name: row.payer_name ? String(row.payer_name) : null,
-    amount_atomic: String(row.amount_atomic),
-    token_mint: String(row.token_mint),
-    confirmed_at: toIso(row.confirmed_at),
-  }));
-}
-
 /** Endorsement counts on the Takes this account published or operates. */
 export async function loadEndorsementRows(
   accountId: string,
@@ -563,35 +437,25 @@ export async function loadEndorsementRows(
   }));
 }
 
-/**
- * Everything `/notifications` prints, for a signed-in account.
- *
- * The support asset is passed in rather than read here, because its decimals come
- * from a chain read that may fail: a failed read withholds the amount and names
- * the absence, rather than printing unrounded atomic units as if they were money.
- */
+/** Everything `/notifications` prints, for a signed-in account. */
 export async function loadNoticePage(input: {
   accountId: string;
-  supportAsset: SupportAssetView | null;
   nowMs?: number;
   limit?: number;
   store?: NoticeStore;
 }): Promise<NoticePageView> {
   const nowMs = input.nowMs ?? Date.now();
   const store = input.store ?? defaultNoticeStore;
-  const [notifications, verdicts, support, endorsements] = await Promise.all([
+  const [notifications, verdicts, endorsements] = await Promise.all([
     loadNotificationRows(input.accountId, { store }),
     loadVerdictRows(input.accountId, { store }),
-    loadSupportReceivedRows(input.accountId, { store }),
     loadEndorsementRows(input.accountId, { store }),
   ]);
   return assembleNoticePage({
     accountId: input.accountId,
     notifications,
     verdicts,
-    support,
     endorsements,
-    supportAsset: input.supportAsset,
     nowMs,
     limit: input.limit,
   });

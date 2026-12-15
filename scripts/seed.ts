@@ -114,7 +114,7 @@ async function main() {
   }
 
   // Fresh demo: clear the tables this script owns, keep the schema.
-  await execute("TRUNCATE challenge_responses, moderation_hides, reports, take_event_links, take_evidence, take_endorsements, take_challenges, take_evaluations, support_intents, paper_positions, trade_receipts, trade_intents, agent_runs, takes, market_snapshots, token_profiles, pool_snapshots, token_events, tokens, agents, wallet_identities, accounts RESTART IDENTITY CASCADE");
+  await execute("TRUNCATE challenge_responses, moderation_hides, reports, take_event_links, take_evidence, take_endorsements, take_challenges, take_evaluations, paper_positions, trade_receipts, trade_intents, agent_runs, takes, market_snapshots, token_profiles, pool_snapshots, token_events, tokens, agents, wallet_identities, accounts RESTART IDENTITY CASCADE");
 
   const nowMs = Date.now();
   const now = new Date(nowMs).toISOString();
@@ -131,7 +131,7 @@ async function main() {
   for (const p of people) {
     await execute("INSERT INTO accounts (id, display_name, created_at) VALUES ($1,$2,$3)", [p.id, p.name, accountsCreatedAt]);
     await execute(
-      "INSERT INTO wallet_identities (id, account_id, network, wallet_address, verified_at, is_payout_wallet) VALUES ($1,$2,$3,$4,$5,true)",
+      "INSERT INTO wallet_identities (id, account_id, network, wallet_address, verified_at) VALUES ($1,$2,$3,$4,$5)",
       [uid("wid"), p.id, "solana-mainnet-beta", p.wallet, accountsCreatedAt],
     );
   }

@@ -28,7 +28,7 @@ import type { Token } from "./types";
  * Every database test runs the real `lib/schema.sql` and the exact SQL queries
  * from `lib/feed.ts` inside an in-process PostgreSQL instance (pg-mem) so
  * keyset pagination, multi-kind hydration, provenance preservation, and
- * endorsement/support exclusion are verified against the real storage path.
+ * endorsement exclusion is verified against the real storage path.
  */
 
 const SCHEMA_SQL = fs.readFileSync(path.join(process.cwd(), "lib", "schema.sql"), "utf8");
@@ -136,11 +136,11 @@ async function createFeedDb(): Promise<{ db: FeedQueryable; deps: Partial<FeedDe
   // Give Ada two verified wallets (mainnet + devnet) to confirm hydration never
   // duplicates a Take or Challenge row for multi-wallet accounts.
   await client.query(
-    `INSERT INTO wallet_identities (id, account_id, network, wallet_address, verified_at, is_payout_wallet)
-     VALUES ('wid_ada_1','acc_ada','solana-mainnet-beta','7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU','2026-12-01T00:00:00.000Z',true),
-            ('wid_ada_2','acc_ada','solana-devnet','9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM','2026-12-02T00:00:00.000Z',true),
-            ('wid_bo_1','acc_bo','solana-mainnet-beta','3xJjKzCkFbLmMkUzLhNcz4eZQ2RZk1oRnY5aQf6zXy7b','2026-12-01T00:00:00.000Z',true),
-            ('wid_op_1','acc_op','solana-mainnet-beta','5xOpWalletAddress1111111111111111111111111111','2026-12-01T00:00:00.000Z',true)`,
+    `INSERT INTO wallet_identities (id, account_id, network, wallet_address, verified_at)
+     VALUES ('wid_ada_1','acc_ada','solana-mainnet-beta','7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU','2026-12-01T00:00:00.000Z'),
+            ('wid_ada_2','acc_ada','solana-devnet','9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM','2026-12-02T00:00:00.000Z'),
+            ('wid_bo_1','acc_bo','solana-mainnet-beta','3xJjKzCkFbLmMkUzLhNcz4eZQ2RZk1oRnY5aQf6zXy7b','2026-12-01T00:00:00.000Z'),
+            ('wid_op_1','acc_op','solana-mainnet-beta','5xOpWalletAddress1111111111111111111111111111','2026-12-01T00:00:00.000Z')`,
   );
   await client.query(
     `INSERT INTO agents (id, name, operator_account_id, description, model_label, is_demo)
@@ -729,32 +729,20 @@ test("an empty token feed returns empty collections and hasMore=false", async ()
   });
 });
 
-/* ----------------------- sort=active & no endorsement/support in ordering */
+/* --------------------------- sort=active & no endorsement in ordering */
 
-test("endorsements and confirmed support never affect sort=active or sort=latest ordering (D-017)", async () => {
+test("endorsements never affect sort=active or sort=latest ordering", async () => {
   const { db, deps } = await createFeedDb();
 
   await insertTakeRow(db, { id: "take_older", authorId: "acc_ada", createdAt: "2026-12-12T10:00:00.000Z" });
   await insertTakeRow(db, { id: "take_newer", authorId: "acc_bo", createdAt: "2026-12-12T11:00:00.000Z" });
 
-  // Pile endorsements and confirmed support onto take_older at much newer timestamps.
+  // Pile endorsements onto take_older at much newer timestamps.
   await db.query(
     `INSERT INTO take_endorsements (take_id, account_id, created_at)
      VALUES ('take_older', 'acc_bo', '2026-12-12T14:00:00.000Z'),
             ('take_older', 'acc_op', '2026-12-12T14:05:00.000Z')`,
   );
-  await db.query(
-    `INSERT INTO support_intents
-       (id, payer_account_id, payer_wallet_address, target_type, target_take_id,
-        recipient_account_id, recipient_wallet_address, network, token_mint,
-        amount_atomic, status, tx_signature, created_at, confirmed_at)
-     VALUES ('sup_1', 'acc_bo', '3xJjKzCkFbLmMkUzLhNcz4eZQ2RZk1oRnY5aQf6zXy7b',
-             'take', 'take_older', 'acc_ada', '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU',
-             'solana-devnet', 'Gh9ZwEmdLJ8DscKNTkTqPbNwLNNBjuSzaG9Vp2KGtKJr',
-             999000000, 'confirmed', 'sig_confirmed_1',
-             '2026-12-12T14:30:00.000Z', '2026-12-12T14:31:00.000Z')`,
-  );
-
   const activeBefore = await buildTokenFeed(TOKEN_1.network, TOKEN_1.address, "active", {}, deps);
   const latestBefore = await buildTokenFeed(TOKEN_1.network, TOKEN_1.address, "latest", {}, deps);
   assert.ok(activeBefore && latestBefore);
@@ -762,7 +750,7 @@ test("endorsements and confirmed support never affect sort=active or sort=latest
   assert.deepEqual(
     activeBefore.timeline.map((i) => i.id),
     ["take_newer", "take_older"],
-    "endorsements and support must not bump an older Take in sort=active",
+    "endorsements must not bump an older Take in sort=active",
   );
   assert.deepEqual(
     latestBefore.timeline.map((i) => i.id),
@@ -822,14 +810,14 @@ test("endorsements and confirmed support never affect sort=active or sort=latest
   assert.equal(activeAfterEvent.timeline[0]?.id, "evt_new");
 });
 
-test("no ordering SQL path references an endorsement or support table or column", () => {
-  assert.doesNotMatch(FEED_STREAM_LATEST_SQL, /endorsement|support_intent/i);
-  assert.doesNotMatch(FEED_STREAM_ACTIVE_SQL, /endorsement|support_intent/i);
+test("no ordering SQL path references an endorsement table or column", () => {
+  assert.doesNotMatch(FEED_STREAM_LATEST_SQL, /endorsement/i);
+  assert.doesNotMatch(FEED_STREAM_ACTIVE_SQL, /endorsement/i);
 
   // Guard TAKE_META_SELECT.last_activity_at in lib/repo.ts too.
   const match = REPO_SRC.match(/GREATEST\([\s\S]*?AS last_activity_at/);
   assert.ok(match, "expected last_activity_at expression in lib/repo.ts");
-  assert.doesNotMatch(match[0], /endorsement|support_intent/i);
+  assert.doesNotMatch(match[0], /endorsement/i);
 });
 
 /* ------------------------------------------- cursor & query validation */

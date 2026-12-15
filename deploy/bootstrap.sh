@@ -104,8 +104,6 @@ else
     echo "SOLANA_NETWORK=solana-devnet"
     echo "SOLANA_RPC_URL=https://api.devnet.solana.com"
     echo "TAKE_ATTESTATION_PROGRAM_ID=GQrGbfY4NYq5xotkrzpm3N5HfkhqoTn2wht3feTTU8KJ"
-    echo "SUPPORT_TOKEN_MINT=4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"
-    echo "SUPPORT_TOKEN_SYMBOL=USDC"
   } > "$ENV_FILE"
   chown "$DEPLOY_USER:$DEPLOY_USER" "$ENV_FILE"
   chmod 0600 "$ENV_FILE"

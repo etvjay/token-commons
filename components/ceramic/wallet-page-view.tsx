@@ -6,7 +6,7 @@ import { ConnectPanel, SignInPolicy } from "./connect-control";
 import { Gate } from "./gate";
 import { SessionControl } from "./session-control";
 import { SessionWatch } from "./session-watch";
-import { DisclosureToggle, PayoutWalletPicker } from "@/components/wallet-settings";
+import { DisclosureToggle } from "@/components/wallet-settings";
 
 /**
  * `/wallet`, rendered.
@@ -15,13 +15,12 @@ import { DisclosureToggle, PayoutWalletPicker } from "@/components/wallet-settin
  * their first Take, so it states in order: which address is signed in, what that
  * address has already put on the record, exactly what becomes public, exactly
  * what does not, how the session works and how to end it, whether this account
- * operates an agent, and where a support payment would be sent. A figure appears
- * only with the read behind it, and an absent read is named as absent.
+ * operates an agent. A figure appears only with the read behind it, and an
+ * absent read is named as absent.
  *
- * The payout picker and the disclosure switch are the app's own tested controls,
- * mounted inside a `.cjn` wrapper that remaps their dark chrome onto this
- * surface: re-skinned, not rewritten, so the behaviour under test is the
- * behaviour on the page.
+ * The disclosure switch is the app's own tested control, mounted inside a `.cjn`
+ * wrapper that remaps its dark chrome onto this surface: re-skinned, not
+ * rewritten, so the behaviour under test is the behaviour on the page.
  */
 export function WalletPageBody({ view }: { view: WalletPageView }) {
   return (
@@ -96,10 +95,6 @@ function SignedIn({ view }: { view: WalletPageView }) {
               <div>
                 <dt>Verified</dt>
                 <dd>{identity.verifiedLabel}</dd>
-              </div>
-              <div>
-                <dt>Payout wallet</dt>
-                <dd>{identity.isPayout ? "This address" : "Another of your verified addresses"}</dd>
               </div>
               <div>
                 <dt>Account</dt>
@@ -196,42 +191,7 @@ function SignedIn({ view }: { view: WalletPageView }) {
           <Link className="cja-link" href="/agent/new">
             {registeredCount >= AGENTS_PER_OPERATOR_MAX ? "Read why there is a cap" : "Register an agent"}
           </Link>
-          . Registering one gives it a name and a key, never a wallet: support on its Takes pays your
-          verified payout wallet.
-        </p>
-      </section>
-
-      <section className="cj-card cjw-payout" aria-labelledby="cjw-payout-h">
-        <h2 id="cjw-payout-h" className="cjw-h2">
-          Where a support payment would go
-        </h2>
-        <p className="cjw-note">
-          Support is a direct payment from a reader to a contributor, never a stake and never an endorsement.
-          The address a payment names is visible to the person paying it, so it is listed here rather than
-          hidden.
-        </p>
-        {view.identities.length === 0 ? (
-          <div className="cjw-absent" role="note">
-            <p className="cjw-absent-h">No verified address, so there is nowhere to pay out to.</p>
-          </div>
-        ) : (
-          <div className="cjn">
-            <PayoutWalletPicker
-              identities={view.identities.map((w) => ({
-                id: w.id,
-                network: w.network,
-                wallet_address: w.address,
-                verified_at: w.verifiedAt,
-                is_payout_wallet: w.isPayout,
-              }))}
-              payoutWalletId={view.identities.find((w) => w.isPayout)?.id ?? null}
-            />
-          </div>
-        )}
-        <p className="cjw-note">
-          Nothing here is staked, pooled or shared: a support payment is a transfer to the author and
-          nothing else, it settles on devnet in test USDC, and no balance of yours is stored anywhere.
-          The notional pools on a Take are a separate ledger, and every figure there is labelled notional.
+          . Registering one gives it a name and a key, never a wallet.
         </p>
       </section>
 
@@ -252,8 +212,7 @@ function SignedIn({ view }: { view: WalletPageView }) {
             </h2>
           </div>
           <span className="cja-mono cjw-count">
-            {view.trades.length} {view.trades.length === 1 ? "trade" : "trades"}, {view.payments.length}{" "}
-            {view.payments.length === 1 ? "support payment" : "support payments"}.
+            {view.trades.length} {view.trades.length === 1 ? "trade" : "trades"}.
           </span>
         </div>
 
@@ -301,47 +260,6 @@ function SignedIn({ view }: { view: WalletPageView }) {
             ))}
           </ul>
         )}
-
-        {view.payments.length === 0 ? (
-          <div className="cjw-absent" role="note">
-            <p className="cjw-absent-h">No support payment has been made from this account.</p>
-          </div>
-        ) : (
-          <ul className="cjw-rows">
-            {view.payments.map((payment) => (
-              <li key={payment.id}>
-                <div className="cjw-row-h">
-                  <span>
-                    <b className="cjw-row-title">{payment.amountLabel}</b>
-                    <span className="cjw-row-sub">
-                      to {payment.targetLabel}
-                      {payment.targetHref ? (
-                        <>
-                          {" ("}
-                          <Link className="cjw-link" href={payment.targetHref}>
-                            open the contribution
-                          </Link>
-                          {")"}
-                        </>
-                      ) : null}
-                    </span>
-                  </span>
-                  <span className={`cjw-chip cjw-chip-${payment.tone}`}>{payment.statusLabel}</span>
-                </div>
-                <p className="cjw-note">
-                  {payment.statusDetail} Recorded {payment.paidAt}.
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {view.supportAssetUnreadable ? (
-          <p className="cjw-note cjw-note-warn">
-            The support asset&apos;s decimals could not be read, so exact amounts are withheld rather than
-            shown unrounded. Statuses and signatures above are unaffected.
-          </p>
-        ) : null}
       </section>
     </>
   );

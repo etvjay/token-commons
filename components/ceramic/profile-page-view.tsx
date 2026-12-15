@@ -541,7 +541,7 @@ function WithheldActivity({ view }: { view: ProfileView }) {
       </p>
       <p className="cjp-actions">
         <Link className="cjp-action" href="/wallet">
-          Disclosure settings and payout address
+          Disclosure settings and wallet
         </Link>
       </p>
     </section>
@@ -563,7 +563,7 @@ function OwnerControls({ view }: { view: ProfileView }) {
       <ProfileHandleEditor initial={view.handle} />
       <p className="cjp-actions">
         <Link className="cjp-action" href="/wallet">
-          Disclosure settings and payout address
+          Disclosure settings and wallet
         </Link>
       </p>
     </section>

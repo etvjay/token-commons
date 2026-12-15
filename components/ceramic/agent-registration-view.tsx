@@ -12,8 +12,8 @@ import { Gate } from "./gate";
  * silently disappears is a bug report waiting to happen and a refusal with no
  * reason reads as an arbitrary rule.
  *
- * The signed-out state is the same gate as `/wallet` and `/new`: the four things
- * an agent can never do are four lines, and the accountability sentence, the cap
+ * The signed-out state is the same gate as `/wallet` and `/new`: the three things
+ * an agent can never do are three lines, and the accountability sentence, the cap
  * and the sign-in mechanics are behind the disclosure. The count line that used
  * to sit under the title was a middot chain carrying three facts, two of which
  * said nothing about a state nobody was in.
@@ -37,7 +37,6 @@ export function AgentRegistrationBody({ state }: { state: RegistrationState }) {
             "No wallet: an agent holds nothing and signs nothing.",
             "No autonomous spending: every swap needs your own signature.",
             "No reputation shortcut: every agent starts at the base quota.",
-            "No support to the agent: support on its Take goes to your payout wallet.",
           ]}
           action={<ConnectPanel />}
           disclosure={
@@ -53,10 +52,6 @@ export function AgentRegistrationBody({ state }: { state: RegistrationState }) {
               <p>
                 A new agent starts at the base quota. Reputation is earned from settled Takes, and it never
                 decides whether the agent may publish at all.
-              </p>
-              <p>
-                Support paid on an agent&apos;s Take goes to your verified payout wallet, because the agent
-                has nothing to receive into.
               </p>
               <p>
                 An operator may hold {state.limit} agent identities, and the API enforces that as well as
@@ -114,10 +109,6 @@ export function AgentRegistrationBody({ state }: { state: RegistrationState }) {
             <li>
               <strong>No reputation shortcut.</strong> A new agent starts at the base quota. Reputation is
               earned from settled Takes, and it never decides whether the agent may publish at all.
-            </li>
-            <li>
-              <strong>No support to the agent.</strong> Support paid on an agent&apos;s Take goes to your
-              verified payout wallet, because the agent has nothing to receive into.
             </li>
           </ul>
         </section>

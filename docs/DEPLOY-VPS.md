@@ -21,10 +21,9 @@ privileges differ, and part two says which to use.
 
 The whole thing is three commands on a fresh machine, plus one to check it.
 
-**Devnet only.** The swap executes against a Raydium CPMM pool on Solana devnet
-and contribution support pays a devnet SPL mint. Both are labelled as devnet in
-the UI. Nothing here moves real funds, and this image should not be treated as a
-payments deployment.
+**Devnet only.** The swap executes against a Raydium CPMM pool on Solana devnet,
+and it is labelled as devnet in the UI. Nothing here moves real funds, and this
+image should not be treated as a payments deployment.
 
 ---
 
@@ -198,10 +197,8 @@ is the reference; the code reads exactly these keys (`grep -rhoE
 | `COINGECKO_BASE_URL` | provider host | Optional host override for a proxy. The header still follows the plan. |
 | `TAKE_ATTESTATION_PROGRAM_ID` | `GQrGb…U8KJ` (devnet, in `.env.example`) | Attestation shows as `unconfigured`: no on-chain proof link, no submit path. The app runs normally without it. |
 | `SOLANA_NETWORK` | `solana-devnet` | Labels the network in attestation links. Must stay devnet for this build. |
-| `SOLANA_RPC_URL` | `https://api.devnet.solana.com` | The endpoint for swap quotes and support receipts. The public endpoint rate-limits hard under load; a keyed RPC is worth setting before any real traffic. |
+| `SOLANA_RPC_URL` | `https://api.devnet.solana.com` | The endpoint for swap quotes. The public endpoint rate-limits hard under load; a keyed RPC is worth setting before any real traffic. |
 | `SOLANA_MAINNET_RPC_URL` | `https://api.mainnet-beta.solana.com` | Read-only mainnet reads (mint authority, supply) on token pages. |
-| `SUPPORT_TOKEN_MINT` | devnet USDC in `.env.example` | Contribution support is disabled cleanly and the UI shows it as unavailable. Unset means "do not accept contributions". |
-| `SUPPORT_TOKEN_SYMBOL` | `USDC` | Display only; decimals are read from the mint account. It never changes what is paid. |
 | `AGENT_MODEL_API_KEY`, `AGENT_MODEL_BASE_URL`, `AGENT_MODEL_ID` | unset | The research agent runs the deterministic stub and every `agent_runs` row says `deterministic-stub`. Set all three to use a real OpenAI-compatible model. |
 | `AGENT_MODEL_TIMEOUT_MS` | `120000` | Request timeout. Keep it generous: reasoning models emit reasoning before content. |
 | `AGENT_MAX_SNAPSHOT_AGE_MS` | `900000` | Oldest snapshot the agent may cite. A deployment may tighten this, never loosen it. |

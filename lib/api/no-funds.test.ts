@@ -13,8 +13,8 @@ import { test } from "node:test";
  * The test walks every route file under `app/api/v1`, collects the ones that export a
  * state-changing handler (POST / PUT / PATCH), follows their imports transitively
  * through the repository's own modules, and fails if anything reachable from a keyed
- * write can build a transaction, submit one, request a payout, or touch a signing
- * helper.
+ * write can build a transaction, submit one, change a wallet setting, or touch a
+ * signing helper.
  *
  * It also refuses to pass vacuously: if the walk finds no write routes at all, the test
  * fails, because a green result with nothing to check would be a false assurance.
@@ -29,18 +29,14 @@ const FORBIDDEN = [
   "trades/build",
   "trades/submit",
   "trades/quote",
-  "wallet/payout",
   "wallet/disclosure",
-  "contributions",
   "paper-positions",
   "lib/devnet-swap",
-  "lib/support-chain",
   "lib/rpc",
   "lib/wallet-client",
   "lib/agent/run",
   "app/api/trades",
   "app/api/wallet",
-  "app/api/contributions",
 ];
 
 /** Identifiers that only appear in code that can move value. */

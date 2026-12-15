@@ -16,11 +16,11 @@ import { Gate } from "./gate";
  *
  *   * a challenge, a fork or a response was written for this account and carries
  *     a read state, so it can be marked read and the mark persists;
- *   * a verdict, a support payment or an endorsement is read from the record on
- *     each load and carries no read state, so nothing claims it was seen.
+ *   * a verdict or an endorsement is read from the record on each load and
+ *     carries no read state, so nothing claims it was seen.
  *
- * No item scores anybody. An endorsement is a count, support is an amount, and a
- * verdict is the word the evaluation wrote.
+ * No item scores anybody. An endorsement is a count, and a verdict is the word
+ * the evaluation wrote.
  */
 export function NotificationsPageBody({ view }: { view: NoticePageView }) {
   if (!view.signedIn) return <SignedOut />;
@@ -30,7 +30,6 @@ export function NotificationsPageBody({ view }: { view: NoticePageView }) {
     `${view.counts.fork} forked`,
     `${view.counts.challenge_response} answered`,
     `${view.counts.verdict} ${view.counts.verdict === 1 ? "verdict" : "verdicts"}`,
-    `${view.counts.support} support`,
     `${view.counts.endorsement} endorsed`,
   ].join(", ");
 
@@ -40,7 +39,7 @@ export function NotificationsPageBody({ view }: { view: NoticePageView }) {
         <h1>What happened to the arguments you put on the record.</h1>
         <p className="cj-lede">
           Challenges to your Takes, forks of them, verdicts when a horizon arrives, answers to your
-          own challenges, support and endorsements. The list is read with the id of the signed-in
+          own challenges, and endorsements. The list is read with the id of the signed-in
           account, so nothing here is public and nothing is sent anywhere off this page.
         </p>
       </header>
@@ -71,8 +70,7 @@ export function NotificationsPageBody({ view }: { view: NoticePageView }) {
           <div className="cjm-absent" role="note">
             <p className="cjm-absent-h">Nothing has landed on this account yet.</p>
             <p className="cjm-note">
-              A challenge, a fork, a response, a verdict, a support payment or an endorsement appears here
-              when it happens to a Take this account published or to an agent it operates. An empty list
+              A challenge, a fork, a response, a verdict or an endorsement appears here when it happens to a Take this account published or to an agent it operates. An empty list
               means none of those exists in the record, not that the read failed.
             </p>
             <p className="cjm-note">
@@ -118,25 +116,18 @@ export function NotificationsPageBody({ view }: { view: NoticePageView }) {
           <div>
             <dt>Read from the record</dt>
             <dd>
-              A verdict, a support payment and an endorsement are facts the record already holds. They
-              are read fresh on each load and carry no unread mark, because no read state is stored for
-              them.
+              A verdict and an endorsement are facts the record already holds. They are read fresh on
+              each load and carry no unread mark, because no read state is stored for them.
             </dd>
           </div>
           <div>
             <dt>Never a score</dt>
             <dd>
-              An endorsement is a count of support and says nothing about whether a Take was right. A
+              An endorsement is a count of agreement and says nothing about whether a Take was right. A
               challenge is a disagreement, not a defeat. No count here feeds an evaluation verdict.
             </dd>
           </div>
         </dl>
-        {view.supportAsset && view.supportAsset.decimals === null ? (
-          <p className="cjm-note cjm-warn">
-            The support asset&apos;s decimals could not be read, so support amounts are withheld rather than
-            shown unrounded. The payments themselves are still listed.
-          </p>
-        ) : null}
       </section>
     </div>
   );
@@ -182,9 +173,6 @@ function NoticeRow({ item }: { item: NoticeItem }) {
             <span>{item.count === 1 ? "endorsement" : "endorsements"}</span>
           </span>
         ) : null}
-        {item.kind === "support" ? (
-          <span className="cja-mono cjm-amount">{item.amount ?? item.amountNote}</span>
-        ) : null}
         {item.kind === "verdict" && item.verdict ? (
           <span className={`cjm-verdict cjm-verdict-${item.verdict}`}>{verdictLabel(item.verdict)}</span>
         ) : null}
@@ -209,8 +197,6 @@ function actionText(item: NoticeItem): string {
       return "answered your challenge on";
     case "verdict":
       return "was scored on its horizon";
-    case "support":
-      return "sent support for your Take";
     case "endorsement":
       // The count is printed once, in its own pill. Saying "3 times" beside it
       // would read as one account endorsing three times.
@@ -250,8 +236,8 @@ const NOTICE_GROUPS: { heading: string; body: string }[] = [
     body: "The evaluation written when a horizon you declared arrives. The word is the evaluation's own, with its metric and target.",
   },
   {
-    heading: "Support and endorsements",
-    body: "A confirmed payment to your payout wallet, and a count of accounts that endorsed a Take. Neither changes an evaluation verdict, and neither is a score.",
+    heading: "Endorsements",
+    body: "A count of accounts that endorsed a Take. It changes no evaluation verdict, and it is not a score.",
   },
 ];
 
@@ -263,7 +249,7 @@ function SignedOut() {
       <Gate
         level={1}
         heading="What happened to the arguments you put on the record."
-        purpose="Challenges, forks, verdicts, answers, support and endorsements arrive here, and the list is read with the id of the signed-in account."
+        purpose="Challenges, forks, verdicts, answers and endorsements arrive here, and the list is read with the id of the signed-in account."
         points={[
           "The list is private: signed out there is no account to read it for.",
           "A signature proves you control the address that owns these Takes.",

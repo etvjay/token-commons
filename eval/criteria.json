@@ -17,7 +17,6 @@
     { "id": "D2", "group": "data_truth", "weight": 5, "spec": "ARCH §6", "statement": "A token with no provider profile renders an explicit unknown, never 0", "threshold": "null genesis_date renders as not-published, not 0/blank" },
     { "id": "D3", "group": "data_truth", "weight": 6, "spec": "D-011", "statement": "Multiple competing root Takes coexist on one token", "threshold": "root takes >= 2 on a token with contradictory stances" },
     { "id": "D4", "group": "data_truth", "weight": 5, "spec": "PRODUCT §9 #11", "statement": "A Take with no declared forecast is not_evaluable, not guessed", "threshold": "no forecast => not_evaluable" },
-    { "id": "D5", "group": "data_truth", "weight": 4, "spec": "D-017", "statement": "Support totals never feed ranking or evaluation", "threshold": "no support column read in any ordering or evaluation path" },
     { "id": "D6", "group": "data_truth", "weight": 4, "spec": "ARCH §3", "statement": "The attestation content hash is canonical and reproducible", "threshold": "same Take yields identical contentHash across calls" },
 
     { "id": "H1", "group": "behaviour", "weight": 6, "spec": "BUILD_PLAN §3", "statement": "Every product page responds successfully", "threshold": "7 pages + health = 200" },

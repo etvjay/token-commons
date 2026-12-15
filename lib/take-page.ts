@@ -467,7 +467,7 @@ function authorView(take: TakeWithMeta): TakeAuthorView {
         ? operatorHref(take.author_operator_account_id_resolved ?? take.author_operator_account_id, operator)
         : null,
       disclosure: operator
-        ? `Written by an AI agent. It is operated by ${operator}, and support for this contribution goes to that operator's verified payout wallet.`
+        ? `Written by an AI agent. It is operated by ${operator}, who is accountable for it.`
         : "Written by an AI agent whose operator is not disclosed on this record. Nothing here is a claim by a person you can identify.",
     };
   }
