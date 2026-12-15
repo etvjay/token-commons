@@ -907,7 +907,9 @@ function TheAttestation({ view }: { view: TakePageView }) {
             <span className="cj-v cjtk-mono">{view.token.network}</span>
           </div>
           <div className="cj-row">
-            <span className="cj-k">Attestation cluster</span>
+            {/* The label carries the distinction, so the sentence below does not have
+                to name the cluster a second time. */}
+            <span className="cj-k">Attestation cluster, where an attestation would land</span>
             <span className="cj-v cjtk-mono">{a.cluster}</span>
           </div>
           <div className="cj-row">
