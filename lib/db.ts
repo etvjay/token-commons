@@ -58,6 +58,82 @@ function schemaSql(): string {
 }
 
 /**
+ * The migrations directory, or null when this build does not carry one.
+ *
+ * `lib/schema.sql` holds the tables every environment has had since the first
+ * commit, and it is loaded into pg-mem by the unit suite, so it can only ever
+ * contain SQL that pg-mem understands. Statements that need a real PostgreSQL
+ * feature (full text search's `tsvector`, for instance) live here instead, and
+ * `ensureSchema` applies them once per database.
+ */
+function migrationsDir(): string | null {
+  const candidates = [
+    path.join(process.cwd(), "lib", "migrations"),
+    path.join(process.cwd(), "token-commons", "lib", "migrations"),
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p) && fs.statSync(p).isDirectory()) return p;
+  }
+  return null;
+}
+
+/**
+ * Apply every migration file once, in filename order, under an advisory lock.
+ *
+ * Three properties matter more than speed here:
+ *
+ *   - **Safe on an existing database.** Each file is additive and idempotent, and
+ *     a generated column backfills from the rows already stored, so the first boot
+ *     after a deploy indexes everything that exists without a manual step.
+ *   - **Once.** The filename is recorded in `schema_migrations` in the same
+ *     transaction as the statements, so a crash mid-migration leaves neither the
+ *     rows nor the claim that it ran.
+ *   - **One runner at a time.** `pg_advisory_xact_lock` is held for the whole
+ *     transaction, so two instances booting together run the migration once
+ *     rather than racing on the same `ALTER TABLE`.
+ */
+const MIGRATION_LOCK_ID = 4_712_991_331;
+
+async function applyMigrations(client: PoolClient): Promise<void> {
+  const dir = migrationsDir();
+  if (!dir) return;
+  const files = fs
+    .readdirSync(/*turbopackIgnore: true*/ dir)
+    .filter((name) => name.endsWith(".sql"))
+    .sort();
+  if (files.length === 0) return;
+
+  await client.query("BEGIN");
+  try {
+    await client.query("SELECT pg_advisory_xact_lock($1)", [MIGRATION_LOCK_ID]);
+    await client.query(
+      `CREATE TABLE IF NOT EXISTS schema_migrations (
+         name       text PRIMARY KEY,
+         applied_at timestamptz NOT NULL DEFAULT now()
+       )`,
+    );
+    const applied = new Set(
+      (
+        await client.query<{ name: string }>("SELECT name FROM schema_migrations")
+      ).rows.map((row) => row.name),
+    );
+    for (const name of files) {
+      if (applied.has(name)) continue;
+      const sql = fs.readFileSync(/*turbopackIgnore: true*/ path.join(dir, name), "utf8");
+      await client.query(sql);
+      await client.query(
+        "INSERT INTO schema_migrations (name) VALUES ($1) ON CONFLICT (name) DO NOTHING",
+        [name],
+      );
+    }
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  }
+}
+
+/**
  * Apply the schema once per process.
  *
  * Every statement is `CREATE ... IF NOT EXISTS`, so this is safe to run on an
@@ -70,6 +146,7 @@ async function ensureSchema(): Promise<void> {
       const client = await pool().connect();
       try {
         await client.query(sql);
+        await applyMigrations(client);
       } finally {
         client.release();
       }
