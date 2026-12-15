@@ -187,6 +187,23 @@ the `status = 'pending'` guard on the UPDATE all stay in `lib/pool-ledger.ts`; t
 when to call it. It prints what it opened, settled, refunded, skipped and is still waiting for, with
 counts, and a second identical run in the same minute writes nothing and says `No changes`.
 
+**The rake has a destination (#76).** `pool_settlements.rake_amount` recorded how much was raked but
+not where it went, and the pool panel printed it as "withheld" — which a reader cannot tell apart from
+lost. A settlement now writes an entry to `ledger_postings`: the pot is debited once, and the payouts,
+the refunds and the 20% rake are credited. The rake is credited to `vault:commons`, a registered row in
+`ledger_accounts` labelled *Commons vault*, so it is an ordinary ledger account and the entry sums to
+zero — nothing appears at the vault that did not leave the pool.
+
+That entry is written in the same transaction that flips the settlement off `pending`, and only when
+the flip actually happened, so a second settle attempt or a re-run of the sweep credits nothing.
+`uniq_ledger_posting_line` refuses a second line for the same settlement even if a writer tried. A
+refund writes no vault line at all, because it takes no rake. `/vault` reads the balance from those
+postings, with the settlements that contributed and the ledger-wide total that must be zero.
+
+The vault is a ledger destination and nothing else: no payouts from it, no yield, no backstop, and no
+copy claiming it backs a stake. `lib/vault.ts` only reads — there is no writer there and no route that
+could spend from it.
+
 Both steps are notional end to end: a deposit is a row, a payout is a number in a `jsonb` column, and
 neither command can reach a chain, a wallet or a signing helper (`lib/api/no-funds.test.ts` asserts
 that structurally).
