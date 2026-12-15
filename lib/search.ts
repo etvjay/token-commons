@@ -119,7 +119,7 @@ export async function searchTokens(q: string): Promise<TokenSearchPayload> {
       source: "CoinGecko coin list",
       error:
         err instanceof Error && err.message.includes("429")
-          ? "CoinGecko is rate-limiting external search — registry matches only"
+          ? "CoinGecko is rate-limiting external search: registry matches only"
           : err instanceof Error
             ? err.message.slice(0, 140)
             : String(err),
@@ -151,7 +151,7 @@ export async function searchTokens(q: string): Promise<TokenSearchPayload> {
         source: "CoinGecko search",
         error:
           err instanceof Error && err.message.includes("429")
-            ? "CoinGecko ranked search is rate-limited — using the cached Solana index"
+            ? "CoinGecko ranked search is rate-limited: using the cached Solana index"
             : err instanceof Error
               ? err.message.slice(0, 140)
               : String(err),

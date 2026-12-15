@@ -1,14 +1,14 @@
 import type { LandingTake } from "@/lib/landing";
 
 /**
- * Dossier — the record card.
+ * Dossier: the record card.
  *
  * Anatomy from `card-system.html` B3: label + serif title + status tag → four
  * key–value rows on hairlines → a hash well (inset surface, 1px border, inner top
  * shadow).
  *
  * What it holds is a real Take's immutable fields and the SHA-256 of its
- * canonical payload — the digest a reader can recompute through
+ * canonical payload, the digest a reader can recompute through
  * `/api/takes/<id>/attestation` without trusting the server that served this
  * page. There is no *verified* badge: nothing here has been broadcast to a chain,
  * and the card would be lying if it implied otherwise. When no Take could be
@@ -41,7 +41,7 @@ export function DossierCard({
         </div>
         <p style={{ marginTop: 16, fontSize: 13, lineHeight: 1.6, color: "var(--ink-2)" }}>
           The record card prints the digest of a published Take. With none readable in the database,
-          there is no digest to show — this is the absence, not a placeholder.
+          there is no digest to show: this is the absence, not a placeholder.
         </p>
       </article>
     );

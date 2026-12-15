@@ -1,5 +1,6 @@
 import type { LandingBasis, LandingQuote, LandingTake } from "@/lib/landing";
 import { amountLabel } from "@/lib/landing";
+import { NOTIONAL_LABEL } from "@/lib/pool-view";
 import type { SeriesPoint } from "@/lib/ceramic-chart";
 import { Spark } from "./spark";
 
@@ -9,7 +10,7 @@ import { Spark } from "./spark";
  *
  * Every tile is a stored quote, every row is a published Take, and the open count
  * is the real count of open root Takes. The floating objects carry the same
- * figures — the instrument card is one of the shell's own tiles, lifted out.
+ * figures: the instrument card is one of the shell's own tiles, lifted out.
  */
 
 export function Shell({
@@ -79,8 +80,8 @@ export function Shell({
 
           {tiles.length === 0 ? (
             <p className="cj-shell-note">
-              No market read is stored for this environment — the tiles above the feed would carry the
-              last stored quote, and there is none.
+              No market read is stored for this environment. The tiles above the feed would carry the last
+              stored quote, and there is none.
             </p>
           ) : (
             <div className="cj-tiles">
@@ -147,7 +148,7 @@ function pad2(n: number): string {
  * the database can actually support, in this order:
  *
  *   1. the featured Take's notional pool, when that pool holds deposits;
- *   2. otherwise the wrapper basis — the page's one measurable-twice figure;
+ *   2. otherwise the wrapper basis, the page's one measurable-twice figure;
  *   3. otherwise the absence, said plainly.
  *
  * The prototype filled it with an invented pot tagged *Illustration*. A hero
@@ -178,7 +179,7 @@ export function DarkObject({
           <span>YES {amountLabel(pot.yes)}</span>
           <span>NO {amountLabel(pot.no)}</span>
         </div>
-        <div className="cj-tagline">notional — no funds are held or transferred</div>
+        <div className="cj-tagline">{NOTIONAL_LABEL}</div>
       </div>
     );
   }

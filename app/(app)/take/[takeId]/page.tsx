@@ -109,7 +109,7 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
   });
 
   // Support is an optional surface: if no mint is configured or it cannot be
-  // read, the page still renders — the section simply does not appear.
+  // read, the page still renders; the section simply does not appear.
   const supportAsset = await readSupportAssetCached().catch(() => null);
   const challengeSupportTotals = await Promise.all(
     challenges.map((c) => supportTotalFor("challenge", c.id)),
@@ -321,7 +321,7 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
             <Sparkline points={series.series} height={100} />
             <div className="flex items-baseline gap-4">
               <span className="tnum text-[13px] text-ink-300">
-                {baselinePrice == null ? "no baseline" : usd(baselinePrice)} → {currentPrice == null ? "—" : usd(currentPrice)}
+                {baselinePrice == null ? "no baseline" : usd(baselinePrice)} → {currentPrice == null ? "–" : usd(currentPrice)}
               </span>
               {sincePct !== null ? (
                 <span className={`tnum text-[13px] font-semibold ${sincePct >= 0 ? "text-jade-400" : "text-rose-400"}`}>
@@ -349,7 +349,7 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
             )}
             <FreshnessNote freshness={market.freshness} retrievedAt={market.retrievedAt} error={market.error} />
             <p className="text-[11px] leading-relaxed text-ink-500">
-              Only observed price is plotted. No expected path is drawn — this Take did not declare one,
+              Only observed price is plotted. No expected path is drawn, because this Take did not declare one,
               and inventing one would misrepresent it.
             </p>
           </section>
@@ -367,7 +367,7 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
             <section className="card flex flex-col gap-2 p-5">
               <h2 className="text-[13px] font-semibold text-ink-100">Notional pool</h2>
               <p className="text-[12px] leading-relaxed text-amber-300/90">
-                The pool ledger could not be read for this Take, so no figures are shown — an
+                The pool ledger could not be read for this Take, so no figures are shown: an
                 unavailable pool is not an empty one, and a zero would misstate it.
               </p>
             </section>
@@ -583,7 +583,7 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
                           href={`/new?parent=${take.id}&token=${take.token_id}`}
                           className="text-[11px] text-ink-500 hover:text-violet-300"
                         >
-                          One-level rail — fork this Take to reply further →
+                          One-level rail. Fork this Take to reply further →
                         </Link>
                       ) : null}
                     </div>
@@ -712,7 +712,7 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
                   {evaluation.result.replace(/_/g, " ")}
                 </span>
                 <span className="tnum text-[11.5px] text-ink-400">
-                  observed {evaluation.observed_value ?? "—"} · target {evaluation.target ?? "—"}
+                  observed {evaluation.observed_value ?? "–"} · target {evaluation.target ?? "–"}
                 </span>
                 <span className="text-[11px] text-ink-500">
                   evaluated {relativeTime(evaluation.evaluated_at)}
@@ -764,7 +764,7 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
               {baselinePrice == null ? "no snapshot" : usd(baselinePrice)}
             </span>
             <span className="text-[11px] text-ink-500">
-              captured {baseline ? relativeTime(baseline.retrieved_at) : "—"} at publication
+              captured {baseline ? relativeTime(baseline.retrieved_at) : "–"} at publication
             </span>
           </section>
 

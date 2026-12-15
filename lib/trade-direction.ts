@@ -51,10 +51,10 @@ export function tradePrefillCaption(
 ): string {
   const verb = action === "endorse" ? "endorsement" : "challenge";
   if (side === "buy") {
-    return `Prefilled to Buy from your ${verb}. Optional spot swap — nothing exists until you sign.`;
+    return `Prefilled to Buy from your ${verb}. Optional spot swap, and nothing exists until you sign.`;
   }
   if (side === "sell") {
-    return `Prefilled to Sell from your ${verb} (spot swap out — requires holding the token). Optional — nothing exists until you sign.`;
+    return `Prefilled to Sell from your ${verb} (spot swap out, which requires holding the token). Optional, and nothing exists until you sign.`;
   }
-  return `Opened from your ${verb} on a neutral Take — no side selected. Choose Buy or Sell if you wish to trade.`;
+  return `Opened from your ${verb} on a neutral Take with no side selected. Choose Buy or Sell if you wish to trade.`;
 }

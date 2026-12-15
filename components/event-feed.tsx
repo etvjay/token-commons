@@ -76,7 +76,7 @@ export function EventFeed({
           Sourced events <span className="text-ink-500">({events.length})</span>
         </h2>
         <span className="text-[11px] text-ink-500">
-          Verified on-chain records and provider-published updates — not commentary
+          Verified on-chain records and provider-published updates, not commentary
         </span>
       </div>
 

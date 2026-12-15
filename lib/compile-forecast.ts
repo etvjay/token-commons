@@ -172,7 +172,7 @@ export function compileForecast(
     return {
       ok: false,
       code: "unknown_metric",
-      reason: `unknown metric "${spec.metric}" — closest valid metrics: ${closest.join(", ")}`,
+      reason: `unknown metric "${spec.metric}"; closest valid metrics: ${closest.join(", ")}`,
       detail: `Valid metric ids: ${allIds.join(", ")}`,
     };
   }

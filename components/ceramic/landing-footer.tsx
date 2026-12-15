@@ -6,7 +6,7 @@ import type { LandingQuote } from "@/lib/landing";
  * Not a strip of links: the panel repeats the page's own facts (how many
  * instruments, how many Takes, when the figures were read) so the last thing a
  * reader sees is the state of the data rather than a logo. Both mandatory
- * attributions are here as text plus hyperlink, which is the permitted form — no
+ * attributions are here as text plus hyperlink, which is the permitted form: no
  * logo is downloaded or modified, and nothing implies a partnership.
  */
 export function LandingFooter({
@@ -16,7 +16,7 @@ export function LandingFooter({
   capturedLabel,
 }: {
   quotes: LandingQuote[];
-  /** Take rows in the database — the figure the footer's "on record" line means. */
+  /** Take rows in the database, which is the figure the footer's "on record" line means. */
   takeTotal: number;
   /** How many Takes the feed above printed, so the two numbers can be told apart. */
   feedLength: number;
@@ -33,8 +33,8 @@ export function LandingFooter({
                 Token Commons
               </div>
               <div className="cj-st">
-                A feed of arguments about Solana tokens. Each one names what would prove it wrong, and the
-                date it gets judged.
+                A market network for Solana tokens. Each Take names what would prove it wrong, and the date
+                it gets judged.
               </div>
             </div>
             <div

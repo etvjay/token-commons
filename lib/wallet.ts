@@ -210,7 +210,7 @@ export interface QuoteAmounts {
  * Read the amounts a trade intent recorded in its quote.
  *
  * Anything that does not match the shape this build writes comes back null, so
- * the page shows "—" instead of a number that was never recorded.
+ * the page shows "–" instead of a number that was never recorded.
  */
 export function readQuoteAmounts(quote: unknown): QuoteAmounts {
   const q = (quote ?? {}) as Record<string, unknown>;
@@ -241,9 +241,9 @@ export function readQuoteCluster(quote: unknown): string | null {
   return typeof q.cluster === "string" && q.cluster.length > 0 ? q.cluster : null;
 }
 
-/** Render a recorded atomic amount, or "—" when the exact shape is missing. */
+/** Render a recorded atomic amount, or "–" when the exact shape is missing. */
 export function formatRecordedAmount(atoms: bigint | null, decimals: number | null): string {
-  if (atoms === null || decimals === null) return "—";
+  if (atoms === null || decimals === null) return "–";
   return formatAtoms(atoms, decimals);
 }
 

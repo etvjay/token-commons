@@ -72,7 +72,7 @@ export function createTokenCommonsClient({ baseUrl, apiKey, timeoutMs, fetchImpl
       ].filter((part) => typeof part === "string" && part.length > 0);
       throw new Error(
         `Token Commons GET ${url.pathname}${url.search} failed with ${response.status}: ` +
-          `${parts.join(" — ") || "no error body"}`,
+          `${parts.join(": ") || "no error body"}`,
       );
     }
 

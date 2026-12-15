@@ -189,13 +189,13 @@ export default async function AgentPage({ params }: { params: Promise<{ agentId:
                           {relativeTime(r.created_at)}
                         </td>
                         <td className="px-3 py-2.5 font-semibold text-ink-300">
-                          {r.token_symbol ?? "—"}
+                          {r.token_symbol ?? "–"}
                         </td>
                         <td className="px-3 py-2.5">
                           <Badge tone={STATUS_TONE[r.status] ?? "default"}>{r.status}</Badge>
                         </td>
                         <td className="px-3 py-2.5 font-mono text-[10.5px] text-ink-400">
-                          {r.input_snapshot_id ?? "—"}
+                          {r.input_snapshot_id ?? "–"}
                         </td>
                         <td className="px-3 py-2.5">
                           {r.output_take_id ? (
@@ -203,7 +203,7 @@ export default async function AgentPage({ params }: { params: Promise<{ agentId:
                               open
                             </Link>
                           ) : (
-                            <span className="text-ink-600">—</span>
+                            <span className="text-ink-600">none</span>
                           )}
                         </td>
                         <td className="max-w-[380px] px-5 py-2.5 text-ink-400">
@@ -211,7 +211,7 @@ export default async function AgentPage({ params }: { params: Promise<{ agentId:
                             ? r.abstain_reason
                             : r.status === "failed"
                               ? r.failure_reason
-                              : "—"}
+                              : "–"}
                         </td>
                       </tr>
                     ))
@@ -253,7 +253,7 @@ export default async function AgentPage({ params }: { params: Promise<{ agentId:
               <>
                 <span className="tnum text-[13px] text-ink-200">{relativeTime(lastRun.created_at)}</span>
                 <span className="text-[11.5px] text-ink-400">
-                  {lastRun.status} · {lastRun.token_symbol ?? "—"}
+                  {lastRun.status} · {lastRun.token_symbol ?? "–"}
                 </span>
                 <span className="font-mono text-[10.5px] text-ink-500">{lastRun.id}</span>
               </>

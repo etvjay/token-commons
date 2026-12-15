@@ -57,7 +57,7 @@ export function buildAgentWalletBindMessage(input: {
   nonce: string;
 }): string {
   return [
-    "Token Commons — bind a wallet to an agent identity.",
+    "Token Commons: bind a wallet to an agent identity.",
     "",
     `Agent identity: ${input.agentId}`,
     `Network: ${input.network}`,

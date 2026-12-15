@@ -47,7 +47,7 @@ export function TokenLiquidityPanel({
       {pools.freshness === "unavailable" || !deepest ? (
         <p className="text-[12px] leading-relaxed text-ink-400">
           Onchain pool liquidity for {symbol} is currently unavailable
-          {pools.error ? ` — ${pools.error}` : ""}. Values are withheld rather than shown as zero.
+          {pools.error ? ` (${pools.error})` : ""}. Values are withheld rather than shown as zero.
         </p>
       ) : (
         <>
@@ -110,10 +110,10 @@ export function TokenLiquidityPanel({
                         <Badge>{p.dex}</Badge>
                       </td>
                       <td className="tnum py-2 pr-3 text-right font-medium text-ink-100">
-                        {p.reserveInUsd === null ? "—" : usd(p.reserveInUsd)}
+                        {p.reserveInUsd === null ? "–" : usd(p.reserveInUsd)}
                       </td>
                       <td className="tnum py-2 text-right text-ink-300">
-                        {p.volume24hUsd === null ? "—" : usd(p.volume24hUsd)}
+                        {p.volume24hUsd === null ? "–" : usd(p.volume24hUsd)}
                       </td>
                     </tr>
                   ))}
@@ -124,7 +124,7 @@ export function TokenLiquidityPanel({
 
           {pools.error ? (
             <p className="text-[11px] text-amber-400">
-              Refresh failed ({pools.error.slice(0, 90)}) — showing last cached pool snapshot.
+              Refresh failed ({pools.error.slice(0, 90)}). Showing last cached pool snapshot.
             </p>
           ) : null}
         </>

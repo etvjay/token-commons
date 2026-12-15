@@ -8,7 +8,7 @@ import { isoDate } from "@/lib/format";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "The Commons vault — Token Commons",
+  title: "The Commons vault · Token Commons",
 };
 
 /**
@@ -72,7 +72,7 @@ export default async function VaultPage() {
         <div className="grid gap-2 border-t border-ink-800 pt-3 text-[11.5px] text-ink-400 sm:grid-cols-2">
           <p>
             Account <code className="text-ink-200">{vault.account.id}</code>. The balance is the sum
-            of the postings made to it — one per settled pool that took a rake.
+            of the postings made to it, one per settled pool that took a rake.
           </p>
           <p>
             Ledger total across every account:{" "}
@@ -85,7 +85,7 @@ export default async function VaultPage() {
         </div>
 
         <p className="rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11.5px] leading-relaxed text-amber-200/90">
-          Every figure here is <strong className="font-semibold">notional — no funds are held or
+          Every figure here is <strong className="font-semibold">notional: no funds are held or
           transferred</strong>. The vault is a ledger destination, not a pool of money: it makes no
           payouts, pays no yield, and covers no losses.
         </p>

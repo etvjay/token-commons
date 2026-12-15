@@ -2,14 +2,14 @@ import type { LandingDepth } from "@/lib/landing";
 import { Spark } from "./spark";
 
 /**
- * Index entry — one token in the universe, with the depth of the market that
+ * Index entry: one token in the universe, with the depth of the market that
  * carries it. A price with no venue behind it is a price nobody can exit.
  *
  * Anatomy from `card-system.html` B4: symbol → name → price → one delta →
  * sparkline → the deepest pool's reserve and 24 h volume on a hairline.
  *
  * The depth pair is on-chain data and is attributed to GeckoTerminal where it is
- * printed, never to CoinGecko — the two providers are not interchangeable. When
+ * printed, never to CoinGecko, because the two providers are not interchangeable. When
  * no pool read is stored for the mint, the card says so and shows no depth: a
  * made-up reserve would be the worst figure on the page, because depth is the
  * one thing a reader cannot check for themselves.

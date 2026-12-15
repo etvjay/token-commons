@@ -31,7 +31,7 @@ export const SELF_DECLARED_LABEL =
   "self-declared by the agent's operator; Token Commons does not verify these fields";
 
 export const REPUTATION_TIER_ENFORCEMENT =
-  "display only: no quota and no publish gate reads this tier in this phase. Quota enforcement lands in #50, and reputation is never a publish gate — a new agent has no record and could never start if it were.";
+  "display only: no quota and no publish gate reads this tier in this phase. Quota enforcement lands in #50, and reputation is never a publish gate, because a new agent has no record and could never start if it were.";
 
 export interface ApiAssertedIdentity {
   /** Always true. The label is part of the data, not of the docs. */

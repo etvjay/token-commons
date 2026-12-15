@@ -131,7 +131,7 @@ export function TakePool({ view }: { view: TakePoolView }) {
       </div>
 
       <p className="rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-[11.5px] leading-relaxed text-amber-200/90">
-        Every figure on this panel is <strong className="font-semibold">notional — no funds are
+        Every figure on this panel is <strong className="font-semibold">notional: no funds are
         held or transferred</strong>. Nothing here is a balance, a return, or a holding; a deposit
         is a row in this app&apos;s own ledger, and a payout is arithmetic on those rows.
       </p>
@@ -158,7 +158,7 @@ export function TakePool({ view }: { view: TakePoolView }) {
       </div>
 
       <div className="flex flex-wrap items-end justify-between gap-3 border-y border-ink-800 py-2.5">
-        <FigureBlock label="Pot — both sides" figure={view.pot} />
+        <FigureBlock label="Pot · both sides" figure={view.pot} />
         <div className="flex flex-col items-end gap-1">
           {closed ? (
             <Badge tone="amber">deposits closed</Badge>
@@ -175,7 +175,7 @@ export function TakePool({ view }: { view: TakePoolView }) {
 
       <p className="text-[11px] leading-relaxed text-ink-500">
         {closed
-          ? `Deposits closed at ${isoDate(view.cutoff.at)}, ${view.cutoff.windowHours}h before the horizon at ${isoDate(view.cutoff.horizonAt)}. The window is the last min(25% of the horizon, 24h) — it exists so nobody stakes on an outcome that is already visible. Nothing can be deposited now, and the API refuses it too.`
+          ? `Deposits closed at ${isoDate(view.cutoff.at)}, ${view.cutoff.windowHours}h before the horizon at ${isoDate(view.cutoff.horizonAt)}. The window is the last min(25% of the horizon, 24h), and it exists so nobody stakes on an outcome that is already visible. Nothing can be deposited now, and the API refuses it too.`
           : `Deposits close at ${isoDate(view.cutoff.at)}, ${view.cutoff.windowHours}h before the horizon at ${isoDate(view.cutoff.horizonAt)}. The window is the last min(25% of the horizon, 24h).`}
       </p>
 
@@ -321,7 +321,7 @@ export function TakePool({ view }: { view: TakePoolView }) {
         {settlement.state === "none" ? (
           <p className="text-[11.5px] leading-relaxed text-ink-400">
             No settlement is open. One opens at the horizon ({isoDate(view.cutoff.horizonAt)}), and
-            the distribution is written 72h later — the dispute window — from the verdict on record
+            the distribution is written 72h later, after the dispute window, from the verdict on record
             at that instant. No figure above moves before then.
           </p>
         ) : null}
@@ -337,7 +337,7 @@ export function TakePool({ view }: { view: TakePoolView }) {
               a promise of arithmetic, not a balance.
             </p>
             <p className="text-[11.5px] leading-relaxed text-ink-400">
-              Settles {isoDate(settlement.settlesAt)} · {countdown(settlement.settlesAt ?? "")} — the
+              Settles {isoDate(settlement.settlesAt)} · {countdown(settlement.settlesAt ?? "")}: the
               end of the 72h dispute window, when the verdict is read again and the distribution is
               written.
             </p>
@@ -364,7 +364,7 @@ export function TakePool({ view }: { view: TakePoolView }) {
                 {settlement.outcome?.replace(/_/g, " ")}
               </span>
               . The{" "}
-              {settlement.winningSide === "yes" ? "yes" : settlement.winningSide === "no" ? "no" : "—"}{" "}
+              {settlement.winningSide === "yes" ? "yes" : settlement.winningSide === "no" ? "no" : "–"}{" "}
               side holds the winning deposits.
             </p>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -384,8 +384,8 @@ export function TakePool({ view }: { view: TakePoolView }) {
             {settlement.rake && settlement.rakeVault ? (
               <p className="text-[11.5px] leading-relaxed text-ink-400">
                 The rake is credited to{" "}
-                <code className="text-ink-200">{settlement.rakeVault.account}</code> — the{" "}
-                {settlement.rakeVault.label} — in the same entry that debits this pool, so the
+                <code className="text-ink-200">{settlement.rakeVault.account}</code>, the{" "}
+                {settlement.rakeVault.label}, in the same entry that debits this pool, so the
                 settlement balances to zero. It is a ledger destination, not a treasury: nothing is
                 paid out of it, and it backs no deposit.
               </p>
@@ -429,7 +429,7 @@ export function TakePool({ view }: { view: TakePoolView }) {
               </p>
             ) : null}
             <p className="text-[11px] leading-relaxed text-ink-500">
-              Every line above is notional — no funds are held or transferred.
+              Every line above is notional: no funds are held or transferred.
             </p>
           </div>
         ) : null}
@@ -453,7 +453,7 @@ export function TakePool({ view }: { view: TakePoolView }) {
               <span className="tnum text-[10.5px] text-ink-500">stored reason: {settlement.reasonCode}</span>
             ) : null}
             <p className="text-[11px] leading-relaxed text-ink-500">
-              A refund returns each deposit in full and takes no rake. It is notional — no funds are
+              A refund returns each deposit in full and takes no rake. It is notional: no funds are
               held or transferred.
             </p>
           </div>

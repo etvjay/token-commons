@@ -75,7 +75,7 @@ export async function POST(req: NextRequest) {
       cluster: "devnet",
       note: sim.ok
         ? "Simulated successfully. Sign to execute."
-        : "Simulation failed — do not sign. See simulation.logs.",
+        : "Simulation failed. Do not sign. See simulation.logs.",
     });
   } catch (err) {
     return NextResponse.json(

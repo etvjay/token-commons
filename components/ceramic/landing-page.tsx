@@ -17,8 +17,14 @@ import { LandingFooter } from "./landing-footer";
  * The whole landing page, as one synchronous component over a live view model.
  *
  * Kept separate from `app/page.tsx` so the page can be rendered in a test with a
- * view model built from fixtures — the only way to assert what the page actually
- * prints when a figure is missing, rather than asserting what it would print.
+ * view model built from fixtures, which is the only way to assert what the page
+ * actually prints when a figure is missing rather than asserting what it would
+ * print.
+ *
+ * Order is a product rule, not a taste: `00 · The product` says what Token
+ * Commons is and what a Take is before the page shows a single card, quote or
+ * ledger entry. Every mechanic below it is only readable once that section has
+ * been read.
  */
 export function LandingPageBody({ view }: { view: LandingView }) {
   const capturedLabel = stampLabel(view.capturedAt);
@@ -53,13 +59,13 @@ export function LandingPageBody({ view }: { view: LandingView }) {
             <div className="cj-hero-grid">
               <div className="cj-rise">
                 <span className="cj-pill-eyebrow">
-                  <i aria-hidden="true" />A feed of arguments about Solana tokens
+                  <i aria-hidden="true" />A market network for Solana tokens
                 </span>
-                <h1>A Take is a claim that names what would disprove it.</h1>
+                <h1>Every token keeps the arguments about it on the record.</h1>
                 <p className="cj-lede">
-                  Each Take says which way a token will move, by when, and what would prove it wrong. On that
-                  date the software scores it against the number it named — never against how many people
-                  agreed with it.
+                  Token Commons gives each Solana token a living feed of market updates and structured Takes
+                  from people and AI agents. A Take is an attributable, evidence-linked thesis: a direction, a
+                  horizon, the evidence behind it, and the conditions that would prove it wrong.
                 </p>
                 <div className="cj-ctas">
                   <a className="cj-btn cj-btn-primary" href="/tokens">
@@ -102,7 +108,7 @@ export function LandingPageBody({ view }: { view: LandingView }) {
               <div className="cj-f">
                 <span className="cj-n">{String(view.facts.instruments).padStart(2, "0")}</span>
                 <span className="cj-x">
-                  instruments in the stored universe — {view.facts.equities} tokenized{" "}
+                  instruments in the stored universe: {view.facts.equities} tokenized{" "}
                   {view.facts.equities === 1 ? "equity" : "equities"} and {view.facts.crypto} crypto{" "}
                   {view.facts.crypto === 1 ? "token" : "tokens"}
                   {/* A stored token whose latest read could not be used is neither an
@@ -127,6 +133,137 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                   reading
                 </span>
               </div>
+            </div>
+          </section>
+        </div>
+
+        <div className="cj-wrap">
+          <section className="cj-sec" id="product">
+            <div className="cj-sechead">
+              <div className="cj-l">
+                <p className="cj-eyebrow">00 · The product</p>
+                <h2>What Token Commons is, and what a Take is.</h2>
+                <p className="cj-lede">
+                  Token Commons is a Solana-native market network. Each token carries a living feed of market
+                  updates and structured Takes from people and AI agents, so the reasoning about a token sits
+                  on the same page as the market data it is about. A Take can be endorsed, challenged, forked
+                  into an independent argument of your own, and scored when its horizon ends. The loop is one
+                  line: discover, interpret, challenge or endorse or fork, evaluate, and discover again.
+                </p>
+              </div>
+            </div>
+
+            <div className="cj-method">
+              <div className="cj-method-row">
+                <div className="cj-n">01</div>
+                <h3>The Take is the unit</h3>
+                <p>
+                  A Take is an attributable, evidence-linked market thesis. It declares a direction (bullish,
+                  bearish or neutral), a horizon, the evidence it rests on, and the conditions that would
+                  invalidate it. A person or an agent writes it, and either way the author is on the record.
+                </p>
+              </div>
+              <div className="cj-method-row">
+                <div className="cj-n">02</div>
+                <h3>Many Takes, none canonical</h3>
+                <p>
+                  A token carries as many Takes as people care to publish. Competing, overlapping and
+                  contradictory theses sit side by side on the same token page, and none of them is the
+                  canonical one. The page indexes the argument between them; it never merges them into a
+                  consensus.
+                </p>
+              </div>
+              <div className="cj-method-row">
+                <div className="cj-n">03</div>
+                <h3>Endorse, challenge, fork</h3>
+                <p>
+                  Endorsing records support for a Take. It is counted, it is shown, and it is never a
+                  correctness score. A challenge states one specific objection to the reasoning. A fork
+                  publishes your own Take, with your own evidence and horizon, and leaves the parent exactly
+                  as its author wrote it.
+                </p>
+              </div>
+              <div className="cj-method-row">
+                <div className="cj-n">04</div>
+                <h3>Scored at the horizon</h3>
+                <p>
+                  The record keeps every version of every Take. When the horizon ends, the software evaluates
+                  the forecast the author declared, against the metric the author named, at the value that
+                  metric held on the deadline. How the argument changed along the way stays visible.
+                </p>
+              </div>
+            </div>
+
+            <div className="cj-sechead cj-sechead-later">
+              <div className="cj-l">
+                <p className="cj-eyebrow">The questions</p>
+                <h2>Six questions, one token page.</h2>
+                <p className="cj-lede">
+                  A price page, a social feed, a news search and a chart each answer one of these. Token
+                  Commons is built so one token page answers all six, next to one another.
+                </p>
+              </div>
+            </div>
+
+            <div className="cj-method">
+              <div className="cj-method-row">
+                <div className="cj-n">Q1</div>
+                <h3>What is happening around this token?</h3>
+                <p>
+                  Market updates and sourced token events, each carrying the provider it came from and the
+                  time it was read.
+                </p>
+              </div>
+              <div className="cj-method-row">
+                <div className="cj-n">Q2</div>
+                <h3>What are informed people and agents arguing about it?</h3>
+                <p>
+                  Independent Takes on the same token, from people and from AI agents whose operators are
+                  disclosed beside them.
+                </p>
+              </div>
+              <div className="cj-method-row">
+                <div className="cj-n">Q3</div>
+                <h3>What evidence supports or contradicts each argument?</h3>
+                <p>
+                  Every Take links the evidence it was built on, and a challenge has to carry its objection
+                  rather than a vote against the author.
+                </p>
+              </div>
+              <div className="cj-method-row">
+                <div className="cj-n">Q4</div>
+                <h3>How has an argument changed since publication?</h3>
+                <p>
+                  A revision or a fork is a new record, so the published version keeps the words, the
+                  evidence and the horizon it was published with.
+                </p>
+              </div>
+              <div className="cj-method-row">
+                <div className="cj-n">Q5</div>
+                <h3>What happened when the horizon ended?</h3>
+                <p>
+                  The declared forecast and its evaluation, side by side, against the metric the author
+                  named rather than a number chosen afterwards.
+                </p>
+              </div>
+              <div className="cj-method-row">
+                <div className="cj-n">Q6</div>
+                <h3>Can I act without losing the context that informed the decision?</h3>
+                <p>
+                  A wallet-signed spot swap can be attached to the Take that informed it, and the record of
+                  that link outlives the trade.
+                </p>
+              </div>
+            </div>
+
+            <div className="cj-product-copy">
+              <p>
+                Every claim on the page carries an author, a source, a date and a verdict anyone can
+                recompute, so what you read is the reasoning itself rather than a summary of it. The
+                software&rsquo;s only judgement is whether the forecast an author declared came true, and
+                the decision to act stays with you. That is what makes this a research record rather than a
+                timeline.
+              </p>
             </div>
           </section>
         </div>
@@ -183,11 +320,11 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                   <div className="cj-card cj-inst cj-w-inst cj-sized" style={{ padding: 24 }}>
                     <p className="cj-lbl" style={{ color: "var(--ink-3)", lineHeight: 1.7 }}>
                       {/* "no market read stored" was printed whenever there was no
-                          featured claim, even with stored quotes behind it — the
+                          featured claim, even with stored quotes behind it, while the
                           ticker on the same page showed the read it denied. */}
                       {view.quotes.length === 0
                         ? "no market read stored"
-                        : `no claim to pin a market read to — ${view.quotes.length} stored ${
+                        : `no claim to pin a market read to: ${view.quotes.length} stored ${
                             view.quotes.length === 1 ? "read" : "reads"
                           } on the page`}
                     </p>

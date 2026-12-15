@@ -174,8 +174,8 @@ test("recorded quote amounts are read exactly", () => {
 test("a quote missing amounts renders dashes rather than a guess", () => {
   const q = readQuoteAmounts({ outAmount: 749949526 });
   assert.equal(q.outAmount, null);
-  assert.equal(formatRecordedAmount(q.outAmount, q.outputDecimals), "—");
-  assert.equal(formatRecordedAmount(10n, null), "—");
+  assert.equal(formatRecordedAmount(q.outAmount, q.outputDecimals), "–");
+  assert.equal(formatRecordedAmount(10n, null), "–");
 });
 
 /* ---------------------------------------------------------- support totals */

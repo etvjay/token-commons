@@ -114,7 +114,7 @@ export function FreshnessNote({
   if (freshness === "unavailable") {
     return (
       <p className="text-[11px] text-amber-400">
-        Market data unavailable{error ? ` — ${error.slice(0, 90)}` : ""}. Values are withheld rather
+        Market data unavailable{error ? ` (${error.slice(0, 90)})` : ""}. Values are withheld rather
         than shown stale.
       </p>
     );

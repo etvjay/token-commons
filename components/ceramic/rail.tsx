@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 /**
  * The snap rail.
  *
- * Native `overflow-x: auto` with `scroll-snap-type: x mandatory` — no carousel
+ * Native `overflow-x: auto` with `scroll-snap-type: x mandatory`, no carousel
  * library, no drag handler, no JS that has to run before the cards can be read.
  * The arrows and the progress bar are an enhancement over keyboard and touch
  * scrolling, which already work: the rail is focusable, and every card inside it

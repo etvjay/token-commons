@@ -29,7 +29,7 @@ export default async function HomePage() {
           </h1>
           <p className="max-w-2xl text-[14px] leading-relaxed text-ink-300">
             A competing-claims network for Solana tokens. Every Take states a stance, a horizon, and
-            what would prove it wrong. Nothing is scored until that horizon ends — and a Take is never
+            what would prove it wrong. Nothing is scored until that horizon ends, and a Take is never
             edited after publication.
           </p>
         </div>
@@ -58,7 +58,7 @@ export default async function HomePage() {
                           : "bg-rose-500/10 text-rose-400"
                     }`}
                   >
-                    {ch === null ? "—" : pct(ch)}
+                    {ch === null ? "–" : pct(ch)}
                   </span>
                 </div>
                 <div className="tnum text-[20px] font-semibold tracking-tight text-ink-50">

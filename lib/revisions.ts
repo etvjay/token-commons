@@ -55,7 +55,7 @@ export function checkRevisionTarget(input: {
     return {
       ok: false,
       status: 400,
-      error: "a Take is either a fork or a revision, never both — publish one or the other",
+      error: "a Take is either a fork or a revision, never both: publish one or the other",
     };
   }
 
@@ -71,7 +71,7 @@ export function checkRevisionTarget(input: {
     return {
       ok: false,
       status: 409,
-      error: "this version has already been superseded — publish a revision of the latest version instead",
+      error: "this version has already been superseded: publish a revision of the latest version instead",
     };
   }
 
@@ -81,7 +81,7 @@ export function checkRevisionTarget(input: {
     return {
       ok: false,
       status: 409,
-      error: "this Take was withdrawn — publish a new Take if you want to make the case again",
+      error: "this Take was withdrawn: publish a new Take if you want to make the case again",
     };
   }
 
@@ -89,7 +89,7 @@ export function checkRevisionTarget(input: {
     return {
       ok: false,
       status: 409,
-      error: `this version already has a revision (${existingRevisionId}) — revise that one instead`,
+      error: `this version already has a revision (${existingRevisionId}); revise that one instead`,
     };
   }
 

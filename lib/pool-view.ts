@@ -21,13 +21,13 @@ import type { EvaluationResult } from "./types";
  * payout projection is the ledger's own `planSettlement` run against a hypothetical
  * outcome, so what the page previews is what a settlement would write. It exists so the
  * page has nothing to compute and nothing to remember about honesty — notably that every
- * figure carries the words "notional — no funds are held or transferred" as data. A
+ * figure carries the words "notional, no funds are held or transferred" as data. A
  * figure cannot be rendered without them, because `PoolFigure` is what the UI prints and
  * the label is one of its fields.
  */
 
 /** The sentence that sits next to every figure. Not a footnote, not a tooltip. */
-export const NOTIONAL_LABEL = "notional — no funds are held or transferred";
+export const NOTIONAL_LABEL = "notional, no funds are held or transferred";
 
 /** What a notional unit is called wherever an amount is printed. */
 export const NOTIONAL_UNIT = "notional USDC";
@@ -56,7 +56,7 @@ export function displayUnits(units: number): string {
 
 export interface PoolSideView {
   side: PoolSide;
-  /** "Yes — the claim resolves met" */
+  /** "Yes: the claim resolves met" */
   label: string;
   total: PoolFigure;
   depositCount: number;
@@ -185,8 +185,8 @@ export interface TakePoolView {
 }
 
 const SIDE_LABEL: Record<PoolSide, string> = {
-  yes: "Yes — the claim resolves met",
-  no: "No — the claim resolves not met",
+  yes: "Yes: the claim resolves met",
+  no: "No: the claim resolves not met",
 };
 
 const REFUND_REASONS: Record<string, string> = {

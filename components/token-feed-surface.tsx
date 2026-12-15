@@ -716,8 +716,8 @@ function StreamRow({
           ) : (
             <span className="text-ink-500">
               {day.prior
-                ? "no move stated — close or prior price missing"
-                : "no prior-day observation — no move stated"}
+                ? "no move stated: close or prior price missing"
+                : "no prior-day observation, so no move stated"}
             </span>
           )}
           {close.volume24hUsd !== null ? (

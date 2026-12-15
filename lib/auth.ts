@@ -28,7 +28,7 @@ function pruneExpired(now: number) {
 
 export function buildMessage(address: string, nonce: string): string {
   return [
-    "Token Commons — sign in to prove wallet ownership.",
+    "Token Commons: sign in to prove wallet ownership.",
     "",
     `Address: ${address}`,
     `Nonce: ${nonce}`,
