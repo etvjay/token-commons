@@ -455,6 +455,10 @@ docker compose logs -f db           # database
 docker compose ps                   # health of both
 docker stats --no-stream
 journalctl -u caddy -f              # TLS and proxy
+
+systemctl list-timers 'token-commons-*'   # when the hourly clock last ran, and when it is next due
+tail -n 50 /var/log/token-commons/hourly.log   # snapshots, settlement sweep, news briefs
+tail -n 50 /var/log/token-commons/agent.log    # the research agent's run, and why it abstained
 ```
 
 Restart without deploying: `docker compose restart app`.
@@ -928,20 +932,21 @@ hand once, in a browser:
 
 Both are devnet. Neither moves real funds.
 
-**The hourly job.** Snapshots and the settlement sweep run in GitHub Actions, not on
-Vercel. Repository *Settings → Secrets and variables → Actions*:
+**The hourly job.** Snapshots, the settlement sweep and the news briefs run from the
+systemd timers `token-commons-hourly` (at :00) and `token-commons-agent` (at :01) on this
+VPS, not in GitHub Actions and not on Vercel. They read `/opt/token-commons/.env`:
 
-| Secret | Value |
+| Variable | Value |
 |---|---|
-| `TOKEN_COMMONS_DATABASE_URL` | the app role's URL, port 6432, `sslmode=verify-ca` |
-| `TOKEN_COMMONS_DATABASE_CA` | contents of `server.crt` |
+| `DATABASE_URL` | the app role's URL, `DATABASE_TLS=off` on the compose private network |
 | `COINGECKO_API_KEY` | your key |
 | `COINGECKO_PLAN` | `pro` or `demo`, matching the key |
+| `AGENT_MODEL_API_KEY`, `AGENT_MODEL_BASE_URL`, `AGENT_MODEL_ID` | the brief writer and the agent |
 
-Then *Actions → CI → Run workflow* once rather than waiting for the hour. A run without
-the secrets prints what is missing and exits 0, so a green job is not by itself evidence
-that the clock is running: read the log of the last scheduled run and check it did not
-say it was skipping.
+The logs are `/var/log/token-commons/hourly.log` and `/var/log/token-commons/agent.log`
+(§11). `systemctl list-timers 'token-commons-*'` shows when each last ran and when it is
+next due. A green CI run is not evidence the clock is running: `ci.yml` has no scheduled
+job.
 
 ### 14.9 Backup, and the move to Neon
 
@@ -975,7 +980,7 @@ is. The whole procedure is a dump, a restore, a `DATABASE_URL`, and a smoke run:
 Two things to do at the move, not after it: set `ALTER ROLE ... SET statement_timeout`
 on the new role if Neon's pooler is in transaction mode (Neon requires its pooled host
 for serverless clients), and update `TOKEN_COMMONS_DATABASE_URL` in the GitHub secrets.
-Forgetting the second is how the hourly job keeps writing to a database you retired.
+Forgetting the second is how the hourly timers keep writing to a database you retired.
 
 Once Neon is the target, stop PgBouncer. Neon pools on its side and a second pooler adds
 a hop and a place for a timeout to disappear.

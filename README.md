@@ -153,9 +153,14 @@ Those snapshots are taken hourly by [`npm run snapshot:all`](#scheduled-jobs-the
 
 ## Scheduled jobs (the economic clock)
 
-Three commands, all idempotent, run in that order by one hourly GitHub Actions job
-(`.github/workflows/ci.yml`, `schedule: cron "7 * * * *"`). A settlement up to an hour late is
-acceptable; a pool that pays out promptly is not worth a long-running worker.
+Three commands, all idempotent, run in that order once an hour on the host that runs the app,
+from two systemd timers: `token-commons-hourly` at :00 for the snapshot, the sweep and the news
+briefs, and `token-commons-agent` at :01 for the research agent. A settlement up to an hour late
+is acceptable; a pool that pays out promptly is not worth a long-running worker.
+
+CI is not on a clock. `.github/workflows/ci.yml` runs typecheck, the test suite, the build, the
+MCP package and the advisory eval, and it has no scheduled job: a workflow that skipped without
+repository secrets was a green badge for work it had not done.
 
 ```bash
 npm run snapshot:all   # one market snapshot per token, at most once per UTC hour
@@ -166,7 +171,7 @@ npm run news:briefs    # ingest provider news, match it to tokens, write a cited
 **`npm run snapshot:all` (#63).** A Take on `market_cap_rank`, `fdv_usd`, `circulating_supply` or
 `high_24h_usd` settles from the stored snapshot nearest its horizon, because CoinGecko publishes no
 history series for those fields. If the only snapshots that exist are the ones a page view happened
-to take, a pool refunds *because nobody looked* — which is not a settlement rule anyone can defend.
+to take, a pool refunds *because nobody looked*, which is not a settlement rule anyone can defend.
 
 The command writes exactly one `market_snapshots` row per token per UTC hour. Idempotency is
 structural rather than a guard around the write: the row id is
@@ -204,11 +209,11 @@ The brief never reaches a chain, a wallet or a signing helper: it is rows in `ne
 `news_matches`, `news_briefs` and `news_runs`.
 
 **The rake has a destination (#76).** `pool_settlements.rake_amount` recorded how much was raked but
-not where it went, and the pool panel printed it as "withheld" — which a reader cannot tell apart from
+not where it went, and the pool panel printed it as "withheld", which a reader cannot tell apart from
 lost. A settlement now writes an entry to `ledger_postings`: the pot is debited once, and the payouts,
 the refunds and the 20% rake are credited. The rake is credited to `vault:commons`, a registered row in
 `ledger_accounts` labelled *Commons vault*, so it is an ordinary ledger account and the entry sums to
-zero — nothing appears at the vault that did not leave the pool.
+zero: nothing appears at the vault that did not leave the pool.
 
 That entry is written in the same transaction that flips the settlement off `pending`, and only when
 the flip actually happened, so a second settle attempt or a re-run of the sweep credits nothing.
@@ -217,16 +222,18 @@ refund writes no vault line at all, because it takes no rake. `/vault` reads the
 postings, with the settlements that contributed and the ledger-wide total that must be zero.
 
 The vault is a ledger destination and nothing else: no payouts from it, no yield, no backstop, and no
-copy claiming it backs a stake. `lib/vault.ts` only reads — there is no writer there and no route that
+copy claiming it backs a stake. `lib/vault.ts` only reads: there is no writer there and no route that
 could spend from it.
 
 Both steps are notional end to end: a deposit is a row, a payout is a number in a `jsonb` column, and
 neither command can reach a chain, a wallet or a signing helper (`lib/api/no-funds.test.ts` asserts
 that structurally).
 
-### Secrets that enable the hourly job
+### Environment the clock reads on the host
 
-| Repository secret | Needed by | What it does |
+These are read from `/opt/token-commons/.env` by the timers, not from GitHub secrets.
+
+| Variable | Needed by | What it does |
 |---|---|---|
 | `TOKEN_COMMONS_DATABASE_URL` | both steps | The database the app already uses. The schema is applied on first connection, so a fresh database works from the first run. |
 | `COINGECKO_API_KEY` | `snapshot:all` | The provider credential. Without it the capture step skips instead of failing. |
@@ -234,13 +241,12 @@ that structurally).
 | `AGENT_MODEL_API_KEY`, `AGENT_MODEL_BASE_URL`, `AGENT_MODEL_ID` | `news:briefs` | The OpenAI-compatible endpoint that writes the brief. Absent, news is still ingested and matched and no brief is written. |
 
 **With any of them missing, the affected step prints what is missing and why, and exits 0.** A
-scheduled job that goes red every hour for lack of a secret is a job people learn to ignore — the same
-failure mode the advisory eval harness has (#67). `workflow_dispatch` runs the same job once by hand,
-which is how to check it after configuring the secrets; GitHub only fires `schedule` on the default
-branch.
+timer that goes red every hour for lack of a secret is one people learn to ignore, so the hourly log
+says which variable is absent instead. Run `npm run snapshot:all` by hand to check a new
+configuration before the next hour.
 
-The sweep needs only the database — it reads a verdict that is already stored and never calls the
-provider — so with a database configured and no provider key, the snapshot step skips and the sweep
+The sweep needs only the database: it reads a verdict that is already stored and never calls the
+provider, so with a database configured and no provider key, the snapshot step skips and the sweep
 still runs.
 
 ---
@@ -465,7 +471,7 @@ Built and reachable in this repository:
 - Contribution support: server-resolved recipient → exact transfer → on-chain verification → confirmed receipt
 - Wallet & activity screen (`/wallet`): verified wallets, payout wallet choice, and your own trade receipts and support payments
 - In-app notifications (`/notifications`) when someone challenges or forks your Take, written best effort after the challenge or fork lands. No email, no push
-- An hourly job (`.github/workflows/ci.yml`) that captures one snapshot per token per UTC hour and sweeps the notional pool ledger — opening settlements at the horizon and settling them once the 72h dispute window closes (`npm run snapshot:all`, `npm run ledger:sweep`)
+- An hourly job on the host (systemd timers `token-commons-hourly` and `token-commons-agent`) that captures one snapshot per token per UTC hour, sweeps the notional pool ledger (opening settlements at the horizon and settling them once the 72h dispute window closes), writes the news briefs and runs the research agent
 - Rate limiting on Take creation and agent runs (in-process, per account and per token)
 - A bounded research agent the operator can run: it reasons over the snapshot plus reported news, pool liquidity, competing Takes and derived facts, cites every claim by id, publishes a Take with a compiled forecast, or records why it abstained
 
