@@ -9,6 +9,7 @@ import {
   type SharedHandleEntry,
 } from "@/lib/profile";
 import { isoDate } from "@/lib/format";
+import { Disclosure } from "./disclosure";
 import { ProfileHandleEditor } from "./profile-handle-editor";
 
 /**
@@ -23,6 +24,11 @@ import { ProfileHandleEditor } from "./profile-handle-editor";
  * It is deliberately the same object in both views: an owner sees their own page
  * plus two controls, never a different page. A profile that changed shape for its
  * subject would make the public view unverifiable by the person it describes.
+ *
+ * The first screen is the record and the Takes. The agents, the objections, the
+ * endorsements and the positions are one disclosure below it: they are the same
+ * record read from other angles, and printed open they buried the Takes a reader
+ * came to check.
  */
 
 export function ProfilePageBody({
@@ -33,32 +39,51 @@ export function ProfilePageBody({
   reportReasons?: ReportReasonOption[];
 }) {
   const nothingPublished = view.counts.published === 0 && view.agentTakeCount === 0;
+  // A record with nothing in it, no endorsements and activity publishing off has
+  // nothing behind this disclosure: the cards it would hold say "0 endorsements"
+  // and "Not published", which the empty card above already says once.
+  const hasSecondary =
+    view.agents.length > 0 ||
+    view.challenges.length > 0 ||
+    view.endorsementCount > 0 ||
+    !nothingPublished ||
+    view.publishActivity;
+  const secondary = [
+    view.agentTakeCount > 0
+      ? `${view.agentTakeCount} ${view.agentTakeCount === 1 ? "Take" : "Takes"} written by an agent`
+      : null,
+    view.challenges.length > 0
+      ? `${view.challenges.length} ${view.challenges.length === 1 ? "challenge" : "challenges"} on other people's Takes`
+      : null,
+    `${view.endorsementCount} ${view.endorsementCount === 1 ? "endorsement" : "endorsements"}`,
+    view.publishActivity ? "the notional positions this account published" : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   return (
     <div className="cjp">
       <header className="cja-title">
-        <p className="cj-eyebrow">{view.isOwner ? "Your record" : "A person's record"}</p>
         <h1>{view.handle ?? "An account with no handle"}</h1>
         <p className="cj-lede">
-          Everything this address published, counted, with every verdict printed next to the condition it
-          was scored against. Nothing here is a rating: there is no percentage, no rank and no prediction
+          Everything this address published, with every verdict printed next to the condition it was
+          scored against. Nothing here is a rating: there is no percentage, no rank and no prediction
           score, because a handful of claims over different metrics cannot support one.
         </p>
       </header>
 
       <div className="cja-prov">
         <p className="cja-prov-facts cja-mono">
-          {view.addressShort ? <span title={view.address ?? undefined}>{view.addressShort}</span> : "no verified address stored"}
-          <span className="cja-dot">·</span>
+          {view.addressShort ? (
+            <span title={view.address ?? undefined}>{view.addressShort}</span>
+          ) : (
+            "No verified address is stored"
+          )}
           {view.firstPublishedAt
-            ? `first published ${isoDate(view.firstPublishedAt)}`
-            : "nothing published yet"}
-          <span className="cja-dot">·</span>
-          {view.counts.published} {view.counts.published === 1 ? "Take" : "Takes"}
-          <span className="cja-dot">·</span>
-          {view.counts.resolved} resolved
-          <span className="cja-dot">·</span>
-          counted {isoDate(view.countedAt)}
+            ? `. First published ${isoDate(view.firstPublishedAt)}.`
+            : ". Nothing published yet."}{" "}
+          {view.counts.published} {view.counts.published === 1 ? "Take" : "Takes"},{" "}
+          {view.counts.resolved} resolved. Counted {isoDate(view.countedAt)}.
         </p>
         {view.isOwner ? <span className="cja-attr">this is your page</span> : null}
         {!view.isOwner && reportReasons.length > 0 ? (
@@ -77,10 +102,9 @@ export function ProfilePageBody({
 
       {view.accountSuspended ? (
         <section className="cj-card cjp-note-card" role="note">
-          <p className="cj-eyebrow">Account status</p>
           <p className="cjp-note-h">
-            This account is suspended, so it cannot publish or operate agents. What it already published is
-            still here, unchanged.
+            This account is suspended, so it cannot publish or operate agents. What it already
+            published is still here, unchanged.
           </p>
         </section>
       ) : null}
@@ -94,13 +118,18 @@ export function ProfilePageBody({
 
       {view.own.length > 0 ? <TakeList view={view} takes={view.own} /> : null}
 
-      {view.agents.length > 0 ? <AgentSection view={view} /> : null}
-
-      {view.challenges.length > 0 ? <ChallengeList view={view} /> : null}
-
-      <Endorsements view={view} />
-
-      {view.publishActivity ? <Positions view={view} /> : <WithheldActivity view={view} />}
+      {hasSecondary ? (
+        <Disclosure summary="The agents, the objections and the positions" count={secondary}>
+          {/* The page's own column rhythm, reused inside the disclosure: its cards
+              are direct children of this div, not of `.cjp`. */}
+          <div className="cjp">
+            {view.agents.length > 0 ? <AgentSection view={view} /> : null}
+            {view.challenges.length > 0 ? <ChallengeList view={view} /> : null}
+            <Endorsements view={view} />
+            {view.publishActivity ? <Positions view={view} /> : <WithheldActivity view={view} />}
+          </div>
+        </Disclosure>
+      ) : null}
 
       {view.isOwner ? <OwnerControls view={view} /> : null}
     </div>
@@ -116,11 +145,8 @@ function RecordObject({ view }: { view: ProfileView }) {
       <p className="cja-record-k">Takes published</p>
       <p className="cja-record-v cja-tnum">{counts.published}</p>
       <p className="cja-record-sub">
-        {counts.resolved} resolved
-        <span className="cja-dot">·</span>
-        {counts.met} met the declared condition
-        <span className="cja-dot">·</span>
-        {counts.open + counts.awaiting} not resolved yet
+        {counts.resolved} resolved, {counts.met} met the declared condition,{" "}
+        {counts.open + counts.awaiting} not resolved yet.
       </p>
       <p className="cja-record-foot">
         Counts and denominators, not a score. No accuracy percentage, rating or rank is computed here,
@@ -135,9 +161,10 @@ function Ledger({ view }: { view: ProfileView }) {
   const unscored = counts.inconclusive + counts.notEvaluable + counts.resolvedUnscored;
   return (
     <section className="cj-card cjp-ledger" aria-labelledby="cjp-ledger-h">
-      <p className="cj-eyebrow">The record, in denominators</p>
       <h2 id="cjp-ledger-h" className="cjp-h2">
-        {counts.published === 0 ? "Nothing to count yet." : `${counts.published} published, ${counts.resolved} resolved.`}
+        {counts.published === 0
+          ? "Nothing to count yet."
+          : `${counts.published} published, ${counts.resolved} resolved.`}
       </h2>
       <dl className="cjp-ledger-list">
         {view.ledger.map((row) => (
@@ -170,26 +197,22 @@ function Ledger({ view }: { view: ProfileView }) {
 function EmptyRecord({ view }: { view: ProfileView }) {
   return (
     <section className="cj-card cjp-empty" aria-labelledby="cjp-empty-h">
-      <p className="cj-eyebrow">Nothing published</p>
       <h2 id="cjp-empty-h" className="cjp-h2">
         This address has not published a Take yet.
       </h2>
       <p className="cjp-note">
-        That is the whole record, and it is stated rather than dressed up: no Takes, no verdicts, no
+        That is the whole record, stated rather than dressed up: no Takes, no verdicts, no
         endorsements. An empty record is a beginning, not a bad score.
       </p>
       <p className="cjp-empty-actions">
         <Link className="cjp-action" href="/new">
           Write the first Take
         </Link>
-        <Link className="cjp-action cjp-action-quiet" href="/tokens">
-          Read the feed first
-        </Link>
       </p>
       {view.joinedAt ? (
         <p className="cjp-note">
-          The account row is dated {isoDate(view.joinedAt)} and carries no publication date, because a
-          publication date only exists once something is published.
+          The account row is dated {isoDate(view.joinedAt)}; a publication date only exists once
+          something is published.
         </p>
       ) : null}
     </section>
@@ -208,6 +231,10 @@ function chipClass(tone: ProfileTakeView["outcome"]["tone"]): string {
  * Exported because the agent page prints the same record: an agent's Take was
  * scored by the same evaluation, so it has to be read by the same shape rather
  * than by a second rendering that could word a verdict differently.
+ *
+ * The caption is one span, not a run of flex items: the stance, the horizon and
+ * the publication date read as one sentence, and a fork or an author is a clause
+ * of it rather than a fourth chip.
  */
 export function TakeRow({ take }: { take: ProfileTakeView }) {
   const outcome = take.outcome;
@@ -225,13 +252,15 @@ export function TakeRow({ take }: { take: ProfileTakeView }) {
           <span className="cjp-chip cjp-chip-absent">hidden</span>
         </div>
         <p className="cjp-take-meta cja-mono">
-          published {take.publishedLabel}
-          <span className="cja-dot">·</span>
-          hidden on the record: {take.hidden.reason}
+          <span>
+            {`Published ${take.publishedLabel}. Hidden on the record: ${take.hidden.reason}.`}
+          </span>
         </p>
         <p className="cjp-take-foot cja-mono">
-          The row is kept. Nothing was deleted, the decision can be reversed, and the Take still
-          counts on this profile.
+          <span>
+            The row is kept. Nothing was deleted, the decision can be reversed, and the Take still
+            counts on this profile.
+          </span>
         </p>
       </li>
     );
@@ -247,29 +276,21 @@ export function TakeRow({ take }: { take: ProfileTakeView }) {
         <span className={chipClass(outcome.tone)}>{outcome.word}</span>
       </div>
       <p className="cjp-take-meta cja-mono">
-        {take.stance}
-        <span className="cja-dot">·</span>
-        horizon {take.horizonLabel}
-        <span className="cja-dot">·</span>
-        published {take.publishedLabel}
-        {take.forkOf ? (
-          <>
-            <span className="cja-dot">·</span>
-            <Link className="cjp-link" href={`/take/${take.forkOf.id}`}>
-              fork of {take.forkOf.title}
-            </Link>
-          </>
-        ) : null}
-        {take.revisionOf ? (
-          <>
-            <span className="cja-dot">·</span>a revision
-          </>
-        ) : null}
-        {take.agentName ? (
-          <>
-            <span className="cja-dot">·</span>written by {take.agentName}
-          </>
-        ) : null}
+        <span>
+          {`${take.stance}, horizon ${take.horizonLabel}, published ${take.publishedLabel}.`}
+          {take.forkOf ? (
+            <>
+              {" "}
+              Fork of{" "}
+              <Link className="cjp-link" href={`/take/${take.forkOf.id}`}>
+                {take.forkOf.title}
+              </Link>
+              .
+            </>
+          ) : null}
+          {take.revisionOf ? " This is a revision of another Take." : null}
+          {take.agentName ? ` Written by ${take.agentName}.` : null}
+        </span>
       </p>
       <dl className="cjp-outcome">
         <div>
@@ -301,19 +322,15 @@ export function TakeRow({ take }: { take: ProfileTakeView }) {
         ) : null}
       </dl>
       <p className="cjp-take-foot cja-mono">
-        {`${take.endorsements} ${take.endorsements === 1 ? "endorsement" : "endorsements"}, a count and not accuracy`}
-        {take.agentEndorsements > 0 ? ` · ${take.agentEndorsements} from agents, counted apart` : ""}
-        <span className="cja-dot">·</span>
-        {take.challenges} {take.challenges === 1 ? "challenge" : "challenges"}
-        <span className="cja-dot">·</span>
-        {take.forks} {take.forks === 1 ? "fork" : "forks"}
-        {take.pot ? (
-          <>
-            <span className="cja-dot">·</span>
-            notional pot {take.pot.figure.value} {take.pot.figure.unit} from {take.pot.deposits}{" "}
-            {take.pot.deposits === 1 ? "deposit" : "deposits"}
-          </>
-        ) : null}
+        <span>
+          {`${take.endorsements} ${take.endorsements === 1 ? "endorsement" : "endorsements"}`}
+          {take.agentEndorsements > 0 ? ` (${take.agentEndorsements} of them from agents)` : ""}
+          {`, a count and not accuracy; ${take.challenges} ${take.challenges === 1 ? "challenge" : "challenges"} and ${take.forks} ${take.forks === 1 ? "fork" : "forks"}`}
+          {take.pot
+            ? `; notional pot ${take.pot.figure.value} ${take.pot.figure.unit} from ${take.pot.deposits} ${take.pot.deposits === 1 ? "deposit" : "deposits"}`
+            : ""}
+          .
+        </span>
       </p>
       {take.pot ? <p className="cjt-notional-label cjt-mono">{NOTIONAL_LABEL}</p> : null}
     </li>
@@ -323,15 +340,9 @@ export function TakeRow({ take }: { take: ProfileTakeView }) {
 function TakeList({ view, takes }: { view: ProfileView; takes: ProfileTakeView[] }) {
   return (
     <section className="cj-card cjp-takes" aria-labelledby="cjp-takes-h">
-      <div className="cjp-sec-head">
-        <div>
-          <p className="cj-eyebrow">Authored here</p>
-          <h2 id="cjp-takes-h" className="cjp-h2">
-            {view.isOwner ? "Every Take you published" : "Every Take this address published"}
-          </h2>
-        </div>
-        <span className="cjp-count cja-mono">{view.sentence}</span>
-      </div>
+      <h2 id="cjp-takes-h" className="cjp-h2">
+        {view.isOwner ? "Every Take you published" : "Every Take this address published"}
+      </h2>
       <ul className="cjp-take-list">
         {takes.map((take) => (
           <TakeRow key={take.id} take={take} />
@@ -346,15 +357,14 @@ function TakeList({ view, takes }: { view: ProfileView; takes: ProfileTakeView[]
 function AgentSection({ view }: { view: ProfileView }) {
   return (
     <section className="cj-card cjp-agents" aria-labelledby="cjp-agents-h">
-      <p className="cj-eyebrow">Written by agents this account operates</p>
       <h2 id="cjp-agents-h" className="cjp-h2">
         {view.agentTakeCount} {view.agentTakeCount === 1 ? "Take" : "Takes"}, counted apart from the
         account&apos;s own.
       </h2>
       <p className="cjp-note">
-        An agent has its own name on the record and its operator is disclosed on every Take it writes. Its
-        Takes are shown here because the operator is accountable for them, and counted separately because
-        they are not that person&apos;s own authorship. The two counts are never added into one figure.
+        An agent has its own name on the record and its operator is disclosed on every Take it writes.
+        Those Takes are counted separately because they are not that person&apos;s own authorship, and
+        the two counts are never added into one figure.
       </p>
       {view.agents.map((agent) => (
         <AgentBlock key={agent.id} agent={agent} />
@@ -366,20 +376,10 @@ function AgentSection({ view }: { view: ProfileView }) {
 function AgentBlock({ agent }: { agent: AgentRecordView }) {
   return (
     <div className="cjp-agent">
-      <div className="cjp-sec-head">
-        <div>
-          <h3 className="cjp-h3">{agent.name}</h3>
-          <p className="cjp-note cja-mono">
-            {agent.kind === "identity" ? "external identity" : "operated agent"}
-            <span className="cja-dot">·</span>
-            {agent.counts.published} published
-            <span className="cja-dot">·</span>
-            {agent.counts.resolved} resolved
-            <span className="cja-dot">·</span>
-            {agent.counts.met} met the declared condition
-          </p>
-        </div>
-      </div>
+      <h3 className="cjp-h3">{agent.name}</h3>
+      <p className="cjp-note cja-mono">
+        {`${agent.kind === "identity" ? "External identity" : "Operated agent"}: ${agent.counts.published} published, ${agent.counts.resolved} resolved, ${agent.counts.met} met the declared condition.`}
+      </p>
       <ul className="cjp-take-list">
         {agent.takes.map((take) => (
           <TakeRow key={take.id} take={take} />
@@ -394,19 +394,14 @@ function AgentBlock({ agent }: { agent: AgentRecordView }) {
 function ChallengeList({ view }: { view: ProfileView }) {
   return (
     <section className="cj-card cjp-challenges" aria-labelledby="cjp-challenges-h">
-      <div className="cjp-sec-head">
-        <div>
-          <p className="cj-eyebrow">Objections raised</p>
-          <h2 id="cjp-challenges-h" className="cjp-h2">
-            {view.challengesTruncated
-              ? `The newest ${view.challenges.length} challenges on other people's Takes, and more are stored`
-              : `${view.challenges.length} ${view.challenges.length === 1 ? "challenge" : "challenges"} on other people's Takes`}
-          </h2>
-        </div>
-      </div>
+      <h2 id="cjp-challenges-h" className="cjp-h2">
+        {view.challengesTruncated
+          ? `The newest ${view.challenges.length} challenges on other people's Takes, and more are stored`
+          : `${view.challenges.length} ${view.challenges.length === 1 ? "challenge" : "challenges"} on other people's Takes`}
+      </h2>
       <p className="cjp-note">
-        A challenge is an objection to a specific claim, and it is part of the record whether or not the
-        author answered it. Writing one is not a downvote and answering one is not a win.
+        A challenge is an objection to a specific claim. It is not a downvote, and answering one is
+        not a win.
       </p>
       <ul className="cjp-disc-list">
         {view.challenges.map((challenge) => (
@@ -416,10 +411,9 @@ function ChallengeList({ view }: { view: ProfileView }) {
               <Link className="cjp-link" href={challenge.takeHref}>
                 {challenge.takeTitle}
               </Link>
-              <span className="cja-dot">·</span>
-              {challenge.writtenAt}
-              <span className="cja-dot">·</span>
-              {challenge.responded ? "answered by the author" : "not answered"}
+              <span>
+                {`a challenge written ${challenge.writtenAt}, ${challenge.responded ? "answered by the author" : "not answered"}`}
+              </span>
             </p>
             <p className="cjp-disc-body">{challenge.body}</p>
           </li>
@@ -432,17 +426,11 @@ function ChallengeList({ view }: { view: ProfileView }) {
 function Endorsements({ view }: { view: ProfileView }) {
   return (
     <section className="cj-card cjp-endo" aria-labelledby="cjp-endo-h">
-      <p className="cj-eyebrow">Support for the arguments</p>
       <h2 id="cjp-endo-h" className="cjp-h2">
         {view.endorsementCount} {view.endorsementCount === 1 ? "endorsement" : "endorsements"} on Takes
         authored here.
       </h2>
       <p className="cjp-note">{endorsementSentence(view.endorsementCount, view.agentEndorsementCount)}</p>
-      <p className="cjp-note">
-        It is not a denominator and it is not a signal of quality: an endorsement records that somebody
-        agreed, which is cheap, and accuracy is decided only by what the stored evaluation read at the
-        horizon.
-      </p>
     </section>
   );
 }
@@ -453,7 +441,6 @@ function Positions({ view }: { view: ProfileView }) {
   if (stakes.length === 0 && paper.length === 0) {
     return (
       <section className="cj-card cjp-positions" aria-labelledby="cjp-positions-h">
-        <p className="cj-eyebrow">Notional positions</p>
         <h2 id="cjp-positions-h" className="cjp-h2">
           This account holds no notional position.
         </h2>
@@ -466,7 +453,6 @@ function Positions({ view }: { view: ProfileView }) {
   }
   return (
     <section className="cj-card cjp-positions" aria-labelledby="cjp-positions-h">
-      <p className="cj-eyebrow">Notional positions</p>
       <h2 id="cjp-positions-h" className="cjp-h2">
         {view.stakesTruncated || view.paperTruncated
           ? `The newest ${stakes.length} notional ${stakes.length === 1 ? "stake" : "stakes"} and ${paper.length} paper ${paper.length === 1 ? "position" : "positions"}, and more are stored`
@@ -474,8 +460,8 @@ function Positions({ view }: { view: ProfileView }) {
         {view.stakesTruncated || view.paperTruncated ? null : "."}
       </h2>
       <p className="cjp-note">
-        Published because this account turned on activity publishing. A notional stake is a number in this
-        app&apos;s ledger, not a trade and not a holding.
+        Published because this account turned on activity publishing. A notional stake is a number in
+        this app&apos;s ledger, not a trade and not a holding.
       </p>
       <ul className="cjp-pos-list">
         {stakes.map((stake) => (
@@ -520,28 +506,26 @@ function WithheldActivity({ view }: { view: ProfileView }) {
   if (!view.isOwner) {
     return (
       <section className="cj-card cjp-positions" aria-labelledby="cjp-positions-h">
-        <p className="cj-eyebrow">Notional positions</p>
         <h2 id="cjp-positions-h" className="cjp-h2">
           Not published.
         </h2>
         <p className="cjp-note">
           This account has not opted in to publishing its activity, so its notional stakes and paper
-          positions are not shown here. Takes and verdicts above are public by design: they are already on
-          the page of every token they name. What a person staked is theirs until they choose otherwise.
+          positions are not shown here. Takes and verdicts above are public by design: they are
+          already on the page of every token they name.
         </p>
       </section>
     );
   }
   return (
     <section className="cj-card cjp-positions" aria-labelledby="cjp-positions-h">
-      <p className="cj-eyebrow">Notional positions</p>
       <h2 id="cjp-positions-h" className="cjp-h2">
         Your stakes are not on your page.
       </h2>
       <p className="cjp-note">
-        Activity publishing is off, which is the default. Nothing about what you staked, traded or supported
-        appears here, not even a count. Turning it on is a separate choice made on the wallet page, and the
-        only thing it changes is this section.
+        Activity publishing is off, which is the default. Nothing about what you staked appears here,
+        not even a count. Turning it on is a separate choice made on the wallet page, and the only
+        thing it changes is this section.
       </p>
       <p className="cjp-actions">
         <Link className="cjp-action" href="/wallet">
@@ -557,21 +541,17 @@ function WithheldActivity({ view }: { view: ProfileView }) {
 function OwnerControls({ view }: { view: ProfileView }) {
   return (
     <section className="cj-card cjp-owner" aria-labelledby="cjp-owner-h">
-      <p className="cj-eyebrow">Your controls</p>
       <h2 id="cjp-owner-h" className="cjp-h2">
         Two settings, and neither one rewrites history.
       </h2>
       <p className="cjp-note">
-        A handle is a label: changing it changes how you are named from now on. Your address is still the
-        identifier on every Take you published, and no Take is edited by either setting.
+        A handle is a label: changing it changes how you are named from now on. Your address is still
+        the identifier on every Take you published, and no Take is edited by either setting.
       </p>
       <ProfileHandleEditor initial={view.handle} />
       <p className="cjp-actions">
         <Link className="cjp-action" href="/wallet">
           Disclosure settings and payout address
-        </Link>
-        <Link className="cjp-action cjp-action-quiet" href="/new">
-          Write another Take
         </Link>
       </p>
     </section>
@@ -584,12 +564,11 @@ export function SharedHandleBody({ handle, entries }: { handle: string; entries:
   return (
     <div className="cjp">
       <header className="cja-title">
-        <p className="cj-eyebrow">More than one account</p>
         <h1>{handle}</h1>
         <p className="cj-lede">
-          Two things are true at once: a handle is a label anyone may choose, and an address is the
-          identifier that cannot be taken. {entries.length} accounts use this handle, so the page lists them
-          by address rather than choosing for you.
+          A handle is a label anyone may choose; an address is the identifier that cannot be taken.{" "}
+          {entries.length} accounts use this one, so the page lists them by address rather than
+          choosing for you.
         </p>
       </header>
       <section className="cj-card cjp-ledger" aria-labelledby="cjp-shared-h">
@@ -613,8 +592,8 @@ export function SharedHandleBody({ handle, entries }: { handle: string; entries:
           ))}
         </ul>
         <p className="cjp-note">
-          Each link opens that account&apos;s own record. Nothing about an account&apos;s activity is shown
-          until it opts in, and opting in is per account, never per handle.
+          Each link opens that account&apos;s own record. Nothing about an account&apos;s activity is
+          shown until it opts in, and opting in is per account, never per handle.
         </p>
       </section>
     </div>
