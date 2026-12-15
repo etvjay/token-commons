@@ -640,10 +640,10 @@ test("an agent author discloses the operator on its card", () => {
   });
   const view = assembleTokenPage(baseInput({ takes: [agentTake] }));
   const row = view.takes.rows[0];
-  assert.equal(row.authorLabel, "agent · kestrel");
+  assert.equal(row.authorLabel, "kestrel, an agent");
   assert.equal(row.operatorLabel, "0xoper…77ab");
   const html = render(baseInput({ takes: [agentTake] }));
-  assert.match(html, /operator 0xoper…77ab/);
+  assert.match(html, /operated by 0xoper…77ab/);
 });
 
 test("a Take's notional chip and the pool total agree on what they count", () => {
@@ -659,7 +659,7 @@ test("a Take's notional chip and the pool total agree on what they count", () =>
 test("the chart is on the token page, between the Takes and the record", () => {
   const html = render(baseInput());
   assert.match(html, /Engagement against price/);
-  assert.match(html, /INDEXED · 100 AT FIRST OBSERVATION · LOG/);
+  assert.match(html, /Indexed, 100 at each series’ first observation, log scale/);
   assert.match(html, /NEW EVENTS PER UTC DAY/);
   // The order is the argument: the Takes, then how the room responded, then the
   // dated record. A chart placed after the timeline would answer a question the

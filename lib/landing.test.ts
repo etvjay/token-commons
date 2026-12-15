@@ -233,7 +233,7 @@ test("a Take whose forecast the compiler refuses carries the rejection, not a pr
     created_at: "2026-12-15T00:00:00Z",
   });
   assert.equal(bad.kind, "not_evaluable");
-  assert.match(bad.summary, /did not compile · unknown_metric/);
+  assert.match(bad.summary, /did not compile \(unknown_metric\)/);
 });
 
 test("a compilable forecast reads as the predicate the app itself prints", () => {

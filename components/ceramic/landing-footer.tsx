@@ -37,26 +37,13 @@ export function LandingFooter({
                 it gets judged.
               </div>
             </div>
-            <div
-              className="cj-mono"
-              style={{
-                fontSize: 9.5,
-                letterSpacing: ".1em",
-                textTransform: "uppercase",
-                color: "var(--ink-3)",
-                textAlign: "right",
-                lineHeight: 2,
-              }}
-            >
-              Stored universe · {String(quotes.length).padStart(2, "0")} instruments
-              <br />
+            <p className="cj-st cj-fstats">
               {/* The record count is every Take row, not the seven the feed printed:
                   printing the feed's length here stated a false total. */}
               {takeTotal} {takeTotal === 1 ? "Take" : "Takes"} on record
-              {feedLength > 0 && feedLength !== takeTotal ? ` · ${feedLength} shown` : ""}
-              <br />
-              Figures read {capturedLabel}
-            </div>
+              {feedLength > 0 && feedLength !== takeTotal ? `, ${feedLength} shown` : ""}. Figures were
+              read {capturedLabel}.
+            </p>
           </div>
 
           <div className="cj-fcols">
@@ -73,13 +60,6 @@ export function LandingFooter({
               )}
             </div>
             <div>
-              <div className="cj-c">Method</div>
-              <a href="#method">How verdicts work</a>
-              <a href="#basis">One share, two prices</a>
-              <a href="#settlement">Settlement</a>
-              <a href="#method">Attesting a record</a>
-            </div>
-            <div>
               <div className="cj-c">Data</div>
               <a href="https://www.coingecko.com" target="_blank" rel="noreferrer noopener">
                 CoinGecko
@@ -89,12 +69,6 @@ export function LandingFooter({
               </a>
               <a href="#basis">Freshness and clocks</a>
             </div>
-            <div>
-              <div className="cj-c">Record</div>
-              <a href="#universes">The four cards</a>
-              <a href="#settlement">Ledger policy</a>
-              <a href="#feed">Every Take</a>
-            </div>
           </div>
 
           <div className="cj-fbot">
@@ -103,11 +77,12 @@ export function LandingFooter({
               Data provided by{" "}
               <a href="https://www.coingecko.com" target="_blank" rel="noreferrer noopener">
                 CoinGecko
-              </a>{" "}
-              · On-chain data provided by{" "}
+              </a>
+              . On-chain data provided by{" "}
               <a href="https://www.geckoterminal.com" target="_blank" rel="noreferrer noopener">
                 GeckoTerminal
               </a>
+              .
             </span>
           </div>
         </div>

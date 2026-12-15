@@ -77,7 +77,7 @@ export function IndexEntryCard({
         </div>
       </div>
       <p className="cj-index-note">
-        {entry.poolName} · on-chain data provided by{" "}
+        {entry.poolName}. On-chain data provided by{" "}
         <a
           href="https://www.geckoterminal.com"
           target="_blank"

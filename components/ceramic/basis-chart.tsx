@@ -19,7 +19,6 @@ export function BasisBar({ basis }: { basis: LandingBasis }) {
   return (
     <div className="cj-barcard">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 16 }}>
-        <span className="cj-eyebrow">The gap, at one capture</span>
         <span className="cj-mono" style={{ fontSize: 10, color: "var(--ink-3)" }}>
           {basis.a.symbol} {signed} against {basis.b.symbol}
         </span>
@@ -113,7 +112,7 @@ export function BasisChart({ basis }: { basis: LandingBasis }) {
           {basis.b.symbol}
         </span>
         <span style={{ color: "var(--ink-3)" }}>
-          {Math.max(basis.series.a.length, basis.series.b.length)} stored closes · USD
+          {Math.max(basis.series.a.length, basis.series.b.length)} stored daily closes in USD
         </span>
       </div>
     </div>

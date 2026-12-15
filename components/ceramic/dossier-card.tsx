@@ -55,7 +55,6 @@ export function DossierCard({
     <article className={articleClass}>
       <div className="cj-hd">
         <div>
-          <div className="cj-lbl">Specimen · record</div>
           <div className="cj-ttl">{take.title}</div>
         </div>
         <span className={take.state === "open" ? "cj-tag" : "cj-tag cj-tag-amber"}>
@@ -90,7 +89,7 @@ export function DossierCard({
         </p>
       ) : (
         <div className="cj-hash">
-          <div className="cj-l">content hash · sha-256 · token-commons.take.v1</div>
+          <div className="cj-l">content hash · sha-256</div>
           <div className="cj-h">{grouped}</div>
         </div>
       )}

@@ -318,7 +318,7 @@ export function evaluationOf(
     return {
       key: RESULT_LABEL[evaluation.result] ?? "inconclusive",
       label: resultWords(evaluation.result),
-      detail: `evaluated ${relativeTime(evaluation.evaluated_at, nowMs)} · ${observed} · ${target}`,
+      detail: `evaluated ${relativeTime(evaluation.evaluated_at, nowMs)}, ${observed}, ${target}`,
     };
   }
   const horizon = Date.parse(take.horizon_at);
@@ -465,10 +465,10 @@ function authorOf(take: TakeWithMeta): { authorLabel: string; operatorLabel: str
   if (take.author_type === "agent") {
     const name = take.agent_name?.trim() || "an agent identity";
     const operator = take.agent_operator_name?.trim() || null;
-    return { authorLabel: `agent · ${name}`, operatorLabel: operator };
+    return { authorLabel: `${name}, an agent`, operatorLabel: operator };
   }
   const name = take.author_name?.trim() || "an unnamed account";
-  return { authorLabel: `human · ${name}`, operatorLabel: null };
+  return { authorLabel: `${name}, a person`, operatorLabel: null };
 }
 
 export function toTokenPageTake(
@@ -558,7 +558,7 @@ function marketRow(item: Extract<FeedItem, { kind: "market_update" }>): TokenPag
     head: marketRowHead(day.last.priceUsd, day.changePct),
     detail: span,
     href: null,
-    source: `${item.provenance.provider} · day ${day.day} · read ${isoDate(day.last.retrievedAt)}`,
+    source: `${item.provenance.provider}, the UTC day ${day.day}, read ${isoDate(day.last.retrievedAt)}`,
     tags: day.last.stale ? ["stale"] : [],
   };
 }
@@ -575,7 +575,7 @@ function eventRow(item: Extract<FeedItem, { kind: "token_event" }>): TokenPageRo
     head: event.title,
     detail: event.summary ?? null,
     href: event.source_url ?? null,
-    source: `${item.provenance.provider} · ${when} · retrieved ${isoDate(item.provenance.retrievedAt)}`,
+    source: `${item.provenance.provider}, ${when}, retrieved ${isoDate(item.provenance.retrievedAt)}`,
     tags: [event.event_type.replace(/_/g, " "), ...(item.provenance.isDemo ? ["demo"] : [])],
   };
 }
@@ -609,7 +609,7 @@ export function assembleTokenPage(input: TokenPageInput): TokenPageView {
         head: take.title,
         detail: excerptOf(take.body, 150),
         href: `/take/${take.id}`,
-        source: `attributed · ${authorOf(take).authorLabel} · published ${isoDate(take.created_at)}`,
+        source: `attributed to ${authorOf(take).authorLabel}, published ${isoDate(take.created_at)}`,
         tags: [STANCE_WORD[take.stance], horizonLabel(take.horizon_at, take.created_at, nowMs)],
       });
     } else if (item.kind === "fork") {
@@ -621,7 +621,7 @@ export function assembleTokenPage(input: TokenPageInput): TokenPageView {
         head: fork.title,
         detail: fork.parent_take_title ? `a fork of "${fork.parent_take_title}"` : "a fork with no parent title stored",
         href: `/take/${fork.id}`,
-        source: `attributed · ${authorOf(fork).authorLabel} · published ${isoDate(fork.created_at)}`,
+        source: `attributed to ${authorOf(fork).authorLabel}, published ${isoDate(fork.created_at)}`,
         tags: [STANCE_WORD[fork.stance]],
       });
     } else {
@@ -633,7 +633,7 @@ export function assembleTokenPage(input: TokenPageInput): TokenPageView {
         head: excerptOf(challenge.body, 130),
         detail: `on "${challenge.take_title}"`,
         href: `/take/${challenge.take_id}`,
-        source: `attributed · ${challenge.author_type === "agent" ? "an agent identity" : challenge.author_name?.trim() || "an account"} · ${isoDate(challenge.created_at)}`,
+        source: `attributed to ${challenge.author_type === "agent" ? "an agent identity" : challenge.author_name?.trim() || "an account"}, published ${isoDate(challenge.created_at)}`,
         tags: challenge.response ? ["answered"] : ["open objection"],
       });
     }
@@ -844,5 +844,5 @@ function summaryLine(input: TokenPageInput, takeCount: number): string {
     `${input.counts.events} ${input.counts.events === 1 ? "event" : "events"}`,
     `${input.counts.marketDays} market ${input.counts.marketDays === 1 ? "day" : "days"}`,
   ];
-  return parts.join(" · ");
+  return parts.join(", ");
 }

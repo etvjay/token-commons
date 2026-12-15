@@ -8,6 +8,7 @@ import { NOTIONAL_LABEL } from "@/lib/pool-view";
 import { TEST_MINT_ADDRESS, isDevnetDemoToken } from "@/lib/swap-config";
 import type { TokenPageFigure, TokenPageTake, TokenPageView } from "@/lib/token-page";
 import { TAKE_SORTS } from "@/lib/token-page";
+import { Disclosure } from "./disclosure";
 import { Spark } from "./spark";
 import { NewsBriefStrip } from "./news-brief-strip";
 
@@ -70,9 +71,6 @@ export function TokenPageBody({
   return (
     <div className="cjt">
       <header className="cja-title">
-        <p className="cj-eyebrow">
-          {view.equity ? "Tokenized equity" : "Token"} · {view.network}
-        </p>
         <h1>
           {view.symbol}
           {view.name && view.name !== view.symbol ? (
@@ -80,20 +78,16 @@ export function TokenPageBody({
           ) : null}
         </h1>
         <p className="cj-lede">
-          Every argument on record about {view.symbol}, beside the stored market read each one is
-          argued against. The Takes come first and none of them is the token's official view; the
-          record of what happened follows, one row per moment, so an argument can be checked against
-          the day it was written.
+          Every argument on record about {view.symbol}, beside the market read each one was written
+          against. The Takes come first and none of them is the token&apos;s official view; what
+          happened follows, so an argument can be checked against the day it was written.
         </p>
       </header>
 
       <div className="cja-prov">
         <p className="cja-prov-facts cja-mono">
-          {view.factsLine}
-          <span className="cja-dot">·</span>
-          mint {view.address}
-          <span className="cja-dot">·</span>
-          market read {view.market.read.retrievedAt ? isoDate(view.market.read.retrievedAt) : "none stored"}
+          {view.factsLine}. Mint {view.address}. Market read{" "}
+          {view.market.read.retrievedAt ? isoDate(view.market.read.retrievedAt) : "none stored"}.
         </p>
         <div className="cja-prov-attr">
           <DataAttribution source="market" tone="ceramic" />
@@ -107,17 +101,18 @@ export function TokenPageBody({
 
       <ConvictionChart model={conviction} hrefFor={href} />
 
-      <NewsSection view={view} />
-
       <TimelineSection view={view} nowMs={nowMs} />
 
-      <PoolSection view={view} dark={!devnetTrade} />
-
-      {view.wrapper ? <WrapperSection view={view} /> : null}
-
-      <AboutSection view={view} />
-
-      <DiscussionSection view={view} nowMs={nowMs} />
+      <Disclosure
+        summary="Everything else about this token"
+        count={`the news brief, liquidity and pools, the wrappers, what the token is, and the ${view.discussion.count} ${view.discussion.count === 1 ? "objection" : "objections"} against its Takes`}
+      >
+        <NewsSection view={view} />
+        <PoolSection view={view} dark={!devnetTrade} />
+        {view.wrapper ? <WrapperSection view={view} /> : null}
+        <AboutSection view={view} />
+        <DiscussionSection view={view} nowMs={nowMs} />
+      </Disclosure>
 
       <NextSection view={view} devnetTrade={devnetTrade} />
     </div>
@@ -138,7 +133,7 @@ function Figure({ f }: { f: TokenPageFigure }) {
       <span className="cjt-fig-w">{f.window}</span>
       <span className="cjt-fig-clock cjt-mono">
         {f.readAt === null ? "no read time" : `read ${isoDate(f.readAt)}`}
-        {f.observedAt ? ` · observed ${isoDate(f.observedAt)}` : ""}
+        {f.observedAt ? `, observed ${isoDate(f.observedAt)}` : ""}
       </span>
     </div>
   );
@@ -155,15 +150,14 @@ function MarketRead({ view }: { view: TokenPageView }) {
     <section className="cj-card cjt-read" aria-labelledby="cjt-read-h">
       <div className="cjt-read-top">
         <div className="cjt-read-id">
-          <p className="cj-eyebrow">The market read</p>
           <h2 id="cjt-read-h" className={`cjt-quote cjt-tnum${price?.value ? "" : " cjt-quote-absent"}`}>
             {price?.value ?? "no price stored"}
           </h2>
-          <p className="cjt-mint cjt-mono">{view.address}</p>
           <p className="cjt-pair">
             {view.name}
-            {view.equity ? ` · wraps ${view.underlying ?? "an unnamed equity"}` : ""}
+            {view.equity && view.underlying ? `, a token that wraps ${view.underlying}` : ""}
           </p>
+          <p className="cjt-mint cjt-mono">{view.address}</p>
         </div>
 
         <div className="cjt-deltas">
@@ -192,7 +186,6 @@ function MarketRead({ view }: { view: TokenPageView }) {
       ) : null}
 
       <div className="cjt-figs">
-        <Figure f={view.market.figures[0]} />
         {rest.map((f) => (
           <Figure f={f} key={f.key} />
         ))}
@@ -212,8 +205,8 @@ function MarketRead({ view }: { view: TokenPageView }) {
               it was a fresh read or a stored one. */}
           {read.freshness === "unavailable"
             ? "no provider read is stored for this token"
-            : `${view.market.freshnessLabel} · read ${read.retrievedAt ? isoDate(read.retrievedAt) : "at an unrecorded time"}`}
-          {view.market.errorNote ? ` · ${view.market.errorNote}` : ""}
+            : `${view.market.freshnessLabel}, read ${read.retrievedAt ? isoDate(read.retrievedAt) : "at an unrecorded time"}`}
+          {view.market.errorNote ? `, ${view.market.errorNote}` : ""}
         </p>
         {view.market.seriesNote ? <p className="cjt-src">{view.market.seriesNote}</p> : null}
         {view.market.sessionsNote ? <p className="cjt-sessions">{view.market.sessionsNote}</p> : null}
@@ -228,22 +221,16 @@ function TakeCard({ take, symbol, nowMs }: { take: TokenPageTake; symbol: string
   const stance = STANCE[take.stance];
   return (
     <article className="cj-card cj-claim cjt-take">
-      <div className="cj-meta">
-        <span className="cj-sym">{symbol}</span>
-        <span className="cj-stance">
-          <i className={stance.dot} aria-hidden="true" />
-          {stance.word}
-        </span>
-        <span className="cj-pill" style={{ marginLeft: "auto" }}>
-          {take.horizonLabel}
-        </span>
-      </div>
+      <p className="cj-meta">
+        {symbol}, <span className="cj-stance">{stance.word.toLowerCase()}</span>
+        <i className={stance.dot} aria-hidden="true" /> {take.horizonLabel}
+      </p>
 
       <p className="cjt-author">
         {take.authorLabel}
-        {take.operatorLabel ? ` · operator ${take.operatorLabel}` : ""} · published{" "}
+        {take.operatorLabel ? `, operated by ${take.operatorLabel}` : ""}, published{" "}
         {relativeTime(take.publishedAt, nowMs)}
-        {take.fixture ? " · demo fixture" : ""}
+        {take.fixture ? ", demo fixture" : ""}
       </p>
 
       <h3 className="cj-title">
@@ -252,50 +239,30 @@ function TakeCard({ take, symbol, nowMs }: { take: TokenPageTake; symbol: string
 
       <p className="cj-excerpt">{take.excerpt}</p>
 
-      <div className="cj-chips">
+      <p className="cjt-predicate">
         <span className={`cj-chip${take.predicate.kind === "compiled" ? "" : " cj-chip-none"}`}>
           {take.predicate.summary}
         </span>
-        {take.invalidationCount > 0 ? (
-          <span className="cj-chip">
-            invalidation × {take.invalidationCount}
-          </span>
-        ) : null}
-      </div>
+        {take.invalidationCount > 0 ? <span className="cjt-predicate-x">and {take.invalidationCount} stated ways to be proven wrong</span> : null}
+      </p>
 
-      <div className="cjt-eval" data-state={take.evaluation.key}>
-        <span className="cjt-eval-k">forecast · {take.evaluation.label}</span>
+      <p className="cjt-eval" data-state={take.evaluation.key}>
+        <span className="cjt-eval-k">Forecast: {take.evaluation.label}.</span>{" "}
         <span className="cjt-eval-d">{take.evaluation.detail}</span>
-      </div>
+      </p>
 
-      <div className="cj-foot">
-        <div className="cj-counts">
-          <span>
-            endorse <b>{take.endorse}</b>
-          </span>
-          <span>
-            challenge <b>{take.challenge}</b>
-          </span>
-          <span>
-            fork <b>{take.fork}</b>
-          </span>
-        </div>
-        {take.notional === null ? null : (
-          <span className="cj-poolchip">{take.notional} notional</span>
-        )}
-      </div>
+      <p className="cj-foot">
+        {take.endorse} {take.endorse === 1 ? "endorsement" : "endorsements"}, {take.challenge}{" "}
+        {take.challenge === 1 ? "challenge" : "challenges"}, {take.fork}{" "}
+        {take.fork === 1 ? "fork" : "forks"}
+        {take.notional === null ? "" : `, ${take.notional} notional`}.
+      </p>
 
       {take.notional === null ? null : <p className="cjt-notional-label cjt-mono">{NOTIONAL_LABEL}</p>}
 
       <div className="cj-actions">
         <Link className="cj-b-s cj-primary" href={`/take/${take.id}`}>
-          Read
-        </Link>
-        <Link className="cj-b-s" href={`/take/${take.id}`}>
-          Challenge
-        </Link>
-        <Link className="cj-b-s" href={`/take/${take.id}`}>
-          Fork
+          Read the Take
         </Link>
       </div>
       <div className="cj-claim-spacer" />
@@ -318,7 +285,6 @@ function TakesSection({
     <section className="cjt-sec" id="takes">
       <div className="cj-sechead">
         <div className="cj-l">
-          <p className="cj-eyebrow">The arguments</p>
           <h2>
             {total === 0
               ? `No Take is on record for ${view.symbol}`
@@ -351,7 +317,6 @@ function TakesSection({
 
       {rows.length === 0 ? (
         <div className="cj-card cjt-void">
-          <p className="cj-eyebrow">Nothing to read yet</p>
           <h3>A token with no Takes is a token with no argument to weigh.</h3>
           <p>
             The market read above is a fact about {view.symbol}. A Take is the interpretation of it,
@@ -375,10 +340,10 @@ function TakesSection({
             ))}
           </div>
           <p className="cjt-note">
-            {TAKE_SORTS.find((s) => s.key === sort)?.note}. Engagement is a count of readers who
-            responded, not a measure of whether the Take is right: {endorsements}{" "}
-            {endorsements === 1 ? "endorsement" : "endorsements"} across this token say how many
-            people agreed, and nothing about the forecast.
+            Sorted by {TAKE_SORTS.find((s) => s.key === sort)?.note}. Engagement counts readers who
+            responded, never whether the Take is right: {endorsements}{" "}
+            {endorsements === 1 ? "endorsement" : "endorsements"} say how many people agreed, and
+            nothing about the forecast.
           </p>
         </>
       )}
@@ -393,11 +358,10 @@ function NewsSection({ view }: { view: TokenPageView }) {
     <section className="cjt-sec" id="news">
       <div className="cj-sechead">
         <div className="cj-l">
-          <p className="cj-eyebrow">News brief</p>
           <h2>What the news says about {view.symbol}</h2>
           <p className="cj-lede">
-            Items are attached to {view.symbol} by a named term in the headline or the article
-            text, never by a model's guess. A brief summarises only the items listed under it.
+            Items are attached to {view.symbol} by a named term in the headline or the article text,
+            never by a model&apos;s guess, and a brief summarises only the items listed under it.
           </p>
         </div>
       </div>
@@ -415,13 +379,11 @@ function TimelineSection({ view, nowMs }: { view: TokenPageView; nowMs: number }
     <section className="cjt-sec" id="timeline">
       <div className="cj-sechead">
         <div className="cj-l">
-          <p className="cj-eyebrow">The record</p>
           <h2>Timeline</h2>
           <p className="cj-lede">
             What happened around {view.symbol}, beside what was argued about it. Market observations
-            are grouped to one row per UTC day, so a day of price ticks cannot crowd out the
-            arguments; each row names the window it covers and the two observations it measures
-            between.
+            are grouped to one row per UTC day so a day of price ticks cannot crowd out the arguments,
+            and each row names the two observations it measures between.
           </p>
         </div>
       </div>
@@ -488,12 +450,11 @@ function PoolSection({ view, dark }: { view: TokenPageView; dark: boolean }) {
     <section className="cjt-sec" id="pool">
       <div className="cj-sechead">
         <div className="cj-l">
-          <p className="cj-eyebrow">Where an exit would happen</p>
           <h2>Liquidity &amp; pools</h2>
           <p className="cj-lede">
-            A price on a page is not a price you can trade at. The deepest stored pool for {view.symbol}{" "}
-            says how much could actually be sold against, and the notional positions beside it say what
-            has been committed to the arguments, none of which holds or moves funds.
+            A price on a page is not a price you can trade at. The deepest stored pool says how much
+            could actually be sold against, and the notional positions say what has been committed to
+            the arguments, none of which holds or moves funds.
           </p>
         </div>
       </div>
@@ -516,7 +477,7 @@ function PoolSection({ view, dark }: { view: TokenPageView; dark: boolean }) {
                   : `$${Math.round(pool.deepest.volume24hUsd).toLocaleString("en-US")}`}
               </p>
               <p className="cjt-pool-foot">
-                On-chain data provided by GeckoTerminal · read{" "}
+                On-chain data provided by GeckoTerminal, read{" "}
                 {pool.deepest.retrievedAt ? isoDate(pool.deepest.retrievedAt) : "at an unrecorded time"}
               </p>
             </>
@@ -541,7 +502,7 @@ function PoolSection({ view, dark }: { view: TokenPageView; dark: boolean }) {
                 <span className="cjt-unit">USDC</span>
               </p>
               <p className="cjt-pool-line">
-                YES {notional.yes} · NO {notional.no}
+                YES {notional.yes}, NO {notional.no}
               </p>
               <p className="cjt-pool-foot">{notional.note}</p>
               <p className="cjt-notional-label cjt-mono">{notional.label}</p>
@@ -581,7 +542,6 @@ function WrapperSection({ view }: { view: TokenPageView }) {
     <section className="cjt-sec" id="wrappers">
       <div className="cj-sechead">
         <div className="cj-l">
-          <p className="cj-eyebrow">Two instruments, one equity</p>
           <h2>Wrappers over {wrapper.underlying ?? "the same equity"}</h2>
           <p className="cj-lede">
             More than one issuer wraps this equity on Solana. Both tokens are claims on the same
@@ -641,11 +601,10 @@ function AboutSection({ view }: { view: TokenPageView }) {
     <section className="cjt-sec" id="about">
       <div className="cj-sechead">
         <div className="cj-l">
-          <p className="cj-eyebrow">The instrument</p>
           <h2>About {view.symbol}</h2>
           <p className="cj-lede">
             What this token is, from the record the app holds: its mint and network, the equity it
-            wraps where it wraps one, and the provider profile when one has been cached.
+            wraps where it wraps one, and the provider profile when one is cached.
           </p>
         </div>
       </div>
@@ -701,7 +660,7 @@ function AboutSection({ view }: { view: TokenPageView }) {
               ) : null}
               <p className="cjt-src">
                 read {isoDate(profile.readAt)}
-                {profile.observedAt ? ` · provider updated ${isoDate(profile.observedAt)}` : ""}
+                {profile.observedAt ? `, provider updated ${isoDate(profile.observedAt)}` : ""}
               </p>
             </>
           ) : (
@@ -729,12 +688,11 @@ function DiscussionSection({ view, nowMs }: { view: TokenPageView; nowMs: number
     <section className="cjt-sec" id="discussion">
       <div className="cj-sechead">
         <div className="cj-l">
-          <p className="cj-eyebrow">Objections</p>
           <h2>Discussion</h2>
           <p className="cj-lede">
-            A challenge names a specific objection to a Take. It is not a vote and it does not lower
-            the Take's standing: the objection is on the record beside the argument it answers, one
-            level deep, with the author's reply when there is one.
+            A challenge names a specific objection to a Take. It is not a vote and does not lower the
+            Take&apos;s standing: the objection sits beside the argument it answers, one level deep,
+            with the author&apos;s reply when there is one.
           </p>
         </div>
       </div>
@@ -752,10 +710,10 @@ function DiscussionSection({ view, nowMs }: { view: TokenPageView; nowMs: number
           {rows.map((row) => (
             <li className="cj-card cjt-disc-row" key={row.id}>
               <p className="cjt-disc-meta">
-                {row.authorLabel} · {relativeTime(row.at, nowMs)} · on{" "}
+                {row.authorLabel}, {relativeTime(row.at, nowMs)}, on{" "}
                 <Link href={`/take/${row.takeId}`}>{row.takeTitle}</Link>
                 {row.evidence > 0
-                  ? ` · ${row.evidence} evidence ${row.evidence === 1 ? "reference" : "references"}`
+                  ? `, ${row.evidence} evidence ${row.evidence === 1 ? "reference" : "references"}`
                   : ""}
               </p>
               <p className="cjt-disc-body">{row.body}</p>
@@ -780,67 +738,29 @@ function NextSection({ view, devnetTrade }: { view: TokenPageView; devnetTrade: 
     <section className="cjt-sec" id="next">
       <div className="cj-sechead">
         <div className="cj-l">
-          <p className="cj-eyebrow">What to do with this</p>
           <h2>Where to go next</h2>
           <p className="cj-lede">
-            Three ways out of this page: add an argument, read the one carrying the most attention, or
-            look at where the token could be sold against.
+            Adding an argument is the action this page exists to serve. The other way out is the Take
+            that has drawn the most attention so far.
           </p>
         </div>
       </div>
 
       <div className="cjt-next">
-        <div className="cj-card cjt-next-card">
-          <p className="cjt-pool-k">Publish</p>
-          <h3 className="cjt-next-h">Put a Take on record for {view.symbol}</h3>
-          <p className="cjt-next-copy">
-            A stance, a horizon, the evidence you are reading and the condition that would prove you
-            wrong. It sits beside every other Take here, and it is scored when the horizon ends.
-          </p>
-          <Link className="cj-btn cj-btn-primary cja-btn-sm" href={view.next.publish}>
-            Write a Take
+        <p className="cjt-next-copy">
+          {view.next.readTake
+            ? `The Take carrying the most attention on ${view.symbol} is “${view.next.readTake.title}”. Attention is not accuracy: read the challenges on it before you agree.`
+            : `No Take is on record for ${view.symbol} yet, so writing one is the action that starts it.`}
+        </p>
+        <div className="cja-entry-actions">
+          <Link className="cj-btn cj-btn-primary" href={view.next.publish}>
+            Write a Take on {view.symbol}
           </Link>
-        </div>
-
-        <div className="cj-card cjt-next-card">
-          <p className="cjt-pool-k">Read</p>
           {view.next.readTake ? (
-            <>
-              <h3 className="cjt-next-h">{view.next.readTake.title}</h3>
-              <p className="cjt-next-copy">
-                The Take on this token with the most endorsements, challenges and forks so far. That
-                is a measure of attention, not of accuracy: read the challenges on it before you
-                agree.
-              </p>
-              <Link className="cj-btn cj-btn-ghost cja-btn-sm" href={`/take/${view.next.readTake.id}`}>
-                Read the deepest argument
-              </Link>
-            </>
-          ) : (
-            <>
-              <h3 className="cjt-next-h">No argument to read yet</h3>
-              <p className="cjt-next-copy">
-                There is no Take on {view.symbol}, so there is nothing to open. The publish action
-                beside this card is the one that creates the first.
-              </p>
-              <span className="cjt-next-absent">nothing on record</span>
-            </>
-          )}
-        </div>
-
-        <div className="cj-card cjt-next-card">
-          <p className="cjt-pool-k">Exit</p>
-          <h3 className="cjt-next-h">
-            {view.pool.deepest ? view.pool.deepest.poolName : "No pool is stored"}
-          </h3>
-          <p className="cjt-next-copy">
-            {view.pool.deepest
-              ? "The deepest pool this token trades in, with the depth a sale would work against. The figure is a stored read, dated above."
-              : "No pool read is stored for this token, so this page cannot say what an exit would meet. It does not guess at a depth."}
-          </p>
-          <Link className="cj-btn cj-btn-ghost cja-btn-sm" href={view.next.poolHref}>
-            {view.next.poolLabel}
-          </Link>
+            <Link className="cj-btn cj-btn-ghost cja-btn-sm" href={`/take/${view.next.readTake.id}`}>
+              Read the most discussed Take
+            </Link>
+          ) : null}
         </div>
       </div>
 
