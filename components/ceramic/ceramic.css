@@ -2405,3 +2405,1001 @@ body:has(.ceramic) {
     padding-bottom: 24px;
   }
 }
+
+/* ============================================================================
+   the app shell and the token index
+   ----------------------------------------------------------------------------
+   Page one of the interior rebuild. Nothing here declares a second material:
+   every surface in this block is `.cj-card`, `.cj-dark`, `.cj-btn` or a token
+   from the top of this file, placed. The `cja-` prefix keeps these names out of
+   the landing page's namespace, whose `.cj-appbar` and `.cj-side` are a
+   miniature of the app rather than the app itself.
+
+   The one shape rule: the row is one card, the rail is not a card, and the
+   header is a lit bar rather than an object. A page gets one dark object
+   (`cja-record`) and it is the figure that decides whether an exit exists.
+   ========================================================================== */
+
+.ceramic .cja-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- header ------------------------------------------------------------- */
+.ceramic .cja-header {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  background: rgba(252, 252, 253, 0.86);
+  backdrop-filter: blur(14px) saturate(1.1);
+  border-bottom: 1px solid rgba(16, 24, 40, 0.08);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.7),
+    0 8px 20px -18px rgba(16, 24, 40, 0.4);
+}
+.ceramic .cja-header-in {
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 0 40px;
+  height: 68px;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.ceramic .cja-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--serif);
+  font-size: 17px;
+  letter-spacing: -0.012em;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+.ceramic .cja-brand .cj-mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+}
+.ceramic .cja-nav {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.ceramic .cja-nav a {
+  position: relative;
+  padding: 4px 0;
+  white-space: nowrap;
+  transition: color 0.18s ease;
+}
+.ceramic .cja-nav a:hover {
+  color: var(--ink);
+}
+.ceramic .cja-nav a[aria-current="page"] {
+  color: var(--ink);
+}
+.ceramic .cja-nav a[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 1px;
+  background: var(--ink);
+}
+
+.ceramic .cja-search {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ceramic .cja-search-input {
+  height: 36px;
+  width: 208px;
+  min-width: 0;
+  border-radius: 10px;
+  border: 1px solid #dde2e8;
+  background: linear-gradient(180deg, #ffffff, #fbfcfd);
+  padding: 0 12px;
+  font-family: var(--sans);
+  font-size: 12.5px;
+  color: var(--ink);
+  box-shadow: inset 0 1px 2px rgba(16, 24, 40, 0.05);
+}
+.ceramic .cja-search-input::placeholder {
+  color: var(--ink-4);
+}
+.ceramic .cja-search-btn {
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid #dee2e8;
+  background: linear-gradient(180deg, #ffffff, #f6f7f9);
+  color: var(--ink-2);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: background 0.16s ease;
+}
+.ceramic .cja-search-btn:hover {
+  background: linear-gradient(180deg, #ffffff, #f0f2f5);
+  color: var(--ink);
+}
+.ceramic .cja-header-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 0 0 auto;
+}
+
+/* the smaller control size the bar needs; the 44px button is the page's */
+.ceramic .cja-btn-sm {
+  height: 34px;
+  padding: 0 13px;
+  font-size: 12px;
+  border-radius: 10px;
+}
+
+.ceramic .cja-wallet {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ceramic .cja-wallet-idle {
+  display: inline-block;
+  width: 118px;
+  height: 32px;
+}
+.ceramic .cja-wallet-addr {
+  font-size: 11px;
+  padding: 5px 9px;
+  border-radius: var(--r-pill);
+  border: 1px solid rgba(34, 96, 74, 0.26);
+  background: rgba(34, 96, 74, 0.08);
+  color: var(--pos);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+.ceramic .cja-wallet-link {
+  font-family: var(--sans);
+  font-size: 11px;
+  color: var(--ink-3);
+  background: none;
+  border: 0;
+  border-bottom: 1px solid rgba(16, 24, 40, 0.18);
+  padding: 2px 0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ceramic .cja-wallet-link[disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+/* The wallet's own words sit under the control rather than beside it: inline,
+   the sentence widened the sticky bar past the page and clipped at the edge. */
+.ceramic .cja-wallet-error {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 70;
+  width: max-content;
+  max-width: 250px;
+  padding: 8px 10px;
+  border-radius: var(--r-12);
+  border: 1px solid #e5e7ea;
+  background: linear-gradient(180deg, #ffffff, #fbfcfd);
+  box-shadow: var(--stack);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  line-height: 1.55;
+  color: var(--neg);
+  text-align: left;
+  white-space: normal;
+}
+
+/* Focus is visible on every control in this block. The shell's links and
+   buttons inherit the global rule; inputs and the disclosure need their own. */
+.ceramic .cja-search-input:focus-visible,
+.ceramic .cja-search-btn:focus-visible,
+.ceramic .cja-rail-toggle:focus-visible,
+.ceramic .cja-wallet-link:focus-visible,
+.ceramic .cja-wallet .cj-btn:focus-visible {
+  outline: 2px solid var(--acid);
+  outline-offset: 2px;
+}
+
+/* ---- body: rail + main -------------------------------------------------- */
+.ceramic .cja-body {
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 36px 40px 56px;
+  display: grid;
+  grid-template-columns: 212px minmax(0, 1fr);
+  gap: 44px;
+  align-items: start;
+}
+.ceramic .cja-main {
+  min-width: 0;
+}
+.ceramic .cja-rail {
+  position: sticky;
+  top: 92px;
+  min-width: 0;
+}
+.ceramic .cja-rail-toggle {
+  display: none;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: 38px;
+  padding: 0 13px;
+  border-radius: var(--r-12);
+  border: 1px solid #dde2e8;
+  background: linear-gradient(180deg, #ffffff, #f7f8fa);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+  cursor: pointer;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 1px 2px rgba(16, 24, 40, 0.05);
+}
+.ceramic .cja-rail-sign {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.ceramic .cja-rail-body {
+  display: block;
+}
+.ceramic .cja-rail-group + .cja-rail-group {
+  margin-top: 24px;
+}
+.ceramic .cja-rail-head {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+  margin: 0 0 9px;
+}
+.ceramic .cja-rail-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ceramic .cja-rail-link {
+  display: block;
+  padding: 7px 10px 7px 11px;
+  border-left: 1px solid rgba(16, 24, 40, 0.12);
+  transition:
+    border-color 0.16s ease,
+    background 0.16s ease;
+}
+.ceramic .cja-rail-link:hover {
+  border-left-color: rgba(16, 24, 40, 0.34);
+  background: rgba(255, 255, 255, 0.5);
+}
+.ceramic .cja-rail-link[aria-current="page"] {
+  border-left: 2px solid var(--acid);
+  padding-left: 10px;
+  background: rgba(255, 255, 255, 0.66);
+}
+.ceramic .cja-rail-label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+  line-height: 1.3;
+}
+.ceramic .cja-rail-note {
+  display: block;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--ink-4);
+  margin-top: 2px;
+}
+.ceramic .cja-rail-foot {
+  margin-top: 26px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(16, 24, 40, 0.11);
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--ink-3);
+  max-width: 24ch;
+}
+
+/* ---- title block and provenance ---------------------------------------- */
+.ceramic .cja-title h1 {
+  font-size: 42px;
+  line-height: 1.06;
+  letter-spacing: -0.028em;
+  margin-top: 14px;
+  max-width: 24ch;
+}
+.ceramic .cja-title .cj-lede {
+  margin-top: 16px;
+  max-width: 62ch;
+  font-size: 15.5px;
+}
+.ceramic .cja-prov {
+  margin-top: 26px;
+  padding: 14px 0;
+  border-top: 1px solid rgba(16, 24, 40, 0.12);
+  border-bottom: 1px solid rgba(16, 24, 40, 0.12);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 28px;
+}
+.ceramic .cja-prov-facts {
+  font-size: 9.5px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  line-height: 1.9;
+}
+.ceramic .cja-dot {
+  color: var(--ink-4);
+  padding: 0 7px;
+}
+.ceramic .cja-prov-attr {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+.ceramic .cja-attr {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.03em;
+  color: var(--ink-4);
+  line-height: 1.8;
+}
+.ceramic .cja-attr-link {
+  color: #4a5057;
+  border-bottom: 1px solid rgba(16, 24, 40, 0.22);
+}
+
+/* ---- the lead row: one dark object, one entrance ----------------------- */
+.ceramic .cja-lead {
+  display: grid;
+  grid-template-columns: 1.12fr 1fr;
+  gap: 20px;
+  margin-top: 26px;
+  align-items: stretch;
+}
+.ceramic .cja-record {
+  padding: 24px 26px 22px;
+  display: flex;
+  flex-direction: column;
+}
+.ceramic .cja-record-k {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: rgba(242, 242, 243, 0.66);
+}
+.ceramic .cja-record-v {
+  font-family: var(--serif);
+  font-size: 40px;
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+  color: #f6f6f7;
+  margin-top: 12px;
+}
+.ceramic .cja-record-absent {
+  font-family: var(--serif);
+  font-size: 23px;
+  line-height: 1.2;
+  color: #ececed;
+  margin-top: 12px;
+}
+.ceramic .cja-record-sub {
+  font-size: 12px;
+  line-height: 1.5;
+  color: rgba(242, 242, 243, 0.78);
+  margin-top: 8px;
+}
+.ceramic .cja-record-sub a {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.35);
+}
+.ceramic .cja-record-foot {
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1.8;
+  letter-spacing: 0.03em;
+  color: rgba(242, 242, 243, 0.62);
+  margin-top: auto;
+  padding-top: 16px;
+}
+.ceramic .cja-record-foot a {
+  color: rgba(255, 255, 255, 0.86);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.34);
+}
+
+.ceramic .cja-entry {
+  padding: 24px 26px;
+  display: flex;
+  flex-direction: column;
+}
+.ceramic .cja-entry-h {
+  font-family: var(--serif);
+  font-size: 22px;
+  line-height: 1.16;
+  letter-spacing: -0.02em;
+  margin-top: 10px;
+  max-width: 26ch;
+}
+.ceramic .cja-entry-h a {
+  border-bottom: 1px solid rgba(16, 24, 40, 0.28);
+}
+.ceramic .cja-entry-copy {
+  font-size: 12.5px;
+  line-height: 1.62;
+  color: var(--ink-2);
+  margin-top: 10px;
+  max-width: 46ch;
+}
+.ceramic .cja-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 18px;
+}
+.ceramic .cja-entry-foot {
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+
+/* ---- filters and sorts -------------------------------------------------- */
+.ceramic .cja-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+  margin-top: 30px;
+  padding: 14px 0;
+  border-top: 1px solid rgba(16, 24, 40, 0.12);
+  border-bottom: 1px solid rgba(16, 24, 40, 0.12);
+}
+.ceramic .cja-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ceramic .cja-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: var(--r-pill);
+  border: 1px solid #dde2e8;
+  background: linear-gradient(180deg, #ffffff, #f7f8fa);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 1px 2px rgba(16, 24, 40, 0.05);
+  transition:
+    color 0.16s ease,
+    background 0.16s ease;
+}
+.ceramic .cja-chip:hover {
+  color: var(--ink);
+  background: linear-gradient(180deg, #ffffff, #f1f3f6);
+}
+.ceramic .cja-chip[aria-current="page"] {
+  background: linear-gradient(180deg, #2c404f, #1e2c37);
+  border-color: #1a2731;
+  color: #fff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 1px 2px rgba(16, 24, 40, 0.22);
+}
+.ceramic .cja-chip-n {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--ink-4);
+  background: rgba(16, 24, 40, 0.06);
+  border-radius: var(--r-pill);
+  padding: 1px 6px;
+}
+.ceramic .cja-chip[aria-current="page"] .cja-chip-n {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.18);
+}
+.ceramic .cja-sorts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  font-size: 12.5px;
+}
+.ceramic .cja-sorts-label {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+.ceramic .cja-sort {
+  color: var(--ink-2);
+  padding-bottom: 2px;
+  border-bottom: 1px solid transparent;
+  transition: color 0.16s ease;
+}
+.ceramic .cja-sort:hover {
+  color: var(--ink);
+}
+.ceramic .cja-sort[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 500;
+  border-bottom-color: var(--ink);
+}
+.ceramic .cja-searchline {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  color: var(--ink-3);
+  margin-top: 14px;
+  line-height: 1.9;
+}
+.ceramic .cja-searchline strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+.ceramic .cja-searchclear {
+  margin-left: 10px;
+  border-bottom: 1px solid rgba(16, 24, 40, 0.24);
+  color: #4a5057;
+}
+
+/* ---- the rows ----------------------------------------------------------- */
+.ceramic .cja-rowhead {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 0.95fr);
+  gap: 22px;
+  padding: 20px 22px 8px;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+.ceramic .cja-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.ceramic .cja-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 0.95fr);
+  gap: 22px;
+  padding: 20px 22px;
+  align-items: start;
+  height: 100%;
+}
+.ceramic .cja-row-id {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.ceramic .cja-sym {
+  font-family: var(--serif);
+  font-size: 25px;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  align-self: flex-start;
+  border-bottom: 1px solid transparent;
+  transition: border-color 0.16s ease;
+}
+.ceramic .cja-sym:hover {
+  border-bottom-color: rgba(16, 24, 40, 0.35);
+}
+.ceramic .cja-name {
+  font-size: 12.5px;
+  color: var(--ink-2);
+  line-height: 1.35;
+}
+.ceramic .cja-addr {
+  font-size: 9.5px;
+  color: var(--ink-4);
+  letter-spacing: 0.04em;
+  word-break: break-all;
+}
+.ceramic .cja-kind {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+  margin-top: 5px;
+  line-height: 1.6;
+}
+.ceramic .cja-row-market,
+.ceramic .cja-row-depth,
+.ceramic .cja-row-takes {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+.ceramic .cja-price {
+  font-family: var(--serif);
+  font-size: 25px;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.ceramic .cja-delta {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ink-2);
+}
+.ceramic .cja-delta.cja-up {
+  color: var(--pos);
+}
+.ceramic .cja-delta.cja-down {
+  color: var(--neg);
+}
+.ceramic .cja-week {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  margin-top: 2px;
+}
+.ceramic .cja-clock-lbl {
+  font-family: var(--mono);
+  font-style: normal;
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+  margin-left: 6px;
+  white-space: nowrap;
+}
+.ceramic .cja-clock {
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1.65;
+  letter-spacing: 0.02em;
+  color: var(--ink-4);
+  margin-top: 7px;
+}
+.ceramic .cja-clock a {
+  color: #4a5057;
+  border-bottom: 1px solid rgba(16, 24, 40, 0.22);
+}
+.ceramic .cja-depth {
+  font-family: var(--mono);
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--ink);
+}
+.ceramic .cja-depth-lbl {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--ink-2);
+}
+/* an absence is drawn as an absence, never as a zero */
+.ceramic .cja-absent {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  color: var(--ink-2);
+  border: 1px dashed rgba(16, 24, 40, 0.22);
+  border-radius: var(--r-8);
+  padding: 5px 9px;
+  background: rgba(16, 24, 40, 0.025);
+}
+.ceramic .cja-stats {
+  display: flex;
+  gap: 16px;
+}
+.ceramic .cja-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.ceramic .cja-stat b {
+  font-family: var(--serif);
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.ceramic .cja-stat span {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+.ceramic .cja-row-action {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: var(--acid);
+  border-bottom: 1px solid rgba(36, 53, 67, 0.32);
+  padding-bottom: 1px;
+  margin-top: 10px;
+  align-self: flex-start;
+}
+.ceramic .cja-row-action:hover {
+  border-bottom-color: var(--acid);
+}
+.ceramic .cja-rowfoot {
+  font-family: var(--mono);
+  font-size: 9px;
+  line-height: 1.9;
+  letter-spacing: 0.02em;
+  color: var(--ink-3);
+  margin-top: 18px;
+  max-width: 90ch;
+}
+
+/* ---- absences that take the whole page --------------------------------- */
+.ceramic .cja-void {
+  padding: 40px 44px;
+  margin-top: 26px;
+}
+.ceramic .cja-void h2 {
+  font-size: 30px;
+  line-height: 1.1;
+  margin-top: 12px;
+  max-width: 26ch;
+}
+.ceramic .cja-void p {
+  font-size: 14px;
+  line-height: 1.68;
+  color: var(--ink-2);
+  margin-top: 12px;
+  max-width: 58ch;
+}
+.ceramic .cja-void .cj-btn {
+  margin-top: 20px;
+}
+.ceramic .cja-void-foot {
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+
+/* ---- footer strip ------------------------------------------------------- */
+.ceramic .cja-footer {
+  border-top: 1px solid rgba(16, 24, 40, 0.1);
+}
+.ceramic .cja-footer-in {
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 22px 40px 40px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 32px;
+}
+.ceramic .cja-footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--serif);
+  font-size: 15px;
+  white-space: nowrap;
+}
+.ceramic .cja-footer-brand .cj-mark {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+}
+.ceramic .cja-footer-note {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--ink-3);
+  max-width: 48ch;
+}
+.ceramic .cja-footer-links {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 11.5px;
+}
+.ceramic .cja-footer-head {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+.ceramic .cja-footer-links a {
+  color: #4a5057;
+  border-bottom: 1px solid rgba(16, 24, 40, 0.22);
+}
+
+/* ---- responsive: 1180 / 1023 / 900 / 760 ------------------------------- */
+@media (max-width: 1180px) {
+  /* The four measures hold at 1440 and do not at a tablet width: a 25px price
+     beside a 14px depth in a 180px column wraps mid-figure. Two columns keep
+     the identity beside its market read and the pool beside its Takes. */
+  .ceramic .cja-rowhead {
+    display: none;
+  }
+  .ceramic .cja-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 18px 22px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .ceramic .cja-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+    padding: 24px 24px 48px;
+  }
+  .ceramic .cja-rail {
+    position: static;
+  }
+  .ceramic .cja-rail-toggle {
+    display: flex;
+  }
+  .ceramic .cja-rail-body {
+    display: none;
+    margin-top: 12px;
+  }
+  .ceramic .cja-rail-body[data-open="true"] {
+    display: block;
+  }
+  .ceramic .cja-rail-list {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px 10px;
+  }
+  .ceramic .cja-rail-foot {
+    max-width: none;
+  }
+  .ceramic .cja-lead {
+    grid-template-columns: 1fr;
+  }
+  .ceramic .cja-search-input {
+    width: 150px;
+  }
+  .ceramic .cja-nav {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .ceramic .cja-write {
+    display: none;
+  }
+  .ceramic .cja-header-in {
+    gap: 14px;
+    padding: 0 24px;
+  }
+}
+
+@media (max-width: 760px) {
+  .ceramic .cja-header-in {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 10px 20px 12px;
+    gap: 10px;
+  }
+  .ceramic .cja-header-right {
+    margin-left: auto;
+  }
+  .ceramic .cja-search {
+    flex: 1 1 100%;
+    order: 3;
+    margin-left: 0;
+  }
+  .ceramic .cja-search-input {
+    flex: 1 1 auto;
+    width: auto;
+  }
+  .ceramic .cja-body {
+    padding: 20px 20px 40px;
+  }
+  .ceramic .cja-title h1 {
+    font-size: 32px;
+  }
+  .ceramic .cja-title .cj-lede {
+    font-size: 14.5px;
+  }
+  .ceramic .cja-prov {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .ceramic .cja-record {
+    padding: 20px;
+  }
+  .ceramic .cja-record-v {
+    font-size: 34px;
+  }
+  .ceramic .cja-entry,
+  .ceramic .cja-void {
+    padding: 20px;
+  }
+  .ceramic .cja-controls {
+    gap: 12px;
+  }
+  /* one measure at a phone: identity, then market, then pool, then Takes */
+  .ceramic .cja-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+    padding: 18px;
+  }
+  .ceramic .cja-row-market,
+  .ceramic .cja-row-depth,
+  .ceramic .cja-row-takes {
+    padding-top: 12px;
+    border-top: 1px solid rgba(16, 24, 40, 0.09);
+    width: 100%;
+  }
+  .ceramic .cja-sorts {
+    gap: 6px 12px;
+  }
+  .ceramic .cja-footer-in {
+    padding: 18px 20px 32px;
+  }
+  .ceramic .cja-rail-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---- the mixed-class disclosure under the provenance line --------------- */
+/* The note ships in the interior's dark ink. On the ceramic floor it needs the
+   measured palette and one more line of leading, so it is re-set here rather
+   than restyled at source: the sentence is the product's, the ink is the
+   surface's. */
+.ceramic .cja-hours {
+  margin-top: 12px;
+}
+.ceramic .cja-hours p {
+  font-family: var(--sans);
+  font-size: 11px;
+  line-height: 1.75;
+  color: var(--ink-3);
+  max-width: 86ch;
+}

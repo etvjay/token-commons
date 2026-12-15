@@ -45,26 +45,36 @@ export function attributionText(source: AttributionSource): string {
   return `${a.lead} ${a.name}.`;
 }
 
+/**
+ * `tone` picks the ink for the surface the sentence sits on. The dark interior
+ * sets it in the muted ramp it shipped with; the ceramic floor needs the palette
+ * that `lib/contrast-tokens.test.ts` measured, where fine print clears 4.5:1 on
+ * the floor. The sentence and the link are identical in both.
+ */
 export function DataAttribution({
   source,
   className,
+  tone = "dark",
 }: {
   source: AttributionSource;
   className?: string;
+  tone?: "dark" | "ceramic";
 }) {
   const a = ATTRIBUTION[source];
+  const paint =
+    tone === "ceramic"
+      ? {
+          text: "cja-attr",
+          link: "cja-attr-link",
+        }
+      : {
+          text: "text-[10.5px] leading-relaxed text-ink-500",
+          link: "text-ink-300 underline decoration-ink-600 underline-offset-2 hover:text-ink-100",
+        };
   return (
-    <p
-      data-attribution={source}
-      className={`text-[10.5px] leading-relaxed text-ink-500 ${className ?? ""}`}
-    >
+    <p data-attribution={source} className={`${paint.text} ${className ?? ""}`}>
       {a.lead}{" "}
-      <a
-        href={a.href}
-        target="_blank"
-        rel="noreferrer noopener"
-        className="text-ink-300 underline decoration-ink-600 underline-offset-2 hover:text-ink-100"
-      >
+      <a href={a.href} target="_blank" rel="noreferrer noopener" className={paint.link}>
         {a.name}
       </a>
       .
