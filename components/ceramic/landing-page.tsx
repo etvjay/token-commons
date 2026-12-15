@@ -1,6 +1,5 @@
 import { type LandingView, stampLabel } from "@/lib/landing";
 import { wrapperBasisNote, wrapperBasisSentence, ONCHAIN_DAY_CLOCK } from "@/lib/tokenized-equity";
-import { NOTIONAL_LABEL } from "@/lib/pool-view";
 import { LandingNav } from "./landing-nav";
 import { Rail } from "./rail";
 import { Shell, DarkObject, FloatingInstrument } from "./shell";
@@ -12,6 +11,7 @@ import { Ticker } from "./ticker";
 import { BasisBar, BasisChart } from "./basis-chart";
 import { SettlementLedger } from "./settlement-ledger";
 import { LandingFooter } from "./landing-footer";
+import { Disclosure } from "./disclosure";
 
 /**
  * The whole landing page, as one synchronous component over a live view model.
@@ -34,6 +34,10 @@ export function LandingPageBody({ view }: { view: LandingView }) {
     ? view.quotes.find((q) => q.symbol === view.featured!.symbol)
     : undefined;
   const [lead, ...peers] = view.feed;
+  // Four cards is the feed section's whole budget: one lead and three peers.
+  // The model reads up to seven, and any card after the fourth is one a reader
+  // scrolls past to reach the action under them.
+  const shown = Math.max(0, Math.min(view.feed.length, 4));
 
   return (
     <div className="ceramic" id="top">
@@ -176,10 +180,8 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                 <>
                   <h2>Four cards, four jobs.</h2>
                   <p className="cj-lede">
-                    Everything on this page is one of these four. A claim makes an argument. An instrument
-                    shows the price that argument is about. A dossier is the argument&rsquo;s permanent
-                    record. An index entry is the token, and the market that carries it. They are cut from
-                    one material, so the shape tells you what you are holding before you read a word.
+                    Everything on this page is one of these four, cut from one material so the shape tells
+                    you what you are holding before you read a word.
                   </p>
                 </>
               }
@@ -195,6 +197,7 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                     </p>
                   </div>
                 )}
+                <p className="cj-card-cap">A claim makes an argument.</p>
               </div>
 
               <div>
@@ -220,10 +223,12 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                     </p>
                   </div>
                 )}
+                <p className="cj-card-cap">The price that argument is about.</p>
               </div>
 
               <div>
                 <DossierCard take={view.featured} layout="rail" />
+                <p className="cj-card-cap">The argument&rsquo;s permanent record.</p>
               </div>
 
               <div>
@@ -234,6 +239,7 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                     <p className="cj-lbl">no pool read stored</p>
                   </div>
                 )}
+                <p className="cj-card-cap">The token, and the market that carries it.</p>
               </div>
 
             </Rail>
@@ -246,11 +252,7 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                 <p className="cj-lede">
                   {view.feed.length === 0
                     ? "No Take is stored in this environment, so there is no feed to read. The page would show the check the software runs against each Take and the date it runs it."
-                    : `${
-                      view.takeTotal > view.feed.length
-                        ? `${view.feed.length} of ${view.takeTotal} Takes`
-                        : `${view.feed.length} Takes`
-                    }, newest first, and the first card is the most discussed Take that still has something to be scored against. Each card carries the check the software will run and the date it is judged on; the counts under it never decide the verdict.`}
+                    : `${shown === view.takeTotal ? `${shown} Takes` : `${shown} of ${view.takeTotal} Takes`}, newest first, led by the most discussed one that still has something left to be scored against. Each card carries the check the software will run and the date it is judged on.`}
                 </p>
               </div>
             </div>
@@ -262,9 +264,17 @@ export function LandingPageBody({ view }: { view: LandingView }) {
               ))}
 
               <p className="cj-feednote">
-                Endorsement counts are display figures and never an input to a verdict. Figures were read{" "}
-                {capturedLabel}. {NOTIONAL_LABEL}
+                Endorsement counts are display figures and never an input to a verdict, and figures were
+                read {capturedLabel}.
               </p>
+
+              {view.takeTotal > 0 ? (
+                <p className="cj-feed-more">
+                  <a className="cj-btn cj-btn-ghost" href="/feed">
+                    Open the full feed <span style={{ opacity: 0.6 }}>→</span>
+                  </a>
+                </p>
+              ) : null}
             </div>
           </section>
 
@@ -274,7 +284,7 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                 <h2>One share, two tokens, two prices.</h2>
                 <p className="cj-lede">
                   {view.basis
-                    ? `${view.basis.a.symbol} and ${view.basis.b.symbol} come from two different issuers. Each holds ${view.basis.underlying} shares in custody and mints a token against them, so a token from either issuer is a claim on the same share. They should trade at the same price. The gap between them is the basis.`
+                    ? `${view.basis.a.symbol} and ${view.basis.b.symbol} both wrap ${view.basis.underlying} shares, so the gap between their prices is the basis.`
                     : "No equity in this environment has two wrappers with a stored price, so there is no gap to measure. This section says so rather than inventing a pair."}
                 </p>
               </div>
@@ -317,8 +327,18 @@ export function LandingPageBody({ view }: { view: LandingView }) {
 
                 <BasisBar basis={view.basis} />
 
-                <div className="cj-basis" style={{ marginTop: 64 }}>
+                <div className="cj-basis-chart">
+                  <BasisChart basis={view.basis} />
+                </div>
+
+                <Disclosure summary="What the gap measures" count="the basis, the custody argument and the clock">
                   <div className="cj-basis-copy">
+                    <p>
+                      {view.basis.a.symbol} and {view.basis.b.symbol} come from two different issuers. Each
+                      holds {view.basis.underlying} shares in custody and mints a token against them, so a
+                      token from either issuer is a claim on the same share. They should trade at the same
+                      price. The gap between them is the basis.
+                    </p>
                     <p>
                       <strong style={{ fontWeight: 500, color: "var(--ink)" }}>
                         {wrapperBasisSentence(view.basis.a, view.basis.b)}.
@@ -326,36 +346,26 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                       {wrapperBasisNote(view.basis.a, view.basis.b, view.basis.underlying)}
                     </p>
                     <p>
-                      A basis is not a share price. It measures the two tokens against each other rather than
-                      either of them against {view.basis.underlying}, and it is the one figure here you can
-                      check with nothing more than the two prices above. What causes it is a real argument:
-                      the issuers differ on custody, on redemption and on how deep each market runs. Every
-                      daily figure is measured on the on-chain day, {ONCHAIN_DAY_CLOCK}, not on an equity
-                      session.
+                      A basis is not a share price. It measures the two tokens against each other rather
+                      than either of them against {view.basis.underlying}, and it is the one figure here
+                      you can check with nothing more than the two prices above. What causes it is a real
+                      argument: the issuers differ on custody, on redemption and on how deep each market
+                      runs. Every daily figure is measured on the on-chain day, {ONCHAIN_DAY_CLOCK}, not
+                      on an equity session.
                     </p>
-                    <p
-                      style={{
-                        fontFamily: "var(--mono)",
-                        fontSize: 9.5,
-                        letterSpacing: ".04em",
-                        color: "var(--ink-3)",
-                        lineHeight: 1.9,
-                      }}
-                    >
+                    <p className="cja-gate-attr">
                       Data provided by{" "}
                       <a href="https://www.coingecko.com" target="_blank" rel="noreferrer noopener">
                         CoinGecko
-                      </a>{" "}
-                      · On-chain data provided by{" "}
+                      </a>
+                      . On-chain data provided by{" "}
                       <a href="https://www.geckoterminal.com" target="_blank" rel="noreferrer noopener">
                         GeckoTerminal
                       </a>
+                      .
                     </p>
                   </div>
-                  <div>
-                    <BasisChart basis={view.basis} />
-                  </div>
-                </div>
+                </Disclosure>
               </>
             ) : null}
           </section>
@@ -365,35 +375,41 @@ export function LandingPageBody({ view }: { view: LandingView }) {
               <div className="cj-l">
                 <h2>What happens when the deadline arrives.</h2>
                 <p className="cj-lede">
-                  The software scores a Take at its horizon and splits whatever sits in the notional pot
-                  between the side that was right and the side that was wrong, taking a {view.facts.rakePct}%
-                  rake from the losers. The entry below posts one such settlement, so every amount can be
-                  followed to where it went.
+                  The software scores a Take at its horizon and splits the notional pot between the side
+                  that was right and the side that was wrong, taking a {view.facts.rakePct}% rake from the
+                  losers.
                 </p>
               </div>
             </div>
-            <div className="cj-card cj-settle">
-              <div>
-                <h3>The rake has a destination you can name.</h3>
-                <div className="cj-copy">
-                  <p>
-                    A settlement debits the pot once and credits the payouts, the refunds and the{" "}
-                    {view.facts.rakePct}% rake, so the entry sums to zero and nothing appears at the vault
-                    that did not leave the pool. The vault is a ledger account and nothing else: no payouts
-                    from it, no yield, no backstop.
-                  </p>
-                  <p className="cj-mono">
-                    Policy {view.settlement.policy}. Dispute window {view.settlement.disputeWindowHours} h.
-                    Deposits close{" "}
-                    {view.featured?.depositCutoffAt
-                      ? stampLabel(view.featured.depositCutoffAt)
-                      : "24 h before the horizon"}
-                    .
-                  </p>
-                </div>
-              </div>
+
+            <div className="cj-ledger-wrap">
               <SettlementLedger settlement={view.settlement} />
             </div>
+
+            <Disclosure
+              summary="The rake has a destination you can name"
+              count="the entry, the policy and the dispute window"
+            >
+              <div className="cj-copy">
+                <p>
+                  A settlement debits the pot once and credits the payouts, the refunds and the{" "}
+                  {view.facts.rakePct}% rake, so the entry sums to zero and nothing appears at the vault that
+                  did not leave the pool.
+                </p>
+                <p>
+                  The vault is a ledger account and nothing else: no payouts from it, no yield, no backstop.
+                  Every amount in the entry above is notional.
+                </p>
+                <p className="cj-mono">
+                  Policy {view.settlement.policy}. Dispute window {view.settlement.disputeWindowHours} h, in
+                  which a verdict can be corrected. Deposits close{" "}
+                  {view.featured?.depositCutoffAt
+                    ? stampLabel(view.featured.depositCutoffAt)
+                    : "24 h before the horizon"}
+                  .
+                </p>
+              </div>
+            </Disclosure>
           </section>
 
           <section className="cj-sec" id="method">
@@ -401,44 +417,29 @@ export function LandingPageBody({ view }: { view: LandingView }) {
               <div className="cj-l">
                 <h2>How a claim becomes a verdict.</h2>
                 <p className="cj-lede">
-                  Four steps, each enforced by the software rather than promised by it. The point of the
-                  sequence is that no step can be won by being popular.
+                  Four steps, each enforced by the software rather than promised by it, and none of them won
+                  by being popular.
                 </p>
               </div>
             </div>
-            <div className="cj-method">
-              <div className="cj-method-row">
-                <h3>Publish a claim</h3>
-                <p>
-                  A Take has to name which way the token will move, the date it will be judged, and one
-                  condition that would prove it wrong. The route rejects a Take without them.
-                </p>
-              </div>
-              <div className="cj-method-row">
-                <h3>Endorse, challenge, fork</h3>
-                <p>
-                  Endorsements are counted and never enter the verdict. A challenge argues the claim is
-                  wrong. A fork is a new Take with its own baseline, and the parent is never rewritten.
-                </p>
-              </div>
-              <div className="cj-method-row">
-                <h3>Evaluate at the horizon</h3>
-                <p>
-                  Scored against the metric the Take named, at the value it held on the deadline rather than
-                  whatever it reads when someone runs the check.{" "}
-                  {view.featured?.predicate.kind === "compiled" ? (
-                    <span className="cj-pred">{view.featured.predicate.summary}</span>
-                  ) : null}
-                </p>
-              </div>
-              <div className="cj-method-row">
-                <h3>Attest the record</h3>
-                <p>
-                  The fields that can never change are hashed together, so a reader can recompute the
-                  commitment without trusting the server.
-                </p>
-              </div>
-            </div>
+            <ol className="cj-steps">
+              <li>
+                <h3>Publish</h3>
+                <p>A direction, a date, and one condition that would prove it wrong.</p>
+              </li>
+              <li>
+                <h3>Argue</h3>
+                <p>A challenge states one objection, and a fork publishes a Take of its own.</p>
+              </li>
+              <li>
+                <h3>Evaluate</h3>
+                <p>Scored on the metric it named, at the value that held on the deadline.</p>
+              </li>
+              <li>
+                <h3>Attest</h3>
+                <p>The fields that can never change are hashed, so a reader can recompute them.</p>
+              </li>
+            </ol>
           </section>
 
           <div className="cj-card cj-finale">
@@ -461,7 +462,7 @@ export function LandingPageBody({ view }: { view: LandingView }) {
       <LandingFooter
         quotes={view.quotes}
         takeTotal={view.takeTotal}
-        feedLength={view.feed.length}
+        feedLength={shown}
         capturedLabel={capturedLabel}
       />
     </div>

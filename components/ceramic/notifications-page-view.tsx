@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { MarkReadButton } from "@/components/notification-actions";
 import type { NoticeItem, NoticePageView } from "@/lib/notifications-page";
-import { ConnectPanel } from "./connect-control";
+import { ConnectPanel, SignInPolicy } from "./connect-control";
+import { Gate } from "./gate";
 
 /**
  * `/notifications`, page eight of the interior rebuild.
@@ -231,21 +232,26 @@ function verdictLabel(word: string): string {
 function SignedOut() {
   return (
     <div className="cjm">
-      <header className="cja-title">
-        <h1>What happened to the arguments you put on the record.</h1>
-        <p className="cj-lede">
-          Challenges to your Takes, forks of them, verdicts when a horizon arrives, answers to your
-          challenges, support and endorsements. The list is private: it is read with the id of the
-          signed-in account, so signed out there is nothing here to show you.
-        </p>
-      </header>
-
-      <section className="cj-card cjm-signin" aria-labelledby="cjm-signin-h">
-        <ConnectPanel
-          heading="Sign in to read what happened to your Takes"
-          lede="A signature proves you control the address that owns these Takes. It approves no transaction, moves no funds and publishes nothing. Until a wallet signs, this page has no account to read."
-        />
-      </section>
+      <Gate
+        level={1}
+        heading="What happened to the arguments you put on the record."
+        purpose="Challenges, forks, verdicts, answers, support and endorsements arrive here, and the list is read with the id of the signed-in account."
+        points={[
+          "The list is private: signed out there is no account to read it for.",
+          "A signature proves you control the address that owns these Takes.",
+          "It approves no transaction, moves no funds and publishes nothing.",
+        ]}
+        action={<ConnectPanel />}
+        disclosure={
+          <>
+            <p>
+              Nothing here is public and nothing is sent off this page: no email, no push, no webhook. The
+              list exists only inside this product, and only for the account it belongs to.
+            </p>
+            <SignInPolicy />
+          </>
+        }
+      />
 
       <section className="cj-card cjm-legend" aria-labelledby="cjm-signedout-h">
         <h2 id="cjm-signedout-h" className="cjm-h2">

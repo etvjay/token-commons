@@ -330,19 +330,29 @@ test("a tokenized stock's price is never called a share price", () => {
  * token with no stored read. The assertion is the same read in markup form.
  * ------------------------------------------------------------------------- */
 
-test("the footer counts Take rows, not the seven cards the feed printed", () => {
+test("the footer counts Take rows, not the cards the feed printed", () => {
   const many = Array.from({ length: 10 }, (_, i) =>
     take(`t${i}`, { title: `Take number ${i} about the on-chain day`, created_at: `2026-12-1${i % 9}T03:35:56Z` }),
   );
   const view = assembleLanding({ ...fullInput(), takes: many, takeTotal: 16 });
-  assert.equal(view.feed.length, 7, "the feed stays capped at seven cards");
+  assert.equal(view.feed.length, 7, "the model still reads seven; the section prints four");
   const html = render(view);
+
+  // Four cards: one lead and three peers. A fifth would be a card a reader
+  // scrolls past to reach the action under them, and seven made the section a
+  // page of prose inside a page.
+  const lead = html.match(/class="cj-card cj-claim cj-lift cj-c7"/g) ?? [];
+  const peers = html.match(/cj-claim-narrow/g) ?? [];
+  assert.equal(lead.length, 1, "the feed prints one lead card");
+  assert.equal(peers.length, 3, `the feed prints three peer cards, found ${peers.length}`);
+  assert.match(html, /Open the full feed/);
+
   assert.match(html, /16 Takes on record/);
-  assert.match(html, /7 shown/);
+  assert.match(html, /4 shown/);
   // The defect: the footer printed the feed's own length as the record count.
   assert.doesNotMatch(html, /7 Takes on record/);
   // And the feed's lede says how many of the total it is showing.
-  assert.match(html, /7 of 16 Takes/);
+  assert.match(html, /4 of 16 Takes/);
 });
 
 test("an instrument whose read could not be used is named, not silently dropped", () => {

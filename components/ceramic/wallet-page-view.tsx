@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { DISCLOSED_ITEMS, PRIVATE_ITEMS, sessionSentence } from "@/lib/identity";
+import { DISCLOSED_ITEMS, PRIVATE_ITEMS, SESSION_MAX_AGE_DAYS, sessionSentence } from "@/lib/identity";
 import { AGENTS_PER_OPERATOR_MAX } from "@/lib/agent-identity";
 import type { WalletPageView } from "@/lib/wallet-page";
-import { ConnectPanel } from "./connect-control";
+import { ConnectPanel, SignInPolicy } from "./connect-control";
+import { Gate } from "./gate";
 import { SessionControl } from "./session-control";
 import { SessionWatch } from "./session-watch";
 import { DisclosureToggle, PayoutWalletPicker } from "@/components/wallet-settings";
@@ -27,9 +28,9 @@ export function WalletPageBody({ view }: { view: WalletPageView }) {
     <div className="cjw">
       <header className="cja-title">
         <h1>What your address says about you, and what it does not.</h1>
-        <p className="cj-lede" style={{ fontSize: 16.5 }}>
-          Signing in proves you control a Solana wallet. It publishes no portfolio, balance or trade history,
-          and the whole disclosure is below, before you publish anything.
+        <p className="cj-lede">
+          Signing in proves you control a Solana wallet, and this page says what that publishes before you
+          do it.
         </p>
       </header>
 
@@ -356,11 +357,12 @@ function SignedIn({ view }: { view: WalletPageView }) {
  * get it. One component, so the signed-out list cannot drift from the signed-in
  * one.
  */
-function PublicAndPrivate() {
+function PublicAndPrivate({ level = 2 }: { level?: 2 | 3 }) {
+  const H = level === 3 ? "h3" : "h2";
   return (
     <section className="cjw-cols" aria-label="What is public and what is not">
       <div className="cj-card cjw-col">
-        <h2 className="cjw-h2">What anyone can read</h2>
+        <H className="cjw-h2">What anyone can read</H>
         <dl className="cjw-disclosure">
           {DISCLOSED_ITEMS.map((item) => (
             <div key={item.key}>
@@ -372,7 +374,7 @@ function PublicAndPrivate() {
       </div>
 
       <div className="cj-card cjw-col">
-        <h2 className="cjw-h2">What this app does not publish</h2>
+        <H className="cjw-h2">What this app does not publish</H>
         <dl className="cjw-disclosure">
           {PRIVATE_ITEMS.map((item) => (
             <div key={item.key}>
@@ -389,19 +391,26 @@ function PublicAndPrivate() {
 function SignedOut() {
   return (
     <>
-      <section className="cj-card cjw-connect">
-        <ConnectPanel
-          heading="Sign in to see your identity"
-          lede="Until a wallet signs, this page has no address to describe. The two lists below still say exactly what a signature would and would not publish."
-        />
-      </section>
-
-      <PublicAndPrivate />
-
-      <p className="cjw-note">
-        Already signed in elsewhere? <Link className="cjw-link" href="/tokens">The feed</Link> shows every
-        Take, signed in or not.
-      </p>
+      <Gate
+        heading="Signing in publishes your address, and nothing else."
+        purpose="A signature proves you control a Solana wallet and puts that address on everything you publish here, so it is shown once before you do it."
+        points={[
+          "Your address is the author on every Take, challenge and endorsement you publish.",
+          `The session is a cookie for ${SESSION_MAX_AGE_DAYS} days, and a signature approves no transaction.`,
+          "Your balance and holdings are never asked for, and your trades are never public.",
+        ]}
+        action={<ConnectPanel />}
+        disclosure={
+          <>
+            <p>
+              A session proves one thing: that the key controlling this address signed a message in this
+              app. It is not a login, so there is no password to leak and no email on file.
+            </p>
+            <SignInPolicy />
+            <PublicAndPrivate level={3} />
+          </>
+        }
+      />
     </>
   );
 }
