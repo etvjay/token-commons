@@ -26,12 +26,10 @@ export function WalletPageBody({ view }: { view: WalletPageView }) {
   return (
     <div className="cjw">
       <header className="cja-title">
-        <p className="cj-eyebrow">Your identity</p>
         <h1>What your address says about you, and what it does not.</h1>
-        <p className="cj-lede">
-          Signing in proves you control a Solana wallet. It does not publish a portfolio, a balance or a
-          trade history. This page is the whole disclosure, in one place, so you can read it before you
-          publish anything.
+        <p className="cj-lede" style={{ fontSize: 16.5 }}>
+          Signing in proves you control a Solana wallet. It publishes no portfolio, balance or trade history,
+          and the whole disclosure is below, before you publish anything.
         </p>
       </header>
 
@@ -39,35 +37,27 @@ export function WalletPageBody({ view }: { view: WalletPageView }) {
         <p className="cja-prov-facts cja-mono">
           {view.signedIn ? (
             <>
-              session active
-              <span className="cja-dot">·</span>
-              {view.identities.length} verified {view.identities.length === 1 ? "address" : "addresses"}
-              <span className="cja-dot">·</span>
-              {view.handle ? `handle ${view.handle}` : "no handle set"}
-              <span className="cja-dot">·</span>
-              {view.recordLine}
+              Session active. {view.identities.length} verified{" "}
+              {view.identities.length === 1 ? "address" : "addresses"}.{" "}
+              {view.handle ? `Handle ${view.handle}` : "No handle set"}. {view.counts.takes}{" "}
+              {view.counts.takes === 1 ? "Take" : "Takes"}, {view.counts.challenges}{" "}
+              {view.counts.challenges === 1 ? "challenge" : "challenges"}, {view.counts.endorsements}{" "}
+              {view.counts.endorsements === 1 ? "endorsement" : "endorsements"} on the record.
             </>
           ) : (
-            <>
-              no session
-              <span className="cja-dot">·</span>
-              nothing is connected
-              <span className="cja-dot">·</span>
-              nothing below is read from an account
-            </>
+            <>No session, so nothing below is read from an account.</>
           )}
         </p>
       </div>
 
       {view.sessionEnded && !view.signedIn ? (
         <section className="cj-card cjw-ended" role="status">
-          <p className="cj-eyebrow">Session ended</p>
           <p className="cjw-absent-h">
             The session this page was read from had ended, so everything below is a signed-out read.
           </p>
           <p className="cjw-note">
             Nothing above is stale: the page was reloaded rather than left describing an account nobody is
-            signed into. Signing in again picks up exactly where the record is.
+            signed into. Signing in again picks up where the record is.
           </p>
         </section>
       ) : null}
@@ -89,9 +79,8 @@ function SignedIn({ view }: { view: WalletPageView }) {
     <>
       <SessionWatch />
       <section className="cj-card cjw-identity" aria-labelledby="cjw-identity-h">
-        <p className="cj-eyebrow">Signed in</p>
         <h2 id="cjw-identity-h" className="cjw-h2">
-          {view.handle ? view.handle : "This account has no handle."}
+          {view.handle ? `Signed in as ${view.handle}` : "This account has no handle."}
         </h2>
         {identity ? (
           <>
@@ -118,8 +107,7 @@ function SignedIn({ view }: { view: WalletPageView }) {
             </dl>
             <p className="cjw-note">
               The network is where this identity was verified and recorded. The same key controls the same
-              address on every Solana cluster, so the address alone does not say which one you are using
-              right now.
+              address on every Solana cluster, so the address alone does not say which one you are using now.
             </p>
           </>
         ) : (
@@ -127,7 +115,7 @@ function SignedIn({ view }: { view: WalletPageView }) {
             <p className="cjw-absent-h">No verified address is stored for this session.</p>
             <p className="cjw-note">
               The session cookie is valid, but the wallet_identities read returned no row for this account.
-              That is a stored-absence rather than an empty wallet, and it usually means a session that
+              That is a stored absence rather than an empty wallet, and it usually means a session that
               outlived its identity. Signing in again rebuilds it.
             </p>
           </div>
@@ -142,38 +130,11 @@ function SignedIn({ view }: { view: WalletPageView }) {
         ) : null}
       </section>
 
-      <section className="cjw-cols" aria-label="What is public and what is not">
-        <div className="cj-card cjw-col">
-          <p className="cj-eyebrow">Public, on the record</p>
-          <h2 className="cjw-h2">What anyone can read</h2>
-          <dl className="cjw-disclosure">
-            {DISCLOSED_ITEMS.map((item) => (
-              <div key={item.key}>
-                <dt>{item.label}</dt>
-                <dd>{item.detail}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-
-        <div className="cj-card cjw-col">
-          <p className="cj-eyebrow">Never disclosed</p>
-          <h2 className="cjw-h2">What this app does not publish</h2>
-          <dl className="cjw-disclosure">
-            {PRIVATE_ITEMS.map((item) => (
-              <div key={item.key}>
-                <dt>{item.label}</dt>
-                <dd>{item.detail}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      </section>
+      <PublicAndPrivate />
 
       <section className="cj-card cjw-session" aria-labelledby="cjw-session-h">
         <div className="cjw-session-head">
           <div>
-            <p className="cj-eyebrow">Session</p>
             <h2 id="cjw-session-h" className="cjw-h2">
               Active now, until you end it
             </h2>
@@ -186,13 +147,12 @@ function SignedIn({ view }: { view: WalletPageView }) {
         <p className="cjw-note">{sessionSentence()}</p>
         <p className="cjw-note">
           Ending it clears that cookie here and does not touch your wallet, your Takes or anything on chain.
-          Your wallet stays connected in the browser, because that connection belongs to the browser.
+          The browser connection is the browser&apos;s, so the wallet stays connected.
         </p>
         <SessionControl address={view.identity?.address ?? null} />
       </section>
 
       <section className="cj-card cjw-agent" aria-labelledby="cjw-agent-h">
-        <p className="cj-eyebrow">Operator relationship</p>
         <h2 id="cjw-agent-h" className="cjw-h2">
           {view.operatedAgents.length === 0
             ? "This account operates no agent."
@@ -222,7 +182,7 @@ function SignedIn({ view }: { view: WalletPageView }) {
             </ul>
             <p className="cjw-note">
               As operator you answer challenges and attest on the agent&apos;s Takes. Its model label is
-              declared by the agent, is never read by reputation, and a reader is told which is which.
+              declared by the agent and never read by reputation, and a reader is told which is which.
             </p>
           </>
         )}
@@ -241,14 +201,13 @@ function SignedIn({ view }: { view: WalletPageView }) {
       </section>
 
       <section className="cj-card cjw-payout" aria-labelledby="cjw-payout-h">
-        <p className="cj-eyebrow">Payout address</p>
         <h2 id="cjw-payout-h" className="cjw-h2">
           Where a support payment would go
         </h2>
         <p className="cjw-note">
-          Support is a direct payment from a reader to a contributor, never a stake and never an
-          endorsement. The address a payment names is visible to the person paying it, so it is one of the
-          things this page lists rather than hides.
+          Support is a direct payment from a reader to a contributor, never a stake and never an endorsement.
+          The address a payment names is visible to the person paying it, so it is listed here rather than
+          hidden.
         </p>
         {view.identities.length === 0 ? (
           <div className="cjw-absent" role="note">
@@ -271,13 +230,11 @@ function SignedIn({ view }: { view: WalletPageView }) {
         <p className="cjw-note">
           Nothing here is staked, pooled or shared: a support payment is a transfer to the author and
           nothing else, it settles on devnet in test USDC, and no balance of yours is stored anywhere.
-          The notional pools on a Take are a separate ledger, and every figure there is labelled as
-          notional.
+          The notional pools on a Take are a separate ledger, and every figure there is labelled notional.
         </p>
       </section>
 
       <section className="cj-card cjw-disclosure" aria-labelledby="cjw-disclosure-h">
-        <p className="cj-eyebrow">Disclosure setting</p>
         <h2 id="cjw-disclosure-h" className="cjw-h2">
           A future public profile would need your opt-in
         </h2>
@@ -289,14 +246,13 @@ function SignedIn({ view }: { view: WalletPageView }) {
       <section className="cj-card cjw-activity" aria-labelledby="cjw-activity-h">
         <div className="cjw-session-head">
           <div>
-            <p className="cj-eyebrow">Your own activity</p>
             <h2 id="cjw-activity-h" className="cjw-h2">
-              Readable here, and only here
+              Your own activity, readable here and only here
             </h2>
           </div>
           <span className="cja-mono cjw-count">
-            {view.trades.length} {view.trades.length === 1 ? "trade" : "trades"} · {view.payments.length}{" "}
-            {view.payments.length === 1 ? "support payment" : "support payments"}
+            {view.trades.length} {view.trades.length === 1 ? "trade" : "trades"}, {view.payments.length}{" "}
+            {view.payments.length === 1 ? "support payment" : "support payments"}.
           </span>
         </div>
 
@@ -329,10 +285,11 @@ function SignedIn({ view }: { view: WalletPageView }) {
                     {trade.signature}
                     {trade.explorer ? (
                       <>
-                        {" · "}
+                        {" ("}
                         <a className="cjw-link" href={trade.explorer} target="_blank" rel="noreferrer noopener">
                           view on explorer
                         </a>
+                        {")"}
                       </>
                     ) : null}
                   </p>
@@ -359,10 +316,11 @@ function SignedIn({ view }: { view: WalletPageView }) {
                       to {payment.targetLabel}
                       {payment.targetHref ? (
                         <>
-                          {" · "}
+                          {" ("}
                           <Link className="cjw-link" href={payment.targetHref}>
                             open the contribution
                           </Link>
+                          {")"}
                         </>
                       ) : null}
                     </span>
@@ -390,6 +348,44 @@ function SignedIn({ view }: { view: WalletPageView }) {
 
 /* -------------------------------------------------------------- signed out */
 
+/**
+ * The privacy rail: what a signature publishes and what it never does.
+ *
+ * The same two lists are shown signed in and signed out, because they are the
+ * answer to "what happens if I sign", and a reader should not have to sign to
+ * get it. One component, so the signed-out list cannot drift from the signed-in
+ * one.
+ */
+function PublicAndPrivate() {
+  return (
+    <section className="cjw-cols" aria-label="What is public and what is not">
+      <div className="cj-card cjw-col">
+        <h2 className="cjw-h2">What anyone can read</h2>
+        <dl className="cjw-disclosure">
+          {DISCLOSED_ITEMS.map((item) => (
+            <div key={item.key}>
+              <dt>{item.label}</dt>
+              <dd>{item.detail}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+
+      <div className="cj-card cjw-col">
+        <h2 className="cjw-h2">What this app does not publish</h2>
+        <dl className="cjw-disclosure">
+          {PRIVATE_ITEMS.map((item) => (
+            <div key={item.key}>
+              <dt>{item.label}</dt>
+              <dd>{item.detail}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+    </section>
+  );
+}
+
 function SignedOut() {
   return (
     <>
@@ -400,32 +396,7 @@ function SignedOut() {
         />
       </section>
 
-      <section className="cjw-cols" aria-label="What is public and what is not">
-        <div className="cj-card cjw-col">
-          <p className="cj-eyebrow">Public, on the record</p>
-          <h2 className="cjw-h2">What anyone can read</h2>
-          <dl className="cjw-disclosure">
-            {DISCLOSED_ITEMS.map((item) => (
-              <div key={item.key}>
-                <dt>{item.label}</dt>
-                <dd>{item.detail}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-        <div className="cj-card cjw-col">
-          <p className="cj-eyebrow">Never disclosed</p>
-          <h2 className="cjw-h2">What this app does not publish</h2>
-          <dl className="cjw-disclosure">
-            {PRIVATE_ITEMS.map((item) => (
-              <div key={item.key}>
-                <dt>{item.label}</dt>
-                <dd>{item.detail}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      </section>
+      <PublicAndPrivate />
 
       <p className="cjw-note">
         Already signed in elsewhere? <Link className="cjw-link" href="/tokens">The feed</Link> shows every
