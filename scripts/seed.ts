@@ -153,6 +153,8 @@ async function main() {
     address: string;
     /** The snapshot a Take on this token cites as its baseline. */
     snapId: string;
+    /** When the snapshot the baseline cites was retrieved, for a replay's clock. */
+    retrievedAt: string;
     market: MarketSnapshotPayload;
   }
   const tokenRows: SeededToken[] = [];
@@ -227,6 +229,7 @@ async function main() {
       sym: captured.symbol,
       address: captured.address,
       snapId: quotSnapId,
+      retrievedAt: quote.retrievedAt,
       market: quote.payload,
     });
     console.log(
@@ -278,6 +281,7 @@ async function main() {
       sym: CRYPTO_CONTRAST.sym,
       address: CRYPTO_CONTRAST.addr,
       snapId,
+      retrievedAt: now,
       market: jupMarket,
     });
     console.log(
@@ -771,9 +775,17 @@ async function main() {
   // history: whatever it decides on this data is what gets recorded.
   const { runAgent } = await import("../lib/agent/run");
   // Replay the snapshot seeded above rather than re-fetching: the agent then
-  // runs on exactly the bytes the token page shows.
+  // runs on exactly the bytes the token page shows. `asOf` is that snapshot's own
+  // retrieval time, so a replay of the captured series is judged on the data's
+  // clock: a reseed an hour later must not read as "the evidence went stale"
+  // when the evidence is precisely the capture it was seeded from.
   for (const t of tokenRows) {
-    const r = await runAgent({ agentId, tokenId: t.id, snapshotId: t.snapId });
+    const r = await runAgent({
+      agentId,
+      tokenId: t.id,
+      snapshotId: t.snapId,
+      asOf: t.retrievedAt,
+    });
     console.log(`  agent ${t.sym}: ${r.status}${r.reason ? ` — ${r.reason.slice(0, 70)}` : ""}`);
   }
 

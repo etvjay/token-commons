@@ -203,6 +203,16 @@ export interface RunRequest {
   tokenId: string;
   /** Replay a stored snapshot instead of fetching a new one. */
   snapshotId?: string | null;
+  /**
+   * The instant this run judges evidence freshness against. Defaults to now.
+   *
+   * A replay of a captured series sets this to the capture time: the question
+   * "is this snapshot stale?" is asked relative to the data's own clock, not
+   * against the wall clock of whenever someone reseeded the demo. The snapshot's
+   * stored `retrieved_at` is never rewritten — the row, and the Take's citation,
+   * still say when the provider read actually happened.
+   */
+  asOf?: string | null;
   /** Injection point for tests; defaults to the configured adapter. */
   adapter?: ModelAdapter;
 }
@@ -294,7 +304,12 @@ export async function runAgent(req: RunRequest): Promise<RunResult> {
     if (snapshot.snapshotId !== "unavailable") base.snapshotId = snapshot.snapshotId;
 
     // --- 2. evidence gate ------------------------------------------------
-    const grade = gradeEvidence(snapshot, FRESHNESS_POLICY);
+    const asOfMs = req.asOf ? Date.parse(req.asOf) : Date.now();
+    const grade = gradeEvidence(
+      snapshot,
+      FRESHNESS_POLICY,
+      Number.isFinite(asOfMs) ? asOfMs : Date.now(),
+    );
     base.evidenceGrade = grade.verdict;
     if (grade.verdict !== "ok") {
       return await finish({
