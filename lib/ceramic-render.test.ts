@@ -320,3 +320,88 @@ test("a tokenized stock's price is never called a share price", () => {
   const denials = html.match(/not a share price|neither figure is the[\s\S]{0,40}share price|No share prices|not the share price/gi) || [];
   assert.ok(mentions.length <= denials.length);
 });
+
+/* ---------------------------------------------------------------------------
+ * What the QA pass measured, held here so it cannot come back.
+ *
+ * Every one of these was a read of the running page at 1440, 1280, 390, and
+ * against a database with one token, a database with none, and one carrying a
+ * token with no stored read. The assertion is the same read in markup form.
+ * ------------------------------------------------------------------------- */
+
+test("the footer counts Take rows, not the seven cards the feed printed", () => {
+  const many = Array.from({ length: 10 }, (_, i) =>
+    take(`t${i}`, { title: `Take number ${i} about the on-chain day`, created_at: `2026-12-1${i % 9}T03:35:56Z` }),
+  );
+  const view = assembleLanding({ ...fullInput(), takes: many, takeTotal: 16 });
+  assert.equal(view.feed.length, 7, "the feed stays capped at seven cards");
+  const html = render(view);
+  assert.match(html, /16 Takes on record/);
+  assert.match(html, /7 shown/);
+  // The defect: the footer printed the feed's own length as the record count.
+  assert.doesNotMatch(html, /7 Takes on record/);
+  // And the feed's lede says how many of the total it is showing.
+  assert.match(html, /7 of 16 Takes/);
+});
+
+test("an instrument whose read could not be used is named, not silently dropped", () => {
+  const unreadableToken = token("VOID", { address: "addr_VOID" });
+  const view = assembleLanding({
+    ...fullInput(),
+    snapshots: [
+      ...fullInput().snapshots,
+      { token: unreadableToken, payload: null, observedAt: null, retrievedAt: null, provider: "CoinGecko" },
+    ],
+  });
+  assert.equal(view.facts.instruments, 3);
+  assert.equal(view.facts.unreadable, 1);
+  const html = render(view);
+  assert.match(html, /1 with no readable market read/);
+  // The breakdown has to account for the total it is introduced by.
+  assert.equal(view.facts.equities + view.facts.crypto + view.facts.unreadable, view.facts.instruments);
+});
+
+test("with no claim to feature, the rail does not deny a market read the ticker is showing", () => {
+  const view = assembleLanding({ ...fullInput(), takes: [], openTakeCount: 0, takeTotal: 0 });
+  const html = render(view);
+  assert.equal(view.quotes.length, 2, "the fixture still has stored reads");
+  assert.doesNotMatch(html, /no market read stored/);
+  assert.match(html, /no claim to pin a market read to — 2 stored reads/);
+});
+
+test("with no stored read at all, the rail says so", () => {
+  const html = render(assembleLanding({ ...emptyInput() }));
+  assert.match(html, /no market read stored/);
+});
+
+test("every 'Data provided by' on the page carries its hyperlink", () => {
+  const html = render(assembleLanding(fullInput()));
+  const attributions = [...html.matchAll(/Data provided by/g)];
+  assert.ok(attributions.length >= 3, `expected several attributions, found ${attributions.length}`);
+  for (const match of attributions) {
+    const after = html.slice(match.index, match.index + 260);
+    assert.match(after, /<a[^>]+href="https:\/\/www\.coingecko\.com"/, `attribution without a link: ${after.slice(0, 80)}`);
+  }
+  const onchain = [...html.matchAll(/On-chain data provided by/gi)];
+  for (const match of onchain) {
+    const after = html.slice(match.index, match.index + 260);
+    assert.match(after, /<a[^>]+href="https:\/\/www\.geckoterminal\.com"/, `on-chain attribution without a link: ${after.slice(0, 80)}`);
+  }
+});
+
+test("the page is one landmark tree with a skip link and no heading below the h1 it skipped", () => {
+  const html = render(assembleLanding(fullInput()));
+  assert.match(html, /<a class="cj-skip" href="#main">/);
+  assert.match(html, /<main id="main">/);
+  assert.match(html, /<\/main>/);
+  // The hero miniature is a picture of the app: it used to contribute an `h4`
+  // ("The feed") before the page's first `h2`, and its rows repeated six Take
+  // titles as headings.
+  assert.doesNotMatch(html, /<h4/);
+  assert.match(html, /<div class="cj-shell" aria-hidden="true">/);
+  const levels = [...html.matchAll(/<h([1-6])[\s>]/g)].map((m) => Number(m[1]));
+  assert.equal(levels[0], 1, "the first heading is the h1");
+  for (let i = 1; i < levels.length; i++) {
+    assert.ok(levels[i] - levels[i - 1] <= 1, `heading order jumps from h${levels[i - 1]} to h${levels[i]}`);
+  }
+});

@@ -11,11 +11,15 @@ import type { LandingQuote } from "@/lib/landing";
  */
 export function LandingFooter({
   quotes,
-  takeCount,
+  takeTotal,
+  feedLength,
   capturedLabel,
 }: {
   quotes: LandingQuote[];
-  takeCount: number;
+  /** Take rows in the database — the figure the footer's "on record" line means. */
+  takeTotal: number;
+  /** How many Takes the feed above printed, so the two numbers can be told apart. */
+  feedLength: number;
   capturedLabel: string;
 }) {
   return (
@@ -38,14 +42,17 @@ export function LandingFooter({
                 fontSize: 9.5,
                 letterSpacing: ".1em",
                 textTransform: "uppercase",
-                color: "#6C727B",
+                color: "var(--ink-3)",
                 textAlign: "right",
                 lineHeight: 2,
               }}
             >
               Stored universe · {String(quotes.length).padStart(2, "0")} instruments
               <br />
-              {takeCount} Takes on record
+              {/* The record count is every Take row, not the seven the feed printed:
+                  printing the feed's length here stated a false total. */}
+              {takeTotal} {takeTotal === 1 ? "Take" : "Takes"} on record
+              {feedLength > 0 && feedLength !== takeTotal ? ` · ${feedLength} shown` : ""}
               <br />
               Figures read {capturedLabel}
             </div>

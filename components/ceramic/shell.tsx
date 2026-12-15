@@ -24,7 +24,11 @@ export function Shell({
   capturedLabel: string;
 }) {
   return (
-    <div className="cj-shell">
+    /* The miniature is a picture of the app, so it is hidden from assistive
+       technology: every figure in it is printed again in the page's own content,
+       and exposed it contributed a stray `h4` before the first `h2` plus six
+       duplicate Take links. Sighted readers keep the preview. */
+    <div className="cj-shell" aria-hidden="true">
       <div className="cj-appbar">
         <div className="cj-brand">
           <span className="cj-mark" aria-hidden="true" />
@@ -64,7 +68,7 @@ export function Shell({
         </div>
         <div className="cj-main">
           <div className="cj-mhead">
-            <h4>The feed</h4>
+            <div className="cj-mh">The feed</div>
             <span className="cj-c">{openCount} open</span>
             <div className="cj-filters">
               <span className="on">All</span>

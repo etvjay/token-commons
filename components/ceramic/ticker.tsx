@@ -52,7 +52,13 @@ export function Ticker({
         </div>
       ) : null}
       <div className="cj-it cj-stamp">
-        stored {capturedLabel} · on-chain day 00:00–00:00 UTC · Data provided by CoinGecko
+        stored {capturedLabel} · on-chain day 00:00–00:00 UTC · Data provided by{" "}
+        {/* The stamp rode with the figures as plain text while every other
+            CoinGecko read on the page carried a hyperlink. The attribution rule
+            is text plus link wherever the data appear, so this one links too. */}
+        <a href="https://www.coingecko.com" target="_blank" rel="noreferrer noopener">
+          CoinGecko
+        </a>
       </div>
     </>
   );

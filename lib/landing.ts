@@ -169,6 +169,8 @@ export interface LandingFacts {
   instruments: number;
   equities: number;
   crypto: number;
+  /** Instruments a stored row exists for but whose latest read could not be used. */
+  unreadable: number;
   rakePct: number;
   disputeWindowHours: number;
 }
@@ -183,6 +185,14 @@ export interface LandingView {
   featuredPot: LandingPot | null;
   feed: LandingTake[];
   openTakeCount: number;
+  /**
+   * How many Take rows the database holds, not how many the page printed.
+   *
+   * The feed is capped at seven cards, so the footer's "N Takes on record" cannot
+   * be that length: with sixteen Takes stored the page printed "7 Takes on
+   * record", which is a count of the display, not of the record.
+   */
+  takeTotal: number;
   basis: LandingBasis | null;
   depth: LandingDepth | null;
   settlement: LandingSettlement;
@@ -452,6 +462,8 @@ export interface LandingInput {
   snapshots: LandingSnapshotRow[];
   takes: TakeWithMeta[];
   openTakeCount: number;
+  /** Take rows in the database. Defaults to the rows read when a caller omits it. */
+  takeTotal?: number;
   pools: LandingPoolRow[];
   /** Stored daily closes per token id, oldest first. */
   closes: Map<string, PricePoint[]>;
@@ -647,6 +659,7 @@ export function assembleLanding(input: LandingInput): LandingView {
     featuredPot,
     feed,
     openTakeCount: input.openTakeCount,
+    takeTotal: input.takeTotal ?? input.takes.length,
     basis,
     depth,
     settlement: settlementView(input.recordedSettlement, input.nowMs),
@@ -657,6 +670,10 @@ export function assembleLanding(input: LandingInput): LandingView {
       instruments: input.snapshots.length,
       equities,
       crypto,
+      // Counted rather than inferred from `instruments - equities - crypto`,
+      // because a row with no usable read is neither an equity nor a contrast
+      // and the page has to be able to say it is there.
+      unreadable: unreadable.length,
       rakePct: RAKE_BPS / 100,
       disputeWindowHours: Math.round(DISPUTE_WINDOW_MS / 3_600_000),
     },
@@ -669,6 +686,7 @@ export interface LandingDeps {
   snapshotRows: () => Promise<LandingSnapshotRow[]>;
   takes: (limit: number) => Promise<TakeWithMeta[]>;
   openTakeCount: () => Promise<number>;
+  takeCount: () => Promise<number>;
   poolRows: () => Promise<LandingPoolRow[]>;
   closes: (tokenIds: string[]) => Promise<Map<string, PricePoint[]>>;
   recordedSettlement: () => Promise<{ policy: string; distribution: SettlementDistribution } | null>;
@@ -745,6 +763,12 @@ async function openTakeCount(): Promise<number> {
   const rows = await query<{ n: string }>(
     "SELECT COUNT(*)::text AS n FROM takes WHERE status = 'open' AND parent_take_id IS NULL",
   );
+  return Number(rows[0]?.n ?? 0);
+}
+
+/** Every Take row, resolved and withdrawn included — what the footer counts. */
+async function takeCount(): Promise<number> {
+  const rows = await query<{ n: string }>("SELECT COUNT(*)::text AS n FROM takes");
   return Number(rows[0]?.n ?? 0);
 }
 
@@ -841,6 +865,7 @@ export const defaultLandingDeps: LandingDeps = {
   snapshotRows: readSnapshotRows,
   takes: (limit) => recentTakes(limit),
   openTakeCount,
+  takeCount,
   poolRows,
   closes: closesFor,
   recordedSettlement: latestSettlement,
@@ -867,10 +892,11 @@ export async function landingView(deps: LandingDeps = defaultLandingDeps): Promi
     }
   };
 
-  const [snapshots, takes, open, pools, settlement, pots] = await Promise.all([
+  const [snapshots, takes, open, total, pools, settlement, pots] = await Promise.all([
     settle(deps.snapshotRows, [] as LandingSnapshotRow[]),
     settle(() => deps.takes(120), [] as TakeWithMeta[]),
     settle(deps.openTakeCount, 0),
+    settle(deps.takeCount, 0),
     settle(deps.poolRows, [] as LandingPoolRow[]),
     settle(deps.recordedSettlement, null),
     settle(deps.pots, new Map<string, LandingPot>()),
@@ -883,6 +909,7 @@ export async function landingView(deps: LandingDeps = defaultLandingDeps): Promi
     snapshots,
     takes,
     openTakeCount: open,
+    takeTotal: total,
     pools,
     closes,
     recordedSettlement: settlement,
