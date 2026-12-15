@@ -93,7 +93,7 @@ test("a token with no brief says so instead of rendering an empty card", () => {
   assert.doesNotMatch(text, /Summarised by a model/);
 });
 
-test("the feed lists the newest briefs with the token and its sources", () => {
+test("the feed lists each brief on one line: its token, its first sentence and its source", () => {
   const briefs: FeedBrief[] = [
     {
       brief: VIEW,
@@ -110,9 +110,17 @@ test("the feed lists the newest briefs with the token and its sources", () => {
 
   assert.match(html, /href="\/token\/solana-mainnet-beta\/Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh"/);
   assert.match(text, /NVDAx/);
-  assert.match(text, /covers 2026-12-15 00:00 UTC/);
-  assert.ok(text.includes(BRIEF_LABEL));
+  // The headline is the model's own first sentence, not a title the card wrote.
+  assert.ok(text.includes("Nvidia gave Amazon 364 days to pay for AI chips."));
+  assert.ok(!text.includes("The token read at 178.42 USD"), "the second sentence is on the token page");
+  // The badge is the source, and it opens the item.
+  assert.match(text, /The Block/);
   assert.match(html, /href="https:\/\/example\.com\/nvidia-amazon"/);
+  // What a brief is, said once under the heading rather than under every card.
+  assert.ok(text.includes(BRIEF_LABEL));
+  assert.equal(text.split(BRIEF_LABEL).length - 1, 1);
+  // The window is kept on the element a reader lands on, and is not invented.
+  assert.match(html, /title="covers 2026-12-15 00:00 UTC/);
 });
 
 test("an empty feed says there is no brief yet, and does not invent one", () => {

@@ -2,6 +2,13 @@ import type { MarketSnapshotPayload, PricePoint } from "./coingecko";
 import type { ForecastSpec, TakeWithMeta, Token } from "./types";
 import { parseJsonColumn, recentTakes } from "./repo";
 import { query } from "./db";
+import {
+  MARKET_INSTRUMENT_SQL,
+  readRecordCounts,
+  type InstrumentCounts,
+  type RecordCounts,
+  type TakeCounts,
+} from "./counts";
 import { compileForecast } from "./compile-forecast";
 import { buildAttestTakeArgs, toHex } from "./attestation";
 import {
@@ -165,12 +172,20 @@ export interface LandingPot {
   no: number;
 }
 
+/**
+ * The record's size, as `lib/counts.ts` defines it, plus the pool policy's own
+ * constants.
+ *
+ * The instrument figures arrive as one object rather than as loose numbers
+ * because the hero sentence introduced the total and then broke it down, and the
+ * breakdown stopped adding up: the sentence counted every stored token, including
+ * the devnet test token and the rows whose read could not be used, while naming
+ * only the readable ones.
+ */
 export interface LandingFacts {
-  instruments: number;
-  equities: number;
-  crypto: number;
-  /** Instruments a stored row exists for but whose latest read could not be used. */
-  unreadable: number;
+  /** Null when the count query failed: the page then says so rather than 0. */
+  instruments: InstrumentCounts | null;
+  takes: TakeCounts | null;
   rakePct: number;
   disputeWindowHours: number;
 }
@@ -184,15 +199,17 @@ export interface LandingView {
   /** The featured Take's notional pool, when it holds one. */
   featuredPot: LandingPot | null;
   feed: LandingTake[];
-  openTakeCount: number;
   /**
-   * How many Take rows the database holds, not how many the page printed.
+   * The Take figures the footer and the hero print, from `lib/counts.ts`.
    *
-   * The feed is capped at seven cards, so the footer's "N Takes on record" cannot
-   * be that length: with sixteen Takes stored the page printed "7 Takes on
-   * record", which is a count of the display, not of the record.
+   * Not derived from `feed`: that array is capped at seven cards, and the footer
+   * once printed its length as "7 Takes on record" over twelve stored rows. The
+   * field carries the whole set (roots, forks, revisions) so the page can print
+   * one numerator and one denominator instead of picking a set silently.
    */
-  takeTotal: number;
+  takes: TakeCounts | null;
+  /** How many of the record's Takes the feed above printed. */
+  feedLength: number;
   basis: LandingBasis | null;
   depth: LandingDepth | null;
   settlement: LandingSettlement;
@@ -467,9 +484,12 @@ export interface LandingPoolRow {
 export interface LandingInput {
   snapshots: LandingSnapshotRow[];
   takes: TakeWithMeta[];
-  openTakeCount: number;
-  /** Take rows in the database. Defaults to the rows read when a caller omits it. */
-  takeTotal?: number;
+  /**
+   * The record's size, from `lib/counts.ts`. Required rather than derived: a
+   * landing page that counts the rows it happened to fetch is the defect this
+   * field exists to remove.
+   */
+  counts: RecordCounts | null;
   pools: LandingPoolRow[];
   /** Stored daily closes per token id, oldest first. */
   closes: Map<string, PricePoint[]>;
@@ -654,9 +674,6 @@ export function assembleLanding(input: LandingInput): LandingView {
         }
       : null;
 
-  const equities = quotes.filter((q) => q.assetClass === "tokenized_equity").length;
-  const crypto = quotes.length - equities;
-
   return {
     quotes,
     unreadable,
@@ -664,8 +681,8 @@ export function assembleLanding(input: LandingInput): LandingView {
     featured,
     featuredPot,
     feed,
-    openTakeCount: input.openTakeCount,
-    takeTotal: input.takeTotal ?? input.takes.length,
+    takes: input.counts?.takes ?? null,
+    feedLength: feed.length,
     basis,
     depth,
     settlement: settlementView(input.recordedSettlement, input.nowMs),
@@ -673,13 +690,8 @@ export function assembleLanding(input: LandingInput): LandingView {
       input.snapshots.map((row) => [row.token.symbol, input.closes.get(row.token.id) ?? []]),
     ),
     facts: {
-      instruments: input.snapshots.length,
-      equities,
-      crypto,
-      // Counted rather than inferred from `instruments - equities - crypto`,
-      // because a row with no usable read is neither an equity nor a contrast
-      // and the page has to be able to say it is there.
-      unreadable: unreadable.length,
+      instruments: input.counts?.instruments ?? null,
+      takes: input.counts?.takes ?? null,
       rakePct: RAKE_BPS / 100,
       disputeWindowHours: Math.round(DISPUTE_WINDOW_MS / 3_600_000),
     },
@@ -691,8 +703,7 @@ export function assembleLanding(input: LandingInput): LandingView {
 export interface LandingDeps {
   snapshotRows: () => Promise<LandingSnapshotRow[]>;
   takes: (limit: number) => Promise<TakeWithMeta[]>;
-  openTakeCount: () => Promise<number>;
-  takeCount: () => Promise<number>;
+  counts: () => Promise<RecordCounts>;
   poolRows: () => Promise<LandingPoolRow[]>;
   closes: (tokenIds: string[]) => Promise<Map<string, PricePoint[]>>;
   recordedSettlement: () => Promise<{ policy: string; distribution: SettlementDistribution } | null>;
@@ -742,6 +753,7 @@ async function readSnapshotRows(): Promise<LandingSnapshotRow[]> {
           ORDER BY retrieved_at DESC, observed_at DESC NULLS LAST
           LIMIT 1
        ) s ON true
+      WHERE ${MARKET_INSTRUMENT_SQL}
       ORDER BY k.symbol ASC`,
   );
   return rows.map((r) => ({
@@ -763,19 +775,6 @@ async function readSnapshotRows(): Promise<LandingSnapshotRow[]> {
     retrievedAt: iso(r.retrieved_at),
     provider: r.provider,
   }));
-}
-
-async function openTakeCount(): Promise<number> {
-  const rows = await query<{ n: string }>(
-    "SELECT COUNT(*)::text AS n FROM takes WHERE status = 'open' AND parent_take_id IS NULL",
-  );
-  return Number(rows[0]?.n ?? 0);
-}
-
-/** Every Take row, resolved and withdrawn included, which is what the footer counts. */
-async function takeCount(): Promise<number> {
-  const rows = await query<{ n: string }>("SELECT COUNT(*)::text AS n FROM takes");
-  return Number(rows[0]?.n ?? 0);
 }
 
 async function poolRows(): Promise<LandingPoolRow[]> {
@@ -870,8 +869,7 @@ async function potsByTake(): Promise<Map<string, LandingPot>> {
 export const defaultLandingDeps: LandingDeps = {
   snapshotRows: readSnapshotRows,
   takes: (limit) => recentTakes(limit),
-  openTakeCount,
-  takeCount,
+  counts: () => readRecordCounts(),
   poolRows,
   closes: closesFor,
   recordedSettlement: latestSettlement,
@@ -898,11 +896,10 @@ export async function landingView(deps: LandingDeps = defaultLandingDeps): Promi
     }
   };
 
-  const [snapshots, takes, open, total, pools, settlement, pots] = await Promise.all([
+  const [snapshots, takes, counts, pools, settlement, pots] = await Promise.all([
     settle(deps.snapshotRows, [] as LandingSnapshotRow[]),
     settle(() => deps.takes(120), [] as TakeWithMeta[]),
-    settle(deps.openTakeCount, 0),
-    settle(deps.takeCount, 0),
+    settle(deps.counts, null),
     settle(deps.poolRows, [] as LandingPoolRow[]),
     settle(deps.recordedSettlement, null),
     settle(deps.pots, new Map<string, LandingPot>()),
@@ -914,8 +911,7 @@ export async function landingView(deps: LandingDeps = defaultLandingDeps): Promi
   return assembleLanding({
     snapshots,
     takes,
-    openTakeCount: open,
-    takeTotal: total,
+    counts,
     pools,
     closes,
     recordedSettlement: settlement,

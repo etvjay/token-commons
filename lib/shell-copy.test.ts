@@ -32,6 +32,7 @@ import { CERAMIC_SHELL_ROUTES } from "./shell-routes";
 import { EM_DASH, emDashCopyLines, emDashCount, renderedEmDashes, stripProviderQuotes } from "./copy-guard";
 import { assembleTokenPage } from "./token-page";
 import { assembleTokenIndex, type TokenIndexRead } from "./token-index";
+import type { RecordCounts } from "./counts";
 
 const ROOT = process.cwd();
 
@@ -182,16 +183,45 @@ function tokenRead(): TokenIndexRead {
     openTakes: 0,
     resolvedTakes: 0,
     totalTakes: 0,
+    forks: 0,
+    revisions: 0,
     lastTakeAt: null,
   };
 }
 
+const EMPTY_COUNTS: RecordCounts = {
+  instruments: {
+    stored: 1,
+    devnet: 0,
+    market: 1,
+    equities: 0,
+    crypto: 1,
+    unreadable: 1,
+    withRead: 0,
+    withPoolRead: 0,
+  },
+  takes: {
+    roots: 0,
+    forks: 0,
+    revisions: 0,
+    onRecord: 0,
+    open: 0,
+    openRoots: 0,
+    resolved: 0,
+    withdrawn: 0,
+    superseded: 0,
+    challenges: 0,
+    replies: 0,
+  },
+};
+
 const indexView = {
-  ...assembleTokenIndex([tokenRead()]),
+  ...assembleTokenIndex([tokenRead()], EMPTY_COUNTS),
   error: null,
 } as unknown as Parameters<typeof TokenIndexBody>[0]["view"];
 
 const tokenView = assembleTokenPage({
+  takeCounts: EMPTY_COUNTS.takes,
   token: tokenRead().token,
   nowMs: NOW,
   market: {

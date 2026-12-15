@@ -2873,6 +2873,42 @@ body:has(.ceramic) {
   flex-wrap: wrap;
   gap: 4px 20px;
 }
+
+/* The count strip: four figures, each a numerator over the same denominator.
+   A pill holds a number and its name and nothing else, so the strip can be read
+   at a glance and cannot grow into the paragraph it replaced. */
+.ceramic .cja-kpis {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ceramic .cja-kpi {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 14px;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.42);
+}
+
+.ceramic .cja-kpi b {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.ceramic .cja-kpi span {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
 .ceramic .cja-attr {
   font-family: var(--mono);
   font-size: 9.5px;
@@ -3236,6 +3272,21 @@ body:has(.ceramic) {
 .ceramic .cja-stats {
   display: flex;
   gap: 16px;
+}
+/* The ratio cell: one line, numerator first, so a row and the token page say the
+   same thing about the same token. */
+.ceramic .cja-ratio {
+  display: block;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+}
+.ceramic .cja-ratio-note {
+  display: block;
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
 }
 .ceramic .cja-stat {
   display: flex;
@@ -8470,9 +8521,78 @@ a.cjt-row-head:hover {
   list-style: none;
   margin: 0;
   padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* One line per brief. The headline is clamped rather than wrapped: a card that
+   grows to four lines is the paragraph this replaced. */
+.ceramic .cjbr-line {
   display: grid;
-  gap: 16px;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: 62px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 4px 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--hair);
+}
+
+.ceramic .cjbr-line:last-child {
+  border-bottom: 0;
+}
+
+.ceramic .cjbr-line-token {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  letter-spacing: 0.05em;
+  color: var(--ink);
+  text-decoration: none;
+  border-bottom: 1px solid var(--hair);
+  align-self: start;
+}
+
+.ceramic .cjbr-line-h {
+  font-size: 14.5px;
+  line-height: 1.45;
+  color: var(--ink);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ceramic .cjbr-line-h:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ceramic .cjbr-line-src,
+.ceramic .cjbr-line-none {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+  text-decoration: none;
+  border: 1px solid var(--hair);
+  border-radius: 999px;
+  padding: 2px 9px;
+  white-space: nowrap;
+}
+
+.ceramic .cjbr-line-src:hover {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+@media (max-width: 760px) {
+  .ceramic .cjbr-line {
+    grid-template-columns: 1fr auto;
+  }
+  .ceramic .cjbr-line-token {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
 }
 
 @media (max-width: 760px) {
@@ -8704,6 +8824,17 @@ a.cjt-row-head:hover {
   max-width: 78ch;
   border-left: 2px solid rgba(36, 53, 67, 0.16);
   padding-left: 11px;
+}
+
+/* The header count: one ratio, numerator first. It sits under the filters as a
+   sentence rather than as a badge row, because it is about the record and not
+   about the control the reader just used. */
+.ceramic .cjf-count {
+  margin-top: 18px;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--ink-3);
+  line-height: 1.7;
 }
 
 /* ---- the end of the list, and the states that are not the list ---------- */

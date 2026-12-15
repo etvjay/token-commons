@@ -31,6 +31,7 @@ import { DossierCard } from "../components/ceramic/dossier-card";
 import { SettlementLedger } from "../components/ceramic/settlement-ledger";
 import { NOTIONAL_LABEL } from "./pool-view";
 import { assembleLanding, settlementView, type LandingInput } from "./landing";
+import type { RecordCounts } from "./counts";
 import type { MarketSnapshotPayload } from "./coingecko";
 import type { TakeWithMeta, Token } from "./types";
 
@@ -118,6 +119,50 @@ function take(id: string, over: Partial<TakeWithMeta> = {}): TakeWithMeta {
   };
 }
 
+/** The record's size as `lib/counts.ts` would read it for this fixture. */
+function counts(over: Partial<RecordCounts> = {}): RecordCounts {
+  return {
+    instruments: {
+      stored: 2,
+      devnet: 0,
+      market: 2,
+      equities: 2,
+      crypto: 0,
+      unreadable: 0,
+      withRead: 2,
+      withPoolRead: 1,
+    },
+    takes: {
+      roots: 2,
+      forks: 0,
+      revisions: 0,
+      onRecord: 2,
+      open: 2,
+      openRoots: 2,
+      resolved: 0,
+      withdrawn: 0,
+      superseded: 0,
+      challenges: 0,
+      replies: 0,
+    },
+    ...over,
+  };
+}
+
+const ZERO_TAKES = {
+  roots: 0,
+  forks: 0,
+  revisions: 0,
+  onRecord: 0,
+  open: 0,
+  openRoots: 0,
+  resolved: 0,
+  withdrawn: 0,
+  superseded: 0,
+  challenges: 0,
+  replies: 0,
+};
+
 function fullInput(): LandingInput {
   const nvdax = token("NVDAx");
   const nvdaon = token("NVDAon");
@@ -127,7 +172,7 @@ function fullInput(): LandingInput {
       { token: nvdaon, payload: payload({ current_price: 124.59 }), observedAt: "2026-12-15T03:34:40Z", retrievedAt: "2026-12-15T03:35:56Z", provider: "CoinGecko" },
     ],
     takes: [take("t1"), take("t2", { title: "NVDAon is the dearer wrapper on the thinner market", stance: "bearish" })],
-    openTakeCount: 14,
+    counts: counts(),
     pools: [
       { symbol: "NVDAx", poolName: "NVDAx / USDC", reserveUsd: 2_204_781, volume24hUsd: 1_874_914, provider: "GeckoTerminal", retrievedAt: "2026-12-15T03:35:56Z" },
     ],
@@ -145,7 +190,10 @@ function emptyInput(): LandingInput {
   return {
     snapshots: [],
     takes: [],
-    openTakeCount: 0,
+    counts: counts({
+      instruments: { stored: 0, devnet: 0, market: 0, equities: 0, crypto: 0, unreadable: 0, withRead: 0, withPoolRead: 0 },
+      takes: ZERO_TAKES,
+    }),
     pools: [],
     closes: new Map(),
     recordedSettlement: null,
@@ -334,7 +382,11 @@ test("the footer counts Take rows, not the cards the feed printed", () => {
   const many = Array.from({ length: 10 }, (_, i) =>
     take(`t${i}`, { title: `Take number ${i} about the on-chain day`, created_at: `2026-12-1${i % 9}T03:35:56Z` }),
   );
-  const view = assembleLanding({ ...fullInput(), takes: many, takeTotal: 16 });
+  const view = assembleLanding({
+    ...fullInput(),
+    takes: many,
+    counts: counts({ takes: { ...ZERO_TAKES, roots: 16, onRecord: 16, open: 14, openRoots: 14 } }),
+  });
   assert.equal(view.feed.length, 7, "the model still reads seven; the section prints four");
   const html = render(view);
 
@@ -347,10 +399,12 @@ test("the footer counts Take rows, not the cards the feed printed", () => {
   assert.equal(peers.length, 3, `the feed prints three peer cards, found ${peers.length}`);
   assert.match(html, /Open the full feed/);
 
-  assert.match(html, /16 Takes on record/);
-  assert.match(html, /4 shown/);
+  // The footer names the record, and how many cards this section printed.
+  assert.match(html, /14 open of 16 on record/);
+  assert.match(html, /4 shown above/);
   // The defect: the footer printed the feed's own length as the record count.
   assert.doesNotMatch(html, /7 Takes on record/);
+  assert.doesNotMatch(html, /7 open of/);
   // And the feed's lede says how many of the total it is showing.
   assert.match(html, /4 of 16 Takes/);
 });
@@ -364,16 +418,53 @@ test("an instrument whose read could not be used is named, not silently dropped"
       { token: unreadableToken, payload: null, observedAt: null, retrievedAt: null, provider: "CoinGecko" },
     ],
   });
-  assert.equal(view.facts.instruments, 3);
-  assert.equal(view.facts.unreadable, 1);
+  const withUnreadable = assembleLanding({
+    ...fullInput(),
+    snapshots: [
+      ...fullInput().snapshots,
+      { token: unreadableToken, payload: null, observedAt: null, retrievedAt: null, provider: "CoinGecko" },
+    ],
+    counts: counts({
+      instruments: {
+        stored: 3,
+        devnet: 0,
+        market: 3,
+        equities: 3,
+        crypto: 0,
+        unreadable: 1,
+        withRead: 2,
+        withPoolRead: 1,
+      },
+    }),
+  });
+  assert.equal(view.facts.instruments?.market, 2);
+  assert.equal(withUnreadable.facts.instruments?.market, 3);
+  assert.equal(withUnreadable.facts.instruments?.unreadable, 1);
+  const html = render(withUnreadable);
+  // The token is named as an absence. It is not dropped and it is not a zero.
+  assert.match(html, /1 of them has no readable market read/);
+  // The split still accounts for the total it is introduced by, and the
+  // unreadable count is a subset rather than a third bucket.
+  const observed = withUnreadable.facts.instruments!;
+  assert.equal(observed.equities + observed.crypto, observed.market);
+});
+
+test("a count read that failed is said in words, never printed as zero", () => {
+  const view = assembleLanding({ ...fullInput(), counts: null });
   const html = render(view);
-  assert.match(html, /1 with no readable market read/);
-  // The breakdown has to account for the total it is introduced by.
-  assert.equal(view.facts.equities + view.facts.crypto + view.facts.unreadable, view.facts.instruments);
+  assert.match(html, /The stored instrument count could not be read/);
+  assert.match(html, /The Take count could not be read/);
+  assert.match(html, /this line names no figure/);
+  assert.doesNotMatch(html, /0 market instruments/);
+  assert.doesNotMatch(html, /0 of 0/);
 });
 
 test("with no claim to feature, the rail does not deny a market read the ticker is showing", () => {
-  const view = assembleLanding({ ...fullInput(), takes: [], openTakeCount: 0, takeTotal: 0 });
+  const view = assembleLanding({
+    ...fullInput(),
+    takes: [],
+    counts: counts({ takes: ZERO_TAKES }),
+  });
   const html = render(view);
   assert.equal(view.quotes.length, 2, "the fixture still has stored reads");
   assert.doesNotMatch(html, /no market read stored/);

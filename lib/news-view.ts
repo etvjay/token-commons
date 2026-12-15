@@ -23,6 +23,29 @@ export interface BriefSourceView {
   reason: string | null;
 }
 
+/** The longest a one-line headline is allowed to run before it is cut. */
+const HEADLINE_MAX = 96;
+
+/**
+ * The brief's own first sentence, as the headline a compact card prints.
+ *
+ * Not a title invented for the card: it is the model's first sentence, unedited,
+ * cut at a word boundary with an ellipsis when it runs long. A card that wrote its
+ * own headline would be attributing a sentence to the model that the model did not
+ * write.
+ */
+export function briefHeadline(body: string): string {
+  const text = body.replace(/\s+/g, " ").trim();
+  if (text.length === 0) return "";
+  const end = text.search(/[.!?](?:\s|$)/);
+  const first = end === -1 ? text : text.slice(0, end + 1);
+  if (first.length <= HEADLINE_MAX) return first;
+  const cut = first.slice(0, HEADLINE_MAX);
+  const at = cut.lastIndexOf(" ");
+  const head = (at > HEADLINE_MAX * 0.6 ? cut.slice(0, at) : cut).replace(/[\s,;:.\-]+$/, "");
+  return `${head}…`;
+}
+
 export interface NewsBriefView {
   id: string;
   body: string;

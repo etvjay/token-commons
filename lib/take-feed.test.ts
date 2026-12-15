@@ -409,7 +409,10 @@ test("a fork is a reply and not a second row on the front page", async () => {
 
     const page = await queryTakeFeedPage(q, { filter: "everything", cursor: null, nowMs: NOW });
     assert.deepEqual(page.rows.map((r) => r.id), ["take_root"]);
-    assert.equal(page.facts.onRecord, 1);
+    // The fork is on the record and not in the list: two figures, both true, and
+    // the page says which set each one counts.
+    assert.equal(page.facts.roots, 1);
+    assert.equal(page.facts.onRecord, 2);
   } finally {
     await close();
   }
@@ -671,7 +674,7 @@ function render(
         rows,
         filter,
         nextCursor: null,
-        facts: { onRecord, matching: rows.length, withVerdict: 0 },
+        facts: { onRecord, roots: onRecord, open: onRecord, matching: rows.length, withVerdict: 0 },
         filterEmpty: rows.length === 0,
         diversity: over.diversity ?? {
           heldBack: 0,
@@ -757,7 +760,7 @@ test("five filters in plain words, with the current one marked", () => {
 test("the last page says it is the last page", () => {
   const html = render([view(), view({ id: "take_two" })]);
   assert.match(html, /That is every claim on the record\./);
-  assert.match(html, /2 in all/);
+  assert.match(html, /2 of the 2 root Takes/);
   assert.doesNotMatch(html, /Older claims/);
 });
 
@@ -787,7 +790,7 @@ test("a failed read is named as a failed read, not shown as an empty record", ()
         rows: [],
         filter: "everything",
         nextCursor: null,
-        facts: { onRecord: 0, matching: 0, withVerdict: 0 },
+        facts: { onRecord: 0, roots: 0, open: 0, matching: 0, withVerdict: 0 },
         filterEmpty: true,
         diversity: {
           heldBack: 0,

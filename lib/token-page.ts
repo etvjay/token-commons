@@ -15,6 +15,7 @@ import {
   wrapperBasisSentence,
 } from "./tokenized-equity";
 import { amountLabel, excerptOf, horizonLabel, invalidationCount, predicateOf } from "./landing";
+import { takeRatio, type TakeCounts } from "./counts";
 import { NOTIONAL_LABEL } from "./pool-view";
 import { compact, isoDate, pct, relativeTime, usd } from "./format";
 
@@ -213,11 +214,8 @@ export interface TokenPageView {
   takes: {
     rows: TokenPageTake[];
     sort: TakeSort;
-    total: number;
-    open: number;
-    resolved: number;
-    forks: number;
-    challenges: number;
+    /** The token's own figures, from `lib/counts.ts`, never from `rows`. */
+    counts: TakeCounts;
     endorsements: number;
   };
   timeline: {
@@ -266,6 +264,8 @@ export interface TokenPageInput {
   series: PricePoint[];
   seriesNote: string | null;
   takes: TakeWithMeta[];
+  /** What the record holds for this token, from `lib/counts.ts`. */
+  takeCounts: TakeCounts;
   counts: TokenFeedCounts;
   evaluations: Map<string, Evaluation>;
   pots: Map<string, TokenPagePot>;
@@ -593,8 +593,6 @@ export function assembleTokenPage(input: TokenPageInput): TokenPageView {
 
   const sortedRoots = sortTakes(input.takes, input.sort);
   const takes = sortedRoots.map((t) => toTokenPageTake(t, input.pots, input.evaluations.get(t.id), nowMs));
-  const openCount = input.takes.filter((t) => t.status === "open").length;
-  const resolvedCount = input.takes.filter((t) => t.status === "resolved").length;
 
   const rows: TokenPageRow[] = [];
   for (const item of input.timeline) {
@@ -774,11 +772,7 @@ export function assembleTokenPage(input: TokenPageInput): TokenPageView {
     takes: {
       rows: takes,
       sort: input.sort,
-      total: input.takes.length,
-      open: openCount,
-      resolved: resolvedCount,
-      forks: input.counts.forks,
-      challenges: input.counts.challenges,
+      counts: input.takeCounts,
       endorsements: input.counts.endorsements,
     },
     news: input.news ?? null,
@@ -817,7 +811,7 @@ export function assembleTokenPage(input: TokenPageInput): TokenPageView {
           ? input.takes.length === 0
             ? "no Take on this token carries a notional position, because no Take is on record"
             : "no notional position is attached to any Take on this token"
-          : `${positioned.length} of ${input.takes.length} Takes carry a notional position`,
+          : `${positioned.length} of the ${input.takes.length} root Takes listed here carry a notional position`,
       label: NOTIONAL_LABEL,
     },
     wrapper,
@@ -829,7 +823,7 @@ export function assembleTokenPage(input: TokenPageInput): TokenPageView {
       poolHref: positionedTake ? `/take/${positionedTake.id}#pool` : "/vault",
       poolLabel: positionedTake ? "Open the notional pool on this Take" : "Open the vault",
     },
-    factsLine: summaryLine(input, takes.length),
+    factsLine: takeRatio(input.takeCounts),
   };
 }
 

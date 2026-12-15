@@ -1,4 +1,5 @@
 import { type LandingView, stampLabel } from "@/lib/landing";
+import { instrumentSentence, takeSentence } from "@/lib/counts";
 import { wrapperBasisNote, wrapperBasisSentence, ONCHAIN_DAY_CLOCK } from "@/lib/tokenized-equity";
 import { LandingNav } from "./landing-nav";
 import { Rail } from "./rail";
@@ -85,7 +86,7 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                   <Shell
                     tiles={tiles}
                     rows={view.feed.slice(0, 4)}
-                    openCount={view.openTakeCount}
+                    openCount={view.takes?.open ?? null}
                     capturedLabel={capturedLabel}
                   />
                   <DarkObject pot={view.featuredPot} basis={view.basis} />
@@ -101,18 +102,13 @@ export function LandingPageBody({ view }: { view: LandingView }) {
               </div>
             </div>
 
+            {/* Every figure here comes from `lib/counts.ts`, so the total, its
+                breakdown and the Take ratio are the definitions the rest of the
+                site prints. The sentence this replaced counted eight stored rows
+                and then named seven of them. */}
             <p className="cj-hero-facts">
-              {view.facts.instruments} instruments are stored, {view.facts.equities} tokenized{" "}
-              {view.facts.equities === 1 ? "equity" : "equities"} and {view.facts.crypto} crypto{" "}
-              {view.facts.crypto === 1 ? "token" : "tokens"}
-              {/* A stored token whose latest read could not be used is neither an
-                  equity nor a contrast. Counting it in the total and not in the
-                  breakdown made the sentence add up to less than its own first
-                  number, and the token itself appeared nowhere on the page. */}
-              {view.facts.unreadable > 0
-                ? `, ${view.facts.unreadable} with no readable market read`
-                : null}
-              . A settlement takes {view.facts.rakePct}% of the notional losing side into a named ledger
+              {instrumentSentence(view.facts.instruments)}. {takeSentence(view.facts.takes)}. A
+              settlement takes {view.facts.rakePct}% of the notional losing side into a named ledger
               account, after a {view.facts.disputeWindowHours} h window in which a verdict can be
               corrected.
             </p>
@@ -252,7 +248,9 @@ export function LandingPageBody({ view }: { view: LandingView }) {
                 <p className="cj-lede">
                   {view.feed.length === 0
                     ? "No Take is stored in this environment, so there is no feed to read. The page would show the check the software runs against each Take and the date it runs it."
-                    : `${shown === view.takeTotal ? `${shown} Takes` : `${shown} of ${view.takeTotal} Takes`}, newest first, led by the most discussed one that still has something left to be scored against. Each card carries the check the software will run and the date it is judged on.`}
+                    : view.takes === null
+                      ? `${shown} ${shown === 1 ? "Take" : "Takes"}, newest first. How many the record holds could not be read.`
+                      : `${shown === view.takes.onRecord ? `${shown} Takes` : `${shown} of ${view.takes.onRecord} Takes`}, newest first, led by the most discussed one that still has something left to be scored against. Each card carries the check the software will run and the date it is judged on.`}
                 </p>
               </div>
             </div>
@@ -461,7 +459,8 @@ export function LandingPageBody({ view }: { view: LandingView }) {
 
       <LandingFooter
         quotes={view.quotes}
-        takeTotal={view.takeTotal}
+        instruments={view.facts.instruments}
+        takes={view.takes}
         feedLength={shown}
         capturedLabel={capturedLabel}
       />

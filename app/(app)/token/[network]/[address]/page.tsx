@@ -7,6 +7,7 @@ import {
   parseConvictionWindow,
 } from "@/lib/conviction";
 import { buildTokenFeed } from "@/lib/feed";
+import { readTakeCounts } from "@/lib/counts";
 import { latestBriefForToken } from "@/lib/news-read";
 import { priceSeriesForToken } from "@/lib/market";
 import { poolsForToken } from "@/lib/pools";
@@ -56,7 +57,7 @@ export default async function TokenPage({
 
   const sort = parseTakeSort(query.sort);
 
-  const [feed, series, profile, pools, roots, wrapper, pots, conviction] = await Promise.all([
+  const [feed, series, profile, pools, roots, wrapper, pots, conviction, takeCounts] = await Promise.all([
     buildTokenFeed(token.network, token.address, sort, { limit: 25 }),
     priceSeriesForToken(token.id, 7),
     getCachedTokenProfile(token),
@@ -70,6 +71,8 @@ export default async function TokenPage({
     loadConvictionModel(token.id, parseConvictionWindow(query.window), {
       series: parseConvictionSeries(query.series),
     }),
+    // This token's Take figures, from the one definition, in a query of their own.
+    readTakeCounts(undefined, token.id),
   ]);
   if (!feed) notFound();
 
@@ -104,6 +107,7 @@ export default async function TokenPage({
     series: series.series,
     seriesNote,
     takes: roots,
+    takeCounts,
     counts: feed.counts,
     evaluations: latest,
     pots,
