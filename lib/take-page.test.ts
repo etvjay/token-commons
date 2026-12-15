@@ -23,6 +23,8 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { join, relative } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
@@ -31,6 +33,7 @@ import { assembleTakePage, type TakePageInput } from "./take-page";
 import { NOTIONAL_LABEL } from "./pool-view";
 import { planSettlement, type PoolDeposit, type TakeLedger } from "./pool-ledger";
 import { renderedEmDashes } from "./copy-guard";
+import { NotFoundBody } from "../components/ceramic/not-found-body";
 import type { ChallengeEvidenceRef, ChallengeResponse, Evaluation, Evidence, TakeWithMeta } from "./types";
 
 const NOW = Date.parse("2026-12-15T05:00:00Z");
@@ -631,4 +634,39 @@ test("the page never claims a price target, a verdict or an attestation of its o
     assert.doesNotMatch(html, phrase);
   }
   assert.match(html, /It is not advice/);
+});
+
+/* -------------------------------------------------------------- the 404 */
+
+test("an unknown Take and an unknown token both land on the same 404, and it is the root one", () => {
+  // One boundary for the document. A segment `not-found.tsx` inside `(app)`
+  // takes precedence over the root and renders an empty document on this Next
+  // version, so the root file has to be the only one.
+  const found: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name === "node_modules" || entry.name === ".next") continue;
+        walk(path);
+      } else if (entry.name === "not-found.tsx") {
+        found.push(relative(process.cwd(), path).replace(/\\/g, "/"));
+      }
+    }
+  };
+  walk("app");
+  assert.deepEqual(found, ["app/not-found.tsx"]);
+
+  // Both routes reach it only through `notFound()`, after a read came back empty.
+  for (const route of ["app/(app)/take/[takeId]/page.tsx", "app/(app)/token/[network]/[address]/page.tsx"]) {
+    assert.match(readFileSync(route, "utf8"), /notFound\(\)/, `${route} must not render a missing record`);
+  }
+
+  const html = renderToStaticMarkup(createElement(NotFoundBody));
+  assert.match(html, /No record is stored for this URL/);
+  assert.match(html, /addressed by its network and mint/);
+  assert.match(html, /addressed by its own id/);
+  // The route that owns the boundary wraps this body in the shell.
+  assert.match(readFileSync("app/not-found.tsx", "utf8"), /AppShell/);
+  assert.match(html, /Search the tokens we track/);
 });

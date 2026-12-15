@@ -24,10 +24,13 @@ import { TakeParticipation } from "./take-participation";
  * digest that makes the record checkable. Nothing here computes a figure: every
  * number arrives in the view model with its clock attached.
  *
- * The two interactive surfaces (endorse/challenge and the notional pool) are
- * dark instruments on the ceramic floor, the same way the token page sets its
- * pool and trade panels. They keep their own tested behaviour and copy rather
- * than a rebuilt copy of the arithmetic.
+ * The two reused interactive surfaces (the notional pool and the spot swap) keep
+ * their own tested behaviour, arithmetic and copy. Their dark chrome is remapped
+ * to the ceramic palette by the `cjtk-pool` and `cjtk-trade` blocks at the end of
+ * `ceramic.css`: the surfaces are re-skinned, not rewritten, so the ledger logic
+ * that the pool tests cover is the same code that runs here. This page therefore
+ * has no dark object. The claim, the evidence and the verdict carry the weight;
+ * the pool supports them.
  */
 
 const STANCE = {
@@ -668,7 +671,7 @@ function ThePool({ view }: { view: TakePageView }) {
       </div>
 
       {pool.view ? (
-        <div className="cj-dark cjtk-instrument">
+        <div className="cjtk-pool">
           <TakePool view={pool.view} />
         </div>
       ) : (
@@ -701,19 +704,10 @@ function TheTrade({ view }: { view: TakePageView }) {
       </div>
 
       {devnetVenue ? (
-        <div className="cj-dark cjtk-instrument">
-          <div className="cjtk-trade-inner">
-            <p className="cjtk-trade-copy">
-              A spot swap on Solana devnet against a live pool. Test tokens only, so no real funds
-              move. A wallet signs every transaction, and the confirmed receipt stores this Take as
-              its context.
-            </p>
-            <SwapPanel
-              takeId={view.claim.id}
-              takeTitle={view.claim.title}
-              initialSide="buy"
-            />
-          </div>
+        <div className="cjtk-trade">
+          {/* The panel already says the venue, the pair and what signing does, so the
+              page does not repeat it: it only places the panel on its surface. */}
+          <SwapPanel takeId={view.claim.id} takeTitle={view.claim.title} initialSide="buy" />
         </div>
       ) : (
         <div className="cj-card cjtk-trade-light">

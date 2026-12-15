@@ -3198,6 +3198,19 @@ body:has(.ceramic) {
 .ceramic .cja-void .cj-btn {
   margin-top: 20px;
 }
+
+/* Two ways out of a 404 sit side by side, and stack on a phone. */
+.ceramic .cja-void-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.ceramic .cja-void-actions .cj-btn {
+  margin-top: 0;
+}
 .ceramic .cja-void-foot {
   font-size: 9px;
   letter-spacing: 0.06em;
@@ -5077,25 +5090,83 @@ a.cjt-row-head:hover {
   text-underline-offset: 3px;
 }
 
-/* ---- the one dark object ------------------------------------------------ */
-.ceramic .cjtk-instrument {
+/* ---- the two reused panels, on the ceramic floor ------------------------ */
+/*
+ * The pool and the swap panel are the app's own components, with their own
+ * tested behaviour and copy. They are written against the interior's Tailwind
+ * palette (`ink-*`, `violet-*`, `jade-*`, `rose-*`, `amber-*`), which resolves
+ * through CSS custom properties. Remapping those properties inside these two
+ * containers re-skins the panels without touching a line of the components, so
+ * the ledger arithmetic, the cutoff, the notional label and every test that
+ * covers them are unchanged.
+ *
+ * The mapping is a material translation, not a tint: the surfaces take the
+ * ceramic floor and card well, the violet controls become the page's ink accent,
+ * and the two status colours keep their meaning at measured contrast. Nothing
+ * here is a new colour; every value is already named at the top of this file.
+ */
+.ceramic .cjtk-pool,
+.ceramic .cjtk-trade {
+  /* surfaces */
+  --color-ink-950: #ffffff;
+  --color-ink-900: #ffffff;
+  --color-ink-850: #f7f8fa;
+  --color-ink-800: #f1f3f6;
+  /* rules and control edges */
+  --color-ink-700: #e3e7ec;
+  --color-ink-600: #d3d8e0;
+  /* the ink ramp, dark enough to read on a near-white surface */
+  --color-ink-500: #676a70;
+  --color-ink-400: #53585f;
+  --color-ink-300: #4e545b;
+  --color-ink-200: #33383f;
+  --color-ink-100: #191b1f;
+  --color-ink-50: #191b1f;
+  /* the one accent */
+  --color-violet-500: #243543;
+  --color-violet-400: #33495a;
+  --color-violet-300: #243543;
+  /* verdict and stance colours, at their ceramic values */
+  --color-jade-500: #22604a;
+  --color-jade-400: #22604a;
+  --color-rose-500: #7d464b;
+  --color-rose-400: #7d464b;
+  --color-rose-300: #7d464b;
+  --color-rose-200: #7d464b;
+  /* the notional warning, carried by tint rather than by a bright hue */
+  --color-amber-500: #8a5a12;
+  --color-amber-400: #8a5a12;
+  --color-amber-300: #7a4f10;
+  --color-amber-200: #6f4a0f;
+
+  position: relative;
   padding: 26px 28px 28px;
+  border-radius: var(--r-card);
+  background: var(--card-fill);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: var(--stack);
 }
 
-/* The pool panel ships its own dark card. Inside the instrument its surface
-   would be a card on a card, so the inner surface is stepped out and the panel
-   sits on the page's one dark object. */
-.ceramic .cjtk-instrument > .card {
+.ceramic .cjtk-trade {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* The pool ships its own dark card. On the ceramic surface a card inside a card
+   would read as a panel bolted on, so the inner surface steps out and the
+   panel's content sits on the page's own card. */
+.ceramic .cjtk-pool > .card {
   padding: 0;
   border: 0;
   background: transparent;
   box-shadow: none;
 }
 
-.ceramic .cjtk-trade-inner {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+/* A green confirm control keeps a white label once the green is dark. */
+.ceramic .cjtk-pool .bg-jade-500,
+.ceramic .cjtk-trade .bg-jade-500 {
+  color: #ffffff;
 }
 
 .ceramic .cjtk-trade-copy {
@@ -5103,10 +5174,6 @@ a.cjt-row-head:hover {
   line-height: 1.65;
   color: var(--ink-2);
   max-width: 78ch;
-}
-
-.ceramic .cj-dark .cjtk-trade-copy {
-  color: rgba(255, 255, 255, 0.78);
 }
 
 .ceramic .cjtk-trade-light {
@@ -5183,7 +5250,8 @@ a.cjt-row-head:hover {
     align-items: flex-start;
     text-align: left;
   }
-  .ceramic .cjtk-instrument {
+  .ceramic .cjtk-pool,
+  .ceramic .cjtk-trade {
     padding: 18px 16px 20px;
   }
   .ceramic .cjtk-eval,
