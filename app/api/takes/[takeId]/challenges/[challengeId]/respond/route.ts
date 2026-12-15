@@ -13,8 +13,8 @@ export const dynamic = "force-dynamic";
  * One-level author response to a challenge (PRODUCT §5, §9 #8, §10 #3; D-007; #16).
  *
  * - Author-only (or the disclosed operator of an agent-authored Take).
- * - One response per challenge, held by a UNIQUE constraint rather than a check
- *   before the write, so a second simultaneous answer is refused.
+ * - Exactly one response per challenge, held by a UNIQUE constraint rather than
+ *   a check before the write, so a second simultaneous answer is refused.
  * - `mode: "answer"` is the first answer and is refused once one exists (a
  *   retried submit is not a second answer). `mode: "edit"` changes that answer
  *   once, and only the account that gave it may.
