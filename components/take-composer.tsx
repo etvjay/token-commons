@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import bs58 from "bs58";
 import type { Stance, Token } from "@/lib/types";
@@ -35,17 +35,26 @@ export function TakeComposer({
   preselectedTokenId,
   parentTakeId,
   revision,
+  signedInInitially = false,
+  addressInitially = null,
 }: {
   tokens: Pick<Token, "id" | "symbol" | "name">[];
   preselectedTokenId: string | null;
   parentTakeId: string | null;
   /** When present, the composer opens pre-filled from the version being revised. */
   revision: RevisionPrefill | null;
+  /**
+   * The session the page already read on the server. Without it the form opened
+   * saying "not signed in" to somebody who was, and only corrected itself after a
+   * second signature.
+   */
+  signedInInitially?: boolean;
+  addressInitially?: string | null;
 }) {
   const router = useRouter();
 
-  const [address, setAddress] = useState<string | null>(null);
-  const [signedIn, setSignedIn] = useState(false);
+  const [address, setAddress] = useState<string | null>(addressInitially);
+  const [signedIn, setSignedIn] = useState(signedInInitially);
   const [walletBusy, setWalletBusy] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
 
@@ -136,23 +145,6 @@ export function TakeComposer({
       setWalletBusy(false);
     }
   }, [router]);
-
-  // If a session cookie already exists, reflect it instead of asking again.
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch("/api/auth/nonce", { method: "POST", body: "{}" });
-        // A 400 here just means "no address"; it is not an error worth showing.
-        if (!cancelled && res.status >= 500) setWalletError(null);
-      } catch {
-        /* offline is handled at submit time */
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   const token = useMemo(() => tokens.find((t) => t.id === tokenId) ?? null, [tokens, tokenId]);
 
