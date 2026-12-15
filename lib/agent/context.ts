@@ -1,6 +1,7 @@
 import type { TakeWithMeta, TokenEvent } from "../types";
 import { POOL_PROVIDER, type PoolContextView } from "../pools";
 import { resolveTakePredicateRead } from "../compile-forecast";
+import { derivedFactFigure, derivedWords } from "../record-labels";
 import type { BoundedSnapshot } from "./snapshot";
 
 /**
@@ -125,42 +126,34 @@ export function deriveSnapshotFacts(snapshot: BoundedSnapshot): ContextDerivedFa
   const cap = n.market_cap;
   const ath = n.ath;
 
-  const facts: Omit<ContextDerivedFact, "id">[] = [];
+  const facts: Omit<ContextDerivedFact, "id" | "label" | "printed">[] = [];
 
   if (price !== undefined && high !== undefined && high > 0) {
     facts.push({
       key: "pct_from_24h_high",
-      label: "distance from the 24h high",
       value: (price / high - 1) * 100,
       unit: "PERCENT",
-      printed: "",
     });
   }
   if (price !== undefined && low !== undefined && low > 0) {
     facts.push({
       key: "pct_from_24h_low",
-      label: "distance from the 24h low",
       value: (price / low - 1) * 100,
       unit: "PERCENT",
-      printed: "",
     });
   }
   if (price !== undefined && high !== undefined && low !== undefined && high > low) {
     facts.push({
       key: "range_position_pct",
-      label: "position in the 24h range (0 = low, 100 = high)",
       value: ((price - low) / (high - low)) * 100,
       unit: "PERCENT",
-      printed: "",
     });
   }
   if (volume !== undefined && cap !== undefined && cap > 0) {
     facts.push({
       key: "volume_to_market_cap",
-      label: "24h volume as a share of market cap",
       value: volume / cap,
       unit: "RATIO",
-      printed: "",
     });
   }
   // Only when the provider did not send its own ATH-relative field, so the
@@ -168,23 +161,23 @@ export function deriveSnapshotFacts(snapshot: BoundedSnapshot): ContextDerivedFa
   if (price !== undefined && ath !== undefined && ath > 0 && n.ath_change_percentage === undefined) {
     facts.push({
       key: "pct_from_ath",
-      label: "distance from the all-time high",
       value: (price / ath - 1) * 100,
       unit: "PERCENT",
-      printed: "",
     });
   }
 
   return facts.map((f, i) => ({
     ...f,
     id: `derived_${i + 1}`,
-    printed: f.unit === "PERCENT" ? `${signedFixed(f.value, 4)}%` : f.value.toFixed(4),
+    // One home for the words and one for the figure: `lib/record-labels.ts`.
+    label: derivedWords(f.key)?.label ?? f.key,
+    // The label table decides the shape, because the shape is not the unit: a
+    // range position and a price change are both measured on a 0 to 100 scale and
+    // only one of them has a direction. Printing both as signed percentages made
+    // a position of 93.4132 read as a gain of 93%, which was arithmetic on the
+    // snapshot that neither the snapshot nor the price did.
+    printed: derivedFactFigure(f.key, f.value),
   }));
-}
-
-function signedFixed(v: number, decimals: number): string {
-  const body = v.toFixed(decimals);
-  return v > 0 ? `+${body}` : body;
 }
 
 /** Format a USD figure the way the prompt prints it: exact, thousands separated. */

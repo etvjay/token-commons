@@ -275,6 +275,60 @@ test("the contract page quotes the program id that the program declares", () => 
   assert.ok(contract.includes(declared[1]), `contract page does not name ${declared[1]}`);
 });
 
+test("no page prints a registry install for a package that is not on the registry", () => {
+  // The npm registry answers `{"error":"Not found"}` for `@token-commons/mcp`, so
+  // `npx @token-commons/mcp` is a copy-paste command that fails. The quickstart
+  // installs from the checkout and says the package is unpublished, and no page,
+  // nor the host configuration block, offers the registry name as a command.
+  for (const page of DOC_PAGES) {
+    for (const block of page.blocks) {
+      if (block.kind !== "code") continue;
+      assert.doesNotMatch(
+        block.code,
+        /(npx|npx -y|npm (install|exec) (--yes )?)@token-commons\/mcp/,
+        `${page.slug} prints a registry install for the unpublished package: ${block.code}`,
+      );
+      assert.doesNotMatch(
+        block.code,
+        /"@token-commons\/mcp"/,
+        `${page.slug} names the unpublished package inside a command block: ${block.code}`,
+      );
+    }
+  }
+
+  const quickstart = pageBySlug("quickstart/agent");
+  const codes = quickstart.blocks.flatMap((block) => (block.kind === "code" ? [block.code] : []));
+  const firstBash = codes[0];
+  assert.match(firstBash, /cd mcp && npm install/, "the first command is the checkout install");
+  assert.match(firstBash, /node mcp\/bin\/token-commons-mcp\.js/, "the first command runs the file that exists");
+
+  const text = pageText("quickstart/agent");
+  assert.match(text, /not on npm yet/, "the page says the package is unpublished");
+  assert.match(text, /Not found/, "the page names the registry's answer");
+});
+
+test("the quickstart's tool count is the rows it lists and the tools the package declares", () => {
+  // The page printed "seven read tools" over a table of seven while `mcp/src/tools.js`
+  // declared eight: a count a reader can check against the source, and it was wrong.
+  const page = pageBySlug("quickstart/agent");
+  const table = page.blocks.find((block) => block.kind === "table" && block.head[0] === "Tool");
+  assert.ok(table && table.kind === "table", "the quickstart lists the read tools");
+  const packageSource = readFileSync(new URL("../../mcp/src/tools.js", import.meta.url), "utf8");
+  const declared = [...packageSource.matchAll(/^\s+name: "([a-z_]+)",$/gm)].map((m) => m[1]);
+
+  assert.equal(table.rows.length, declared.length, "one table row per declared tool");
+  const words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+  assert.match(
+    pageText("quickstart/agent"),
+    new RegExp(`\\b${words[declared.length]}\\b read tools`),
+    `the page states ${declared.length} read tools`,
+  );
+  for (const row of table.rows) {
+    const name = row[0].replace(/`/g, "").trim();
+    assert.ok(declared.includes(name), `${name} is listed in the table and not declared in the package`);
+  }
+});
+
 test("the overview explains the product before it explains a Take", () => {
   const overview = pageBySlug("");
   const firstParagraph = overview.blocks.find((block) => block.kind === "p");

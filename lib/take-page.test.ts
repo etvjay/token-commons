@@ -768,6 +768,52 @@ test("a transaction is printed only when the record has one", () => {
   assert.doesNotMatch(html, /No attestation transaction exists/);
 });
 
+test("a Take on a mainnet token does not print the attestation cluster as its network", () => {
+  // The page used to read the cluster off the attestation record and label it
+  // "Network", so every Take on a mainnet token said solana-devnet. The record
+  // the Take is about and the cluster an attestation would land on are two
+  // facts, and each is labelled as its own.
+  const view = assembleTakePage(input());
+  assert.equal(view.token.network, "solana-mainnet-beta");
+  assert.equal(view.attestation.cluster, "solana-devnet");
+  assert.match(view.attestation.sentence, /would be recorded on solana-devnet/);
+
+  const html = render(view);
+  assert.match(html, /Token network<\/span><span class="cj-v cjtk-mono">solana-mainnet-beta</);
+  assert.match(html, /Attestation cluster<\/span><span class="cj-v cjtk-mono">solana-devnet</);
+  assert.doesNotMatch(html, /<span class="cj-k">Network<\/span>/, "no bare Network label to misread");
+});
+
+test("an attestation on the token's own cluster links to the explorer without a cluster override", () => {
+  const view = assembleTakePage(
+    input({
+      attestation: {
+        id: "att_1",
+        take_id: "take_1",
+        network: "solana-mainnet-beta",
+        program_id: "prog",
+        pda_address: "pda",
+        author_wallet: "wallet",
+        author_kind: 0,
+        take_id_hash: "00",
+        content_hash: "abc123",
+        schema_version: "token-commons.take.v1",
+        status: "confirmed",
+        tx_signature: "5sig",
+        slot: 1,
+        published_at: "2026-12-15T04:00:00Z",
+        error_message: null,
+        created_at: "2026-12-15T04:00:00Z",
+        updated_at: "2026-12-15T04:00:00Z",
+      },
+    }),
+  );
+  assert.equal(view.attestation.cluster, "solana-mainnet-beta");
+  const html = render(view);
+  assert.match(html, /explorer\.solana\.com\/tx\/5sig"/);
+  assert.doesNotMatch(html, /5sig\?cluster=devnet/);
+});
+
 /* --------------------------------------------------------------- the page */
 
 test("both a person's and an agent's Take name what an action needs before it can run", () => {

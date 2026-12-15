@@ -4,6 +4,7 @@ import { resolveTakePredicateRead } from "./compile-forecast";
 import {
   TAKE_ATTESTATION_SCHEMA_VERSION,
   attestationExplorerUrl,
+  attestationNetwork,
   buildAttestTakeArgs,
   configuredAttestationProgramId,
   deriveTakeAttestationPda,
@@ -226,7 +227,16 @@ export interface TakeDisagreementView {
 export interface TakeAttestationView {
   contentHash: string | null;
   schemaVersion: string;
-  network: string;
+  /**
+   * The Solana cluster an attestation of this Take is, or would be, recorded on.
+   *
+   * Not the network the Take's token trades on. The page printed this figure
+   * under a bare "Network" label, so every Take on a mainnet token read
+   * "solana-devnet": the cluster the attestation would land on, presented as if
+   * it were the token's. The token's own network is `TakePageView.token.network`,
+   * printed above this one and labelled as the record's.
+   */
+  cluster: string;
   state: "none" | "submitted" | "confirmed" | "failed";
   txSignature: string | null;
   sentence: string;
@@ -778,7 +788,7 @@ function attestationView(
   takeId: string,
   attestation: TakeAttestationRow | null,
   contentHash: string | null,
-  network: string,
+  cluster: string,
   schemaVersion: string,
   canAttest: boolean,
 ): TakeAttestationView {
@@ -793,11 +803,11 @@ function attestationView(
     return {
       contentHash,
       schemaVersion,
-      network,
+      cluster,
       state: "none",
       txSignature: null,
       sentence:
-        "No attestation transaction exists for this Take. The hash above is reproducible from the public attestation endpoint, which is a check on the record, not a proof that anything was broadcast.",
+        `No attestation transaction exists for this Take. The hash above is reproducible from the public attestation endpoint, which is a check on the record, not a proof that anything was broadcast. An attestation of it would be recorded on ${cluster}.`,
       ...control,
     };
   }
@@ -810,7 +820,7 @@ function attestationView(
   return {
     contentHash: attestation.content_hash,
     schemaVersion: attestation.schema_version,
-    network: attestation.network,
+    cluster: attestation.network,
     state,
     txSignature: attestation.tx_signature,
     sentence:
@@ -1018,7 +1028,7 @@ export function assembleTakePage(input: TakePageInput): TakePageView {
       take.id,
       input.attestation,
       contentHash,
-      input.attestation?.network ?? "solana-devnet",
+      input.attestation?.network ?? attestationNetwork(),
       input.attestation?.schema_version ?? TAKE_ATTESTATION_SCHEMA_VERSION,
       input.viewer.accountId !== null && input.viewer.canAttest === true,
     ),

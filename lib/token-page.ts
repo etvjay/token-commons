@@ -17,6 +17,7 @@ import {
 import { amountLabel, excerptOf, horizonLabel, invalidationCount, predicateOf } from "./landing";
 import { takeRatio, type TakeCounts } from "./counts";
 import { humaniseText } from "./record-labels";
+import { marketPopulation, type TimelinePopulations } from "./market-population";
 import { NOTIONAL_LABEL } from "./pool-view";
 import { compact, isoDate, pct, relativeTime, usd } from "./format";
 
@@ -229,6 +230,10 @@ export interface TokenPageView {
     omitted: number;
     marketDays: number;
     events: number;
+    /** Fixture days left out because this token also has provider reads. */
+    fixtureDaysOmitted: number;
+    /** Provider days on the record, which is why a fixture day cannot be drawn beside one. */
+    providerDays: number;
   };
   /** The newest published brief, or null: a token with no matched item has none. */
   news: NewsBriefView | null;
@@ -277,6 +282,13 @@ export interface TokenPageInput {
   pots: Map<string, TokenPagePot>;
   timeline: FeedItem[];
   marketRowsOmitted: number;
+  /**
+   * Which record this token's stored days belong to, from `lib/market-population.ts`.
+   *
+   * Required rather than defaulted: a caller that forgot it would draw a fixture
+   * day as the neighbour of a provider read, which is the defect this fixes.
+   */
+  marketPopulations: TimelinePopulations;
   /** Absent on a page assembled without the read, which prints the absence. */
   news?: NewsBriefView | null;
   pools: PoolContextView;
@@ -634,9 +646,23 @@ export function assembleTokenPage(input: TokenPageInput): TokenPageView {
   const sortedRoots = sortTakes(input.takes, input.sort);
   const takes = sortedRoots.map((t) => toTokenPageTake(t, input.pots, input.evaluations.get(t.id), nowMs));
 
+  // A day drawn beside a day of another record is not a series. The seam rule
+  // already withholds the change percentage across it; what was left was two rows
+  // reading as one line, a fixture close at $0.8319 directly above a provider read
+  // at $0.1860. So when a token has provider history, its fixture days are not
+  // drawn in this timeline at all, and the note below says how many and why.
+  // Nothing is deleted or re-pointed: the stored rows are untouched.
+  const providerHistory = input.marketPopulations.readDays > 0;
   const rows: TokenPageRow[] = [];
   for (const item of input.timeline) {
-    if (item.kind === "market_update") rows.push(marketRow(item));
+    if (item.kind === "market_update") {
+      const population = marketPopulation({
+        provider: item.provenance.provider,
+        endpoint: item.provenance.sourceEndpoint,
+      });
+      if (providerHistory && population === "fixture") continue;
+      rows.push(marketRow(item));
+    }
     else if (item.kind === "token_event") rows.push(eventRow(item));
     else if (item.kind === "take") {
       const take = item.take;
@@ -676,6 +702,8 @@ export function assembleTokenPage(input: TokenPageInput): TokenPageView {
       });
     }
   }
+
+  const drawnMarketDays = rows.reduce((n, row) => (row.kind === "market" ? n + 1 : n), 0);
 
   const deepest = input.pools.deepestPool;
   const poolAbsent = deepest
@@ -841,9 +869,17 @@ export function assembleTokenPage(input: TokenPageInput): TokenPageView {
     news: input.news ?? null,
     timeline: {
       rows,
-      omitted: input.marketRowsOmitted,
-      marketDays: input.counts.marketDays,
+      // Days on the record that this page does not draw, counted from the record
+      // and the page rather than from the stream's own cull: the stream's count
+      // included fixture days, which are now left out for a different reason and
+      // would otherwise be counted twice in one paragraph.
+      omitted: Math.max(0, (providerHistory ? input.marketPopulations.readDays : input.counts.marketDays) - drawnMarketDays),
+      // The days the list actually draws. With fixtures left out, the record's
+      // stored day count would describe a set the page does not show.
+      marketDays: providerHistory ? input.marketPopulations.readDays : input.counts.marketDays,
       events: input.counts.events,
+      fixtureDaysOmitted: providerHistory ? input.marketPopulations.fixtureDays : 0,
+      providerDays: input.marketPopulations.readDays,
     },
     pool: {
       deepest: deepest

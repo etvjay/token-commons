@@ -11,6 +11,7 @@ import {
   type SettlementStatus,
   type TakeLedger,
 } from "./pool-ledger";
+import { isoDate } from "./format";
 import { VAULT_ACCOUNT_ID, VAULT_LABEL } from "./vault";
 import type { EvaluationResult } from "./types";
 
@@ -144,6 +145,15 @@ export interface PoolRefundLineView {
 
 export interface PoolSettlementView {
   state: "none" | SettlementStatus;
+  /**
+   * What to say when no settlement row exists, in the tense the clock has earned.
+   *
+   * The panel used to print "one opens at the horizon (date)" whenever no row was
+   * stored, so a horizon two days gone was still described as a promise. A date in
+   * the past is a fact, not a future event, and a settlement that should have
+   * opened and did not has to be said plainly rather than left hopeful.
+   */
+  absentSentence: string | null;
   outcome: EvaluationResult | null;
   winningSide: PoolSide | null;
   /** When the 72h dispute window ends and the distribution is written. */
@@ -276,7 +286,10 @@ export function takePoolView(input: TakePoolViewInput): TakePoolView {
     });
   }
 
-  const settlement = settlementView(ledger, viewerAccountId, totals, potUnits);
+  const settlement = settlementView(ledger, viewerAccountId, totals, potUnits, {
+    nowMs,
+    horizonAt: window.horizonAt,
+  });
   // Once a settlement is final, the distribution is the fact and a projection beside it
   // would invite the reader to compare a preview with a payout. The preview disappears.
   const projectionsForPanel =
@@ -319,16 +332,38 @@ export function takePoolView(input: TakePoolViewInput): TakePoolView {
   };
 }
 
+/**
+ * The settlement panel's sentence when no settlement row exists.
+ *
+ * Three facts decide it, and the clock is one of them: a horizon still ahead is
+ * a moment a settlement will open, a horizon that has passed without one is a
+ * gap in the record and is named as a gap. The sweep opens a settlement only
+ * once the horizon has passed and a verdict is on record, so the past tense
+ * names the condition rather than promising the date again.
+ */
+export function settlementAbsentSentence(nowMs: number, horizonAt: string): string {
+  const horizonMs = Date.parse(horizonAt);
+  if (!Number.isFinite(horizonMs)) {
+    return "No settlement is open, and this Take has no horizon that could open one. The distribution is written 72h after a horizon, from the verdict on record at that instant.";
+  }
+  if (nowMs < horizonMs) {
+    return `No settlement is open. One opens at the horizon (${isoDate(horizonAt)}), and the distribution is written 72h later, after the dispute window, from the verdict on record at that instant. No figure above moves before then.`;
+  }
+  return `No settlement has opened. The horizon was ${isoDate(horizonAt)} and it has passed; a settlement opens once the horizon has passed and a verdict is on record, and no figure above moves until one is written.`;
+}
+
 function settlementView(
   ledger: TakeLedger,
   viewerAccountId: string | null,
   totals: { yes: number; no: number },
   potUnits: number,
+  clock: { nowMs: number; horizonAt: string },
 ): PoolSettlementView {
   const row = ledger.settlement;
   if (!row) {
     return {
       state: "none",
+      absentSentence: settlementAbsentSentence(clock.nowMs, clock.horizonAt),
       outcome: null,
       winningSide: null,
       settlesAt: null,
@@ -387,6 +422,7 @@ function settlementView(
 
   return {
     state: row.status,
+    absentSentence: null,
     outcome: row.outcome,
     winningSide: row.winning_side,
     settlesAt: row.settles_at,

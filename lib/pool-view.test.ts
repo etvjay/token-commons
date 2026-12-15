@@ -394,6 +394,42 @@ test("the API refuses a zero, a sub-unit amount and an unknown side", async () =
   });
 });
 
+/* --------------------------------------------------- the settlement sentence */
+
+test("the settlement panel states the tense the horizon earned", async () => {
+  await withHarness(BEFORE_CUTOFF, async (h) => {
+    const takeId = await h.take({ verdict: "met" });
+
+    // Ahead of the horizon: a moment a settlement will open, in the future tense.
+    const before = await viewOf(h, takeId, null, Date.parse("2026-12-06T00:00:00.000Z"));
+    assert.equal(before.settlement.state, "none");
+    assert.match(before.settlement.absentSentence ?? "", /One opens at the horizon \(2026-12-08 00:00 UTC\)/);
+
+    // Two days past the horizon and no settlement row: the hour has gone, so the
+    // panel states the fact and names the condition instead of promising the date.
+    const after = await viewOf(h, takeId, null, Date.parse("2026-12-10T12:00:00.000Z"));
+    assert.equal(after.settlement.state, "none");
+    const sentence = after.settlement.absentSentence ?? "";
+    assert.match(sentence, /No settlement has opened/);
+    assert.match(sentence, /The horizon was 2026-12-08 00:00 UTC and it has passed/);
+    assert.doesNotMatch(sentence, /opens at the horizon/, "a date in the past is not a promise");
+  });
+});
+
+test("no settlement sentence exists once a settlement is on the record", async () => {
+  await withHarness(BEFORE_CUTOFF, async (h) => {
+    const takeId = await h.take({ verdict: "met" });
+    const a = await h.account("a");
+    await deposit({ takeId, accountId: a, side: "yes", amount: "10" }, h.deps);
+    h.clock.value = Date.parse(HORIZON_AT);
+    assert.equal((await openSettlement(takeId, h.deps)).status, "pending");
+
+    const view = await viewOf(h, takeId, a);
+    assert.equal(view.settlement.state, "pending");
+    assert.equal(view.settlement.absentSentence, null);
+  });
+});
+
 /* ------------------------------------------------------------ settlement states */
 
 test("a pending settlement says when it settles and has credited nothing", async () => {

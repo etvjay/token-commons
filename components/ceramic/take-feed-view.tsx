@@ -154,14 +154,22 @@ export function TakeFeedBody({
 function DiversityNote({ diversity }: { diversity: TakeFeedDiversity }) {
   const held = diversity.heldBackBy;
   const who = held.length === 1 ? held[0] : null;
+  // The count and the total it is a count of are the composition's own figures.
+  // When the page read the whole range, the sentence carries that total so the
+  // reader can add the rows on the page to the rows held back and get it back.
+  const of = diversity.heldBackOf === null ? null : ` of the ${diversity.heldBackOf} claims in this range`;
+  const verb = diversity.heldBack === 1 ? "is" : "are";
+  const they = diversity.heldBack === 1 ? "It appears" : "They appear";
   const heldLine =
     diversity.heldBack === 0
       ? null
       : who
-        ? `${diversity.heldBack} further ${who.rows === 1 ? "claim" : "claims"} by ${who.author} ${
-            who.rows === 1 ? "is" : "are"
-          } held back from this page so one voice cannot take it over. ${who.rows === 1 ? "It appears" : "They appear"} further down the feed.`
-        : `${diversity.heldBack} claims by ${held.length} authors are held back from this page so one voice cannot take it over. They appear further down the feed.`;
+        ? of === null
+          ? `${diversity.heldBack} further ${who.rows === 1 ? "claim" : "claims"} by ${who.author} ${verb} held back from this page so one voice cannot take it over. ${they} further down the feed.`
+          : `${diversity.heldBack}${of} ${verb} held back from this page so one voice cannot take it over, all by ${who.author}. ${they} further down the feed.`
+        : of === null
+          ? `${diversity.heldBack} claims by ${held.length} authors are held back from this page so one voice cannot take it over. They appear further down the feed.`
+          : `${diversity.heldBack}${of} are held back from this page so one voice cannot take it over, by ${held.length} authors. They appear further down the feed.`;
 
   const ruleLine = diversity.runRelaxed
     ? diversity.authors <= 1

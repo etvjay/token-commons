@@ -383,7 +383,7 @@ function NewsSection({ view }: { view: TokenPageView }) {
 /* --------------------------------------------------------------- timeline */
 
 function TimelineSection({ view, nowMs }: { view: TokenPageView; nowMs: number }) {
-  const { rows, omitted, marketDays, events } = view.timeline;
+  const { rows, omitted, marketDays, events, fixtureDaysOmitted, providerDays } = view.timeline;
 
   return (
     <section className="cjt-sec" id="timeline">
@@ -443,7 +443,10 @@ function TimelineSection({ view, nowMs }: { view: TokenPageView; nowMs: number }
               {marketDays === 1 ? "day" : "days"} and {events} sourced{" "}
               {events === 1 ? "event" : "events"}.
               {omitted > 0
-                ? ` ${omitted} market ${omitted === 1 ? "day was" : "days were"} held back from this page so the arguments kept the room; the full daily series is on the feed's own market filter.`
+                ? ` ${omitted} market ${omitted === 1 ? "day was" : "days were"} held back from this page so the arguments kept the room.`
+                : ""}
+              {fixtureDaysOmitted > 0
+                ? ` ${fixtureDaysOmitted} demo ${fixtureDaysOmitted === 1 ? "day is" : "days are"} left out, because this token also has ${providerDays} ${providerDays === 1 ? "day" : "days"} of provider reads and a fixture drawn beside a read would read as one series falling. Those stored rows are unchanged and none was deleted; they are simply not drawn here.`
                 : ""}{" "}
               Market rows are provider observations. Takes, forks and challenges are attributed claims
               and never verified facts.

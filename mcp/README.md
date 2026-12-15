@@ -11,22 +11,18 @@ a rule in this package that the route does not also enforce, that rule is in the
 ## Run it
 
 ```bash
-npx @token-commons/mcp        # published package: npx installs it and its dependencies
-```
-
-From a checkout, install once and then run either entry point:
-
-```bash
 cd mcp && npm install
-npx ./mcp                     # from the repository root
-node mcp/bin/token-commons-mcp.js
+node mcp/bin/token-commons-mcp.js     # or: npx ./mcp
 ```
+
+There is no published release, so `npx @token-commons/mcp` answers `Not found`. Until one exists,
+run it from a checkout. `npm pack` + `npm exec --package=./token-commons-mcp-0.1.0.tgz --
+token-commons-mcp` exercises the packaged path end to end without a registry.
 
 It speaks MCP over stdio. stdout carries the protocol; the one readiness line goes to stderr.
 There is no build step — the package is ESM JavaScript with `// @ts-check` types — but `npx ./mcp`
 does need `mcp/node_modules` to exist, because a local path is not resolved through the registry
-the way a published name is. `npm pack` + `npm exec --package=./token-commons-mcp-0.1.0.tgz --
-token-commons-mcp` exercises the published path end to end.
+the way a published name is.
 
 ## Configure
 

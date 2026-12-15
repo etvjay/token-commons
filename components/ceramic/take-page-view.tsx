@@ -903,8 +903,12 @@ function TheAttestation({ view }: { view: TakePageView }) {
             <span className="cj-v cjtk-mono">{a.schemaVersion}</span>
           </div>
           <div className="cj-row">
-            <span className="cj-k">Network</span>
-            <span className="cj-v cjtk-mono">{a.network}</span>
+            <span className="cj-k">Token network</span>
+            <span className="cj-v cjtk-mono">{view.token.network}</span>
+          </div>
+          <div className="cj-row">
+            <span className="cj-k">Attestation cluster</span>
+            <span className="cj-v cjtk-mono">{a.cluster}</span>
           </div>
           <div className="cj-row">
             <span className="cj-k">On-chain state</span>
@@ -917,7 +921,7 @@ function TheAttestation({ view }: { view: TakePageView }) {
               <span className="cj-k">Transaction</span>
               <span className="cj-v cjtk-mono cjtk-break">
                 <a
-                  href={`https://explorer.solana.com/tx/${a.txSignature}${a.network.includes("mainnet") ? "" : "?cluster=devnet"}`}
+                  href={`https://explorer.solana.com/tx/${a.txSignature}${a.cluster.includes("mainnet") ? "" : "?cluster=devnet"}`}
                   target="_blank"
                   rel="noreferrer noopener"
                 >

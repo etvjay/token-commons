@@ -2,6 +2,8 @@ import Link from "next/link";
 import { relativeTime } from "@/lib/format";
 import type { ModerationQueueItem } from "@/lib/moderation";
 import { hideReportedItem, releaseReportedItem } from "@/app/(app)/moderation/actions";
+import { ConnectPanel, SignInPolicy } from "./connect-control";
+import { Gate } from "./gate";
 
 /**
  * The moderation queue, rendered.
@@ -14,6 +16,43 @@ import { hideReportedItem, releaseReportedItem } from "@/app/(app)/moderation/ac
  * The page says out loud that a report is not a verdict, because the surface
  * that acts on reports is exactly where that distinction is easiest to lose.
  */
+/**
+ * `/moderation` for a reader with no session.
+ *
+ * The route answered a signed-out visitor with the app's not-found page, which
+ * tells them the address in the link is wrong: "a token is addressed by its
+ * network and mint", "check the Take id". Their URL is not wrong and no Take id
+ * is involved; they are signed out. Being signed out is the fact the page can
+ * state, and it says only that, so nothing about what the queue holds leaks to a
+ * reader who cannot see it anyway.
+ */
+export function ModerationSignedOut() {
+  return (
+    <div className="cjt cjmod">
+      <Gate
+        level={1}
+        heading="You are signed out."
+        purpose="This page is read with the account signed in on this browser, and there is no account here to read it for. The link is intact."
+        points={[
+          "Being signed out is not a broken or mistyped address: nothing in the URL is wrong.",
+          "Signing in proves you control a wallet address; it approves no transaction and moves no funds.",
+          "Whether this page belongs to your account is answered only after you sign in.",
+        ]}
+        action={<ConnectPanel />}
+        disclosure={
+          <>
+            <p>
+              The page holds nothing that can be read without a session, and signing in does not
+              grant anything beyond what the account already has.
+            </p>
+            <SignInPolicy />
+          </>
+        }
+      />
+    </div>
+  );
+}
+
 export function ModerationBody({
   items,
   nowMs,
