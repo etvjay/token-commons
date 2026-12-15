@@ -72,6 +72,18 @@ function errorCode(err: unknown): string {
   return typeof code === "string" ? code : "";
 }
 
+/**
+ * What a migration runner needs from a connection: `pg.Client` (the `db:*` scripts)
+ * and `pg.PoolClient` (the app) both satisfy it, so "apply each file once" has one
+ * implementation rather than one per entry point.
+ */
+export interface MigrationClient {
+  query<T extends QueryResultRow = QueryResultRow>(
+    sql: string,
+    params?: unknown[],
+  ): Promise<{ rows: T[] }>;
+}
+
 export function isConnectFailure(err: unknown): boolean {
   return CONNECT_FAILURE_CODES.has(errorCode(err));
 }
@@ -182,6 +194,102 @@ function schemaSql(): string {
 }
 
 /**
+ * The migrations directory, or null when this build does not carry one.
+ *
+ * `lib/schema.sql` holds the tables every environment has had since the first
+ * commit and is also loaded into pg-mem by the unit suite, so it can only contain
+ * SQL a test database understands. Statements that need a real PostgreSQL feature
+ * (full text search's `tsvector`, for instance) live in `lib/migrations/` and are
+ * applied here, after the schema, by the app, by `npm run db:migrate` and by
+ * `npm run db:init`.
+ */
+function migrationsDir(): string | null {
+  const candidates = [
+    path.join(process.cwd(), "lib", "migrations"),
+    path.join(process.cwd(), "token-commons", "lib", "migrations"),
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p) && fs.statSync(p).isDirectory()) return p;
+  }
+  // Silently applying nothing is how a database ends up without a search index and
+  // nobody notices. The app still serves (a deployment normally runs `db:migrate`
+  // from a checkout, where the directory exists), but the gap is said out loud.
+  console.warn(
+    `[db] lib/migrations not found under ${process.cwd()}; no migration was applied, so a feature that needs one (search) will not work here. Run "npm run db:migrate" from a checkout.`,
+  );
+  return null;
+}
+
+/** A constant, so two runners lock the same thing. It must never move. */
+const MIGRATION_LOCK_ID = 4_712_991_331;
+
+/**
+ * Apply every migration file once, in filename order.
+ *
+ * Three properties matter more than speed here:
+ *
+ *   - **Safe on an existing database.** Each file is additive and idempotent, and
+ *     a generated column backfills from the rows already stored, so the first boot
+ *     after a deploy indexes everything that exists without a manual step.
+ *   - **Once.** The filename is recorded in `schema_migrations` in the same
+ *     transaction as the statements, so a crash mid-migration leaves neither the
+ *     rows nor the claim that it ran.
+ *   - **One runner at a time.** The advisory lock is held for the whole
+ *     transaction, so two instances booting together migrate once rather than
+ *     race on the same `ALTER TABLE`.
+ *
+ * Pass `insideTransaction` when the caller already opened one (`db:migrate` does,
+ * so `--check` can roll the whole thing back): the lock is then transaction-scoped
+ * and this function neither begins nor commits. It returns the filenames it ran,
+ * so a caller can say what changed instead of claiming success.
+ */
+export async function applyMigrations(
+  client: MigrationClient,
+  options: { insideTransaction?: boolean } = {},
+): Promise<string[]> {
+  const dir = migrationsDir();
+  if (!dir) return [];
+  const files = fs
+    .readdirSync(/*turbopackIgnore: true*/ dir)
+    .filter((name) => name.endsWith(".sql"))
+    .sort();
+  if (files.length === 0) return [];
+
+  const inside = options.insideTransaction === true;
+  if (!inside) await client.query("BEGIN");
+  try {
+    await client.query("SELECT pg_advisory_xact_lock($1)", [MIGRATION_LOCK_ID]);
+    await client.query(
+      `CREATE TABLE IF NOT EXISTS schema_migrations (
+         name       text PRIMARY KEY,
+         applied_at timestamptz NOT NULL DEFAULT now()
+       )`,
+    );
+    const done = new Set(
+      (await client.query<{ name: string }>("SELECT name FROM schema_migrations")).rows.map(
+        (row) => row.name,
+      ),
+    );
+    const ran: string[] = [];
+    for (const name of files) {
+      if (done.has(name)) continue;
+      const sql = fs.readFileSync(/*turbopackIgnore: true*/ path.join(dir, name), "utf8");
+      await client.query(sql);
+      await client.query(
+        "INSERT INTO schema_migrations (name) VALUES ($1) ON CONFLICT (name) DO NOTHING",
+        [name],
+      );
+      ran.push(name);
+    }
+    if (!inside) await client.query("COMMIT");
+    return ran;
+  } catch (err) {
+    if (!inside) await client.query("ROLLBACK");
+    throw err;
+  }
+}
+
+/**
  * Apply the schema once per process.
  *
  * Every statement is `CREATE ... IF NOT EXISTS`, so this is safe to run on an
@@ -199,6 +307,7 @@ async function ensureSchema(): Promise<void> {
       const client = await pool().connect();
       try {
         await client.query(sql);
+        await applyMigrations(client);
       } finally {
         client.release();
       }

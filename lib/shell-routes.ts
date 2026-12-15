@@ -12,6 +12,7 @@
  */
 export const CERAMIC_SHELL_ROUTES = [
   "/tokens",
+  "/search",
   "/token",
   "/take",
   "/wallet",
@@ -44,6 +45,7 @@ export interface AppSection {
  */
 export const APP_SECTIONS: AppSection[] = [
   { href: "/tokens", label: "The feed", group: "read", note: "every token and its arguments" },
+  { href: "/search", label: "Search", group: "read", note: "Takes, challenges, tokens, people, agents" },
   { href: "/new", label: "Write a Take", group: "record", note: "a stance, a horizon, a falsifier" },
   { href: "/vault", label: "Vault", group: "record", note: "notional pools and ledgers" },
   { href: "/wallet", label: "Wallet", group: "record", note: "identity and what is disclosed" },

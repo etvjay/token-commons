@@ -20,6 +20,7 @@ import type { ApiBlock, DocBlock, DocPage } from "../types";
 /** The join between an operation in the document and its captured call. */
 export const EXAMPLE_FOR: Record<string, string> = {
   "GET /api/v1/openapi.json": "openapiDocument",
+  "GET /api/v1/search": "search",
   "GET /api/v1/tokens": "tokens",
   "GET /api/v1/tokens/{network}/{address}": "token",
   "GET /api/v1/tokens/{network}/{address}/thesis": "thesis",

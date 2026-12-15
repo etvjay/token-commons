@@ -25,6 +25,7 @@ const TAKE_LIMITS = [
 
 /** Tools whose answer is built out of Takes, so each must carry all four rules. */
 const TAKE_TOOLS = [
+  "search_record",
   "get_token_thesis",
   "get_token_feed",
   "get_take_evaluation",
@@ -33,6 +34,7 @@ const TAKE_TOOLS = [
 
 const EXPECTED_TOOLS = [
   "list_tokens",
+  "search_record",
   "get_token_thesis",
   "get_token_feed",
   "get_take_evaluation",
@@ -44,6 +46,7 @@ const EXPECTED_TOOLS = [
 /** The route each tool delegates to, as its own description states it. */
 const EXPECTED_ROUTES = {
   list_tokens: "GET /api/v1/tokens",
+  search_record: "GET /api/v1/search",
   get_token_thesis: "GET /api/v1/tokens/{network}/{address}/thesis",
   get_token_feed: "GET /api/v1/tokens/{network}/{address}/feed",
   get_take_evaluation: "GET /api/v1/takes/{takeId}/evaluation",

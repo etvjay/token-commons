@@ -35,6 +35,7 @@ import { Client } from "pg";
 import { config as loadEnv } from "dotenv";
 import { connectionOptions } from "../lib/db";
 import { decideSeed, describeSeedDecision } from "../lib/deploy-guard";
+import { applyMigrations } from "../lib/db";
 
 loadEnv();
 
@@ -119,6 +120,17 @@ async function main(): Promise<void> {
        )`,
     );
     console.log("db-init: schema applied (every statement is CREATE ... IF NOT EXISTS)");
+
+    // `lib/schema.sql` is also loaded into pg-mem by the unit suite, so it can only
+    // hold SQL a test database understands. Anything PostgreSQL-only (the full text
+    // search indexes) lives in `lib/migrations/`, and a deploy that skipped them
+    // would serve a database without a search index. Same runner the app uses.
+    const migrated = await applyMigrations(client);
+    console.log(
+      migrated.length > 0
+        ? `db-init: migrations applied ${migrated.join(", ")}`
+        : "db-init: migrations applied (none pending)",
+    );
 
     const before = await measure(client);
     report("before", before);

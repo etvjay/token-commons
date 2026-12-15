@@ -115,6 +115,7 @@ test("every page in the ceramic shell is found by the scan", () => {
     "/new",
     "/notifications",
     "/onboarding",
+    "/search",
     "/take/[takeId]",
     "/token/[network]/[address]",
     "/tokens",

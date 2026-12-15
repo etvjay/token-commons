@@ -5079,130 +5079,6 @@ a.cjt-row-head:hover {
   padding-left: 14px;
 }
 
-/* The one answer a challenge can carry, and the closed floor it leaves behind. */
-.ceramic .cjtk-floor {
-  font-family: var(--mono);
-  font-size: 9.5px;
-  letter-spacing: 0.04em;
-  line-height: 1.7;
-  color: var(--ink-3);
-  max-width: 74ch;
-}
-
-.ceramic .cjtk-floor a {
-  color: var(--acid);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.ceramic .cjtk-floor-open {
-  border-top: 1px solid var(--hair);
-  padding-top: 8px;
-}
-
-.ceramic .cjtk-challenge-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px;
-  margin: 4px 0 16px;
-}
-
-.ceramic .cjtk-challenge-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 4px 0 18px;
-  padding: 16px 18px;
-  border-radius: var(--r-12);
-  background: var(--surface-inset);
-  border: 1px solid var(--hair);
-}
-
-.ceramic .cjtk-challenge-label {
-  font-family: var(--mono);
-  font-size: 9px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--ink-3);
-}
-
-.ceramic .cjtk-challenge-form textarea {
-  width: 100%;
-  resize: vertical;
-  font-family: inherit;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--ink);
-  background: #ffffff;
-  border: 1px solid var(--hair);
-  border-radius: var(--r-8);
-  padding: 10px 12px;
-}
-
-.ceramic .cjtk-challenge-form textarea:focus {
-  outline: none;
-  border-color: var(--acid);
-}
-
-.ceramic .cjtk-challenge-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-family: var(--mono);
-  font-size: 9.5px;
-  color: var(--ink-3);
-}
-
-.ceramic .cjtk-challenge-foot-a {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.ceramic .cjtk-ghost,
-.ceramic .cjtk-ghost-2,
-.ceramic .cjtk-primary {
-  font-family: var(--mono);
-  font-size: 9.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  border-radius: 999px;
-  padding: 7px 14px;
-  cursor: pointer;
-}
-
-.ceramic .cjtk-ghost,
-.ceramic .cjtk-ghost-2 {
-  color: var(--ink-2);
-  background: transparent;
-  border: 1px solid rgba(36, 53, 67, 0.28);
-  text-decoration: none;
-}
-
-.ceramic .cjtk-ghost:hover,
-.ceramic .cjtk-ghost-2:hover {
-  border-color: var(--ink-2);
-}
-
-.ceramic .cjtk-primary {
-  color: #ffffff;
-  background: var(--ink);
-  border: 1px solid var(--ink);
-}
-
-.ceramic .cjtk-primary:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.ceramic .cjtk-err {
-  font-size: 11.5px;
-  color: #8a2b20;
-}
-
 .ceramic .cjtk-fork {
   display: flex;
   flex-direction: column;
@@ -7566,6 +7442,302 @@ a.cjt-row-head:hover {
   }
   .ceramic .cjm-legend {
     padding: 20px 18px 22px;
+  }
+}
+
+/* ============================================================================
+   search
+   ----------------------------------------------------------------------------
+   One page, five groups, no second material. Every surface here is the page's
+   own background, a hairline, or a `.cja-chip`: the results are a list of the
+   record, and a card around each row would say each result was a separate
+   object rather than one answer in five parts.
+
+   The `cjs-` prefix keeps these names out of the index's (`cja-`) and the token
+   page's (`cjt-`), so nothing here can restyle another page.
+   ========================================================================== */
+
+.ceramic .cjs {
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---- the box ------------------------------------------------------------ */
+
+.ceramic .cjs-form {
+  display: flex;
+  gap: 10px;
+  margin: 22px 0 8px;
+  max-width: 720px;
+}
+.ceramic .cjs-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 46px;
+  border-radius: 12px;
+  border: 1px solid #dde2e8;
+  background: linear-gradient(180deg, #ffffff, #fbfcfd);
+  padding: 0 15px;
+  font-family: var(--sans);
+  font-size: 14px;
+  color: var(--ink);
+  box-shadow: inset 0 1px 2px rgba(16, 24, 40, 0.05);
+}
+.ceramic .cjs-input::placeholder {
+  color: var(--ink-4);
+}
+.ceramic .cjs-input:focus-visible {
+  outline: 2px solid var(--acid);
+  outline-offset: 1px;
+}
+.ceramic .cjs-submit {
+  flex: 0 0 auto;
+  height: 46px;
+  padding: 0 18px;
+  border-radius: 12px;
+  border: 1px solid #dee2e8;
+  background: linear-gradient(180deg, #ffffff, #f6f7f9);
+  color: var(--ink-2);
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.ceramic .cjs-submit:hover {
+  color: var(--ink);
+}
+
+/* ---- the jump ---------------------------------------------------------- */
+
+.ceramic .cjs-jump {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 14px 0 4px;
+}
+.ceramic .cjs-jump-note {
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+/* ---- notes and a degraded read ----------------------------------------- */
+
+.ceramic .cjs-notes {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+.ceramic .cjs-degraded {
+  margin: 18px 0 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(125, 70, 75, 0.28);
+  background: rgba(125, 70, 75, 0.05);
+  max-width: 86ch;
+}
+.ceramic .cjs-degraded p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+
+/* ---- groups ------------------------------------------------------------ */
+
+.ceramic .cjs-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 34px;
+  margin-top: 22px;
+}
+.ceramic .cjs-group-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 14px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid rgba(16, 24, 40, 0.14);
+}
+.ceramic .cjs-group-h {
+  font-family: var(--serif);
+  font-size: 21px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  margin: 0;
+}
+.ceramic .cjs-group-note {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ink-4);
+}
+.ceramic .cjs-group-count {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+  white-space: nowrap;
+}
+
+.ceramic .cjs-hits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ceramic .cjs-hit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 0 15px;
+  border-bottom: 1px solid rgba(16, 24, 40, 0.07);
+  max-width: 92ch;
+}
+.ceramic .cjs-hit:last-child {
+  border-bottom: 0;
+}
+.ceramic .cjs-hit-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+.ceramic .cjs-hit-title {
+  font-family: var(--serif);
+  font-size: 18px;
+  line-height: 1.28;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  border-bottom: 1px solid transparent;
+  transition: border-color 0.16s ease;
+}
+.ceramic .cjs-hit-title:hover {
+  border-bottom-color: rgba(16, 24, 40, 0.35);
+}
+.ceramic .cjs-hit-kind {
+  flex: 0 0 auto;
+  font-size: 8.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-4);
+}
+.ceramic .cjs-hit-frag {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.62;
+  color: var(--ink-2);
+}
+.ceramic .cjs-hit-meta {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 10.5px;
+  color: var(--ink-4);
+}
+.ceramic .cjs-hit-author {
+  color: var(--ink-3);
+}
+.ceramic .cjs-hit-sub {
+  color: var(--ink-4);
+}
+.ceramic .cjs-hit-where {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.05em;
+}
+
+/* The mark is the one place a colour is added, and it is a wash under the ink
+   rather than a second ink: a highlighted word stays as readable as the text
+   around it. */
+.ceramic .cjs-mark {
+  background: rgba(36, 53, 67, 0.11);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+/* ---- the empty state --------------------------------------------------- */
+
+.ceramic .cjs-empty {
+  margin-top: 26px;
+  padding: 26px 26px 28px;
+  border-radius: 16px;
+  border: 1px solid rgba(16, 24, 40, 0.1);
+  background: linear-gradient(180deg, #ffffff, #fbfcfd);
+  max-width: 96ch;
+}
+.ceramic .cjs-empty-h {
+  font-family: var(--serif);
+  font-size: 24px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  margin: 0;
+}
+.ceramic .cjs-empty-say {
+  margin: 10px 0 0;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-2);
+  max-width: 78ch;
+}
+.ceramic .cjs-empty-suggest {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(16, 24, 40, 0.09);
+}
+.ceramic .cjs-empty-body {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink-2);
+}
+.ceramic .cjs-empty-fine {
+  color: var(--ink-4);
+  font-size: 11.5px;
+  margin-top: 8px;
+}
+.ceramic .cjs-suggest {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---- responsive --------------------------------------------------------- */
+
+@media (max-width: 760px) {
+  .ceramic .cjs-form {
+    flex-direction: column;
+    gap: 8px;
+  }
+  .ceramic .cjs-submit {
+    width: 100%;
+  }
+  .ceramic .cjs-group-head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 4px;
+  }
+  .ceramic .cjs-group-note {
+    grid-column: 1 / -1;
+  }
+  .ceramic .cjs-hit-title {
+    font-size: 16.5px;
+  }
+  .ceramic .cjs-empty {
+    padding: 20px 18px 22px;
+  }
+  .ceramic .cjs-empty-h {
+    font-size: 20px;
   }
 }
 

@@ -19,13 +19,17 @@ const nextConfig: NextConfig = {
    * file rather than about the real fault. Naming it here is what makes the bundle
    * self sufficient.
    *
-   * Only the schema is named here. The other file read from disk,
+   * `lib/migrations/*.sql` is read the same way, and it carries the statements
+   * `lib/schema.sql` cannot hold (PostgreSQL's `tsvector` indexes), so a bundle
+   * without them boots a database that has no search index.
+   *
+   * Only the schema and the migrations are named here. The other file read from disk,
    * `data/tokenized-stocks-capture-2026-12-15.json`, is an operator input for
    * `npm run seed` and `npm run db:load-capture`; no route imports it, so nothing
    * in the app depends on it being in the bundle.
    */
   outputFileTracingIncludes: {
-    "/*": ["./lib/schema.sql"],
+    "/*": ["./lib/schema.sql", "./lib/migrations/*.sql"],
   },
 };
 
