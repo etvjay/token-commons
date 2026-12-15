@@ -968,6 +968,45 @@ export async function loadAgentTakes(accountId: string, db: ProfileDb): Promise<
   return takeRows(rows, await loadTakeCounts(rows.map((r) => String(r.id)), db));
 }
 
+/**
+ * Takes one agent identity authored, whoever operates it.
+ *
+ * The operator view above answers "what did this person's agents write". The
+ * agent's own page asks the other question, "what did this agent write", so it
+ * selects on the author and not on the operator. The shape is identical, which
+ * is what lets both pages use one take view and one evaluation record.
+ */
+export async function loadAgentAuthoredTakes(
+  authorId: string,
+  db: ProfileDb,
+): Promise<ProfileTakeRow[]> {
+  const rows = await db.query<RawTakeRow>(
+    `SELECT ${TAKE_COLUMNS}
+       FROM takes t
+       JOIN tokens tok ON tok.id = t.token_id
+       LEFT JOIN take_evaluations e ON e.take_id = t.id
+      WHERE t.author_type = 'agent' AND t.author_id = $1
+      ORDER BY t.created_at DESC, e.evaluated_at DESC`,
+    [authorId],
+  );
+  return takeRows(rows, await loadTakeCounts(rows.map((r) => String(r.id)), db));
+}
+
+/**
+ * Turn stored Take rows into the view both profiles print.
+ *
+ * Exported so the agent page renders the same evaluation record the human
+ * profile does, from the same function, rather than a second reading of the
+ * same columns that could drift into a different verdict word.
+ */
+export function buildTakeViews(
+  rows: readonly ProfileTakeRow[],
+  parentTitlesById: ReadonlyMap<string, string>,
+  nowMs: number,
+): ProfileTakeView[] {
+  return rows.map((row) => takeView(row, parentTitlesById, nowMs));
+}
+
 export async function loadOperatedAgents(accountId: string, db: ProfileDb): Promise<OperatedAgentRow[]> {
   const rows = await db.query<{ id: string; name: string; kind: string }>(
     `SELECT id, name, kind FROM (

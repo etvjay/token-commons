@@ -183,7 +183,14 @@ function chipClass(tone: ProfileTakeView["outcome"]["tone"]): string {
   return `cjp-chip cjp-chip-${tone}`;
 }
 
-function TakeRow({ take }: { take: ProfileTakeView }) {
+/**
+ * One Take, with the reading that settled it.
+ *
+ * Exported because the agent page prints the same record: an agent's Take was
+ * scored by the same evaluation, so it has to be read by the same shape rather
+ * than by a second rendering that could word a verdict differently.
+ */
+export function TakeRow({ take }: { take: ProfileTakeView }) {
   const outcome = take.outcome;
   const scored = outcome.observed !== null;
   return (
