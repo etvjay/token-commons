@@ -22,7 +22,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Token Commons — a Take is a claim that names what would disprove it",
   description:
-    "A market-thesis network on Solana. Every Take carries a stance, a horizon, an invalidation condition and the evidence it rests on, and it is scored against the metric it declared.",
+    "A feed of arguments about Solana tokens. Every Take says which way a token will move, by when, and what would prove it wrong, and it is scored against the number it named.",
 };
 
 export default async function LandingPage() {

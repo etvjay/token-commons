@@ -15,12 +15,13 @@ import type { LandingBasis } from "@/lib/landing";
 export function BasisBar({ basis }: { basis: LandingBasis }) {
   const position = basisBarPosition(basis.gapPct);
   if (position === null) return null;
+  const signed = `${basis.gapPct > 0 ? "+" : basis.gapPct < 0 ? "−" : ""}${Math.abs(basis.gapPct).toFixed(2)}%`;
   return (
     <div className="cj-barcard">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 16 }}>
         <span className="cj-eyebrow">The gap, at one capture</span>
         <span className="cj-mono" style={{ fontSize: 10, color: "var(--ink-3)" }}>
-          {basis.a.symbol} priced against {basis.b.symbol}
+          {basis.a.symbol} {signed} against {basis.b.symbol}
         </span>
       </div>
       <div className="cj-barline">

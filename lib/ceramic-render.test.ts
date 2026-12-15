@@ -23,6 +23,7 @@ import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { LandingPageBody } from "../components/ceramic/landing-page";
+import { LandingNav } from "../components/ceramic/landing-nav";
 import { ClaimCard } from "../components/ceramic/claim-card";
 import { InstrumentCard } from "../components/ceramic/instrument-card";
 import { IndexEntryCard } from "../components/ceramic/index-entry";
@@ -403,5 +404,111 @@ test("the page is one landmark tree with a skip link and no heading below the h1
   assert.equal(levels[0], 1, "the first heading is the h1");
   for (let i = 1; i < levels.length; i++) {
     assert.ok(levels[i] - levels[i - 1] <= 1, `heading order jumps from h${levels[i - 1]} to h${levels[i]}`);
+  }
+});
+
+/* ---------------------------------------------------------------------------
+ * The page has to explain itself.
+ *
+ * The owner's report was "the sections aren't explained properly and they are
+ * confusing", and the specific question was what "wrapper basis" is even for.
+ * Three properties are held here because they are what made it confusing:
+ * the nav named sections the page does not have, in an order it does not
+ * present them; a section opened with a heading and a leap straight into
+ * cards; and the wrapper section used its own term before defining it.
+ * ------------------------------------------------------------------------- */
+
+const plainText = (html: string) =>
+  html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+
+test("the nav names the sections the page has, in the order the page presents them", () => {
+  const html = render(assembleLanding(fullInput()));
+  const nav = renderToStaticMarkup(createElement(LandingNav));
+
+  const sectionIds = [...html.matchAll(/<section[^>]*id="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(sectionIds, ["universes", "feed", "basis", "settlement", "method"]);
+
+  const links = [...nav.matchAll(/<a href="#([^"]+)">([^<]+)<\/a>/g)].map((m) => ({ id: m[1], label: m[2] }));
+  assert.deepEqual(
+    links.map((l) => l.id),
+    sectionIds,
+    "a nav that lists the sections in another order sends a reader to a section they have already passed",
+  );
+
+  // The old bar read "Feed · Instruments · Wrapper basis · Settlement · Method":
+  // "Instruments" went to the archetype exhibit and "Wrapper basis" was a term
+  // no reader has met on the page. A label may use a technical word only when
+  // the section it names is where that word gets defined, which for the basis is
+  // not the nav.
+  const labels = links.map((l) => l.label.toLowerCase()).join(" | ");
+  assert.doesNotMatch(labels, /archetype|wrapper basis|instruments|system|method/);
+  for (const l of links) assert.ok(l.label.length <= 22, `"${l.label}" is too long for the bar`);
+});
+
+test("every section opens with a sentence before its first card or figure", () => {
+  const html = render(assembleLanding(fullInput()));
+  const starts = [...html.matchAll(/<section[^>]*id="([^"]+)"/g)].map((m) => ({ id: m[1], at: m.index ?? 0 }));
+  for (const [i, s] of starts.entries()) {
+    const end = i + 1 < starts.length ? starts[i + 1].at : html.length;
+    const chunk = html.slice(s.at, end);
+    // Everything before the section's first card, figure block or rail.
+    const marks = [
+      chunk.indexOf('class="cj-card'),
+      chunk.indexOf('class="cj-bfig'),
+      chunk.indexOf('class="cj-rail'),
+    ].filter((n) => n > 0);
+    const firstFigure = marks.length === 0 ? chunk.length : Math.min(...marks);
+    const head = chunk.slice(0, firstFigure);
+    assert.match(head, /class="cj-lede"/, `section ${s.id} leaps from its heading to its figures`);
+    const lede = plainText(head.slice(head.indexOf('class="cj-lede"')));
+    assert.ok(lede.length > 90, `section ${s.id}'s opening sentence says too little: "${lede.slice(0, 60)}"`);
+  }
+});
+
+test("the wrapper section defines its own term and prints both prices and the signed gap", () => {
+  const html = render(assembleLanding(fullInput()));
+  const start = html.indexOf('id="basis"');
+  const text = plainText(html.slice(start, html.indexOf('id="settlement"')));
+
+  // What the term means, in the reader's language, before it is used as a label.
+  assert.match(text, /come from two different issuers/);
+  assert.match(text, /holds NVDA shares in custody/);
+  assert.match(text, /They should trade at the same price/);
+  assert.match(text, /The gap between them is the basis/);
+
+  // Both prices as stored, and the gap signed rather than described only.
+  assert.match(text, /\$124\.20/);
+  assert.match(text, /\$124\.59/);
+  assert.match(text, /−0\.31% against NVDAon/);
+  assert.match(text, /NVDAx trades 0\.31% below NVDAon/);
+
+  // Why anyone should care: the gap is checkable, and the argument about it is
+  // the product. Both are stated, and the share-price rail still holds.
+  assert.match(text, /check with nothing more than the two prices above/);
+  assert.match(text, /A basis is not a share price/);
+  assert.match(text, /neither figure is the NVDA share price/);
+});
+
+test("no section copy reaches for the words that would fit any other product", () => {
+  const text = plainText(render(assembleLanding(fullInput()))).toLowerCase();
+  for (const word of [
+    "leverage",
+    "delve",
+    "seamless",
+    "robust",
+    "cutting-edge",
+    "empower",
+    "unlock",
+    "revolutionary",
+    "world-class",
+    "best-in-class",
+  ]) {
+    assert.ok(!text.includes(word), `"${word}" is not doing any work here`);
   }
 });

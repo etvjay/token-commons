@@ -33,7 +33,8 @@ export function LandingFooter({
                 Token Commons
               </div>
               <div className="cj-st">
-                A market-thesis network on Solana. Arguments with falsifiers, verdicts with dates.
+                A feed of arguments about Solana tokens. Each one names what would prove it wrong, and the
+                date it gets judged.
               </div>
             </div>
             <div
@@ -73,10 +74,10 @@ export function LandingFooter({
             </div>
             <div>
               <div className="cj-c">Method</div>
-              <a href="#method">Evaluation</a>
-              <a href="#basis">Wrapper basis</a>
-              <a href="#settlement">Notional pools</a>
-              <a href="#method">Attestation</a>
+              <a href="#method">How verdicts work</a>
+              <a href="#basis">One share, two prices</a>
+              <a href="#settlement">Settlement</a>
+              <a href="#method">Attesting a record</a>
             </div>
             <div>
               <div className="cj-c">Data</div>
@@ -90,7 +91,7 @@ export function LandingFooter({
             </div>
             <div>
               <div className="cj-c">Record</div>
-              <a href="#universes">The four archetypes</a>
+              <a href="#universes">The four cards</a>
               <a href="#settlement">Ledger policy</a>
               <a href="#feed">Every Take</a>
             </div>
