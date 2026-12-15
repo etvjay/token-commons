@@ -148,6 +148,18 @@ async function main() {
     market: MarketSnapshotPayload;
   }
   const tokenRows: SeededToken[] = [];
+  /**
+   * Every stored snapshot for each token, oldest first, with the instant its
+   * observation belongs to. A Take cites the snapshot of its own publication
+   * day: a Take cannot have been written against a snapshot captured three
+   * weeks after it was published, and the page used to show exactly that.
+   */
+  const historyBySym = new Map<string, { id: string; at: string; payload: MarketSnapshotPayload }[]>();
+  const record = (sym: string, id: string, at: string, payload: MarketSnapshotPayload) => {
+    const list = historyBySym.get(sym) ?? [];
+    list.push({ id, at, payload });
+    historyBySym.set(sym, list);
+  };
 
   // ---- tokenized equities, from the captured closes ----------------------
   for (const captured of capture.tokens) {
@@ -184,6 +196,7 @@ async function main() {
         retrievedAt: row.retrievedAt,
       });
       if (row.isQuote) quotSnapId = id;
+      record(captured.symbol, id, row.observedAt, row.payload);
     }
     if (!quotSnapId) throw new Error(`${captured.symbol}: the capture produced no live quote row`);
 
@@ -199,6 +212,7 @@ async function main() {
         reserveInUsd: p.reserveUsd,
         volume24hUsd: p.volume24hUsd,
         observedAt: capture.capturedAt,
+        poolCreatedAt: null,
         raw: p as unknown as CoinGeckoOnchainPoolRaw,
       }));
       await insertPoolSnapshots({
@@ -246,7 +260,7 @@ async function main() {
     // the fixture label even when the anchor itself was fetched live.
     const backdated = buildBackdatedDemoSnapshots(CRYPTO_CONTRAST.sym, jupMarket, nowMs);
     for (const snap of backdated) {
-      await insertSnapshot({
+      const backfillId = await insertSnapshot({
         tokenId: tokenRow.id,
         provider: usedLiveMarkets ? "CoinGecko (demo backfill)" : "demo-fixture",
         payload: snap.payload,
@@ -254,6 +268,7 @@ async function main() {
         endpoint: `/coins/markets?ids=${CRYPTO_CONTRAST.cg}#demo-backfill`,
         retrievedAt: snap.retrievedAt,
       });
+      record(CRYPTO_CONTRAST.sym, backfillId, snap.observedAt, snap.payload);
     }
 
     const snapId = await insertSnapshot({
@@ -264,6 +279,7 @@ async function main() {
       endpoint: `/coins/markets?ids=${CRYPTO_CONTRAST.cg}`,
       retrievedAt: now,
     });
+    record(CRYPTO_CONTRAST.sym, snapId, jupMarket.last_updated ?? now, jupMarket);
 
     tokenRows.push({
       id: tokenRow.id,
@@ -316,10 +332,37 @@ async function main() {
   // Every seeded Take body is checked against the snapshot it cites before it is
   // written: a hardcoded price or a movement the data contradicts fails the seed
   // instead of shipping as demo content the agent is right to reject.
-  const basket = proseBasketOf(tokenRows.map((t) => t.market));
   const proseProblems: string[] = [];
 
-  const marketOf = (sym: string) => bySym.get(sym)?.market ?? null;
+  /**
+   * The stored observation each token had on a given instant, or the newest one
+   * before it. This is what every seeded Take is written against, so a body
+   * published three weeks ago quotes that day's close rather than today's.
+   */
+  const viewAt = (instantMs: number): Map<string, MarketSnapshotPayload> => {
+    const view = new Map<string, MarketSnapshotPayload>();
+    for (const [sym, rows] of historyBySym) {
+      const ordered = [...rows].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+      const atOrBefore = ordered.filter((r) => Date.parse(r.at) <= instantMs);
+      const chosen = atOrBefore.length > 0 ? atOrBefore[atOrBefore.length - 1] : ordered[0];
+      if (chosen) view.set(sym, chosen.payload);
+    }
+    return view;
+  };
+
+  /** The snapshot id a Take on `sym` cites as its baseline at `instantMs`. */
+  const baselineAt = (sym: string, instantMs: number): { id: string; at: string } | null => {
+    const rows = [...(historyBySym.get(sym) ?? [])].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    const atOrBefore = rows.filter((r) => Date.parse(r.at) <= instantMs);
+    const chosen = atOrBefore.length > 0 ? atOrBefore[atOrBefore.length - 1] : rows[0];
+    return chosen ? { id: chosen.id, at: chosen.at } : null;
+  };
+
+  let asOf: Map<string, MarketSnapshotPayload> | null = null;
+  const basket = () => proseBasketOf([...viewAt(asOfInstant).values()]);
+  let asOfInstant = nowMs;
+
+  const marketOf = (sym: string) => asOf?.get(sym) ?? bySym.get(sym)?.market ?? null;
   const px = (sym: string) => marketOf(sym)?.current_price ?? null;
   const ch24 = (sym: string) => marketOf(sym)?.price_change_percentage_24h ?? null;
   const ch7 = (sym: string) => marketOf(sym)?.price_change_percentage_7d_in_currency ?? null;
@@ -332,7 +375,11 @@ async function main() {
     authorType: "human" | "agent";
     authorId: string;
     title: string;
-    body: string;
+    /**
+     * The claim. A function when the body quotes a figure, so it is built after
+     * the publication-day observation is in scope.
+     */
+    body: string | (() => string);
     stance: "bullish" | "bearish" | "neutral";
     days: number;
     /**
@@ -343,10 +390,16 @@ async function main() {
     /** Publication date in days before now, for a Take outside the engagement plan. */
     createdDaysAgo?: number;
     invalidations: string[];
-    forecast?: { metric: string; operator: string; target?: number; quote_unit: string };
+    /**
+     * The claim's predicate. A function when the target is derived from the
+     * price, so it is computed from the publication-day close.
+     */
+    forecast?:
+      | { metric: string; operator: string; target?: number; quote_unit: string }
+      | (() => { metric: string; operator: string; target?: number; quote_unit: string });
     parent?: string;
     /** Numbers this body cites that the seed derived from stored data. */
-    derived?: DerivedFigure[];
+    derived?: DerivedFigure[] | (() => DerivedFigure[]);
     evidence: Array<{
       claim: string;
       /** `onchain` for GeckoTerminal data (pool depth), `market` for CoinGecko. */
@@ -355,8 +408,21 @@ async function main() {
   }): Promise<string | null> {
     const tok = bySym.get(args.sym);
     if (!tok) return null;
+    const plan = planByKey.get(args.takeKey);
+    const createdAt =
+      args.createdDaysAgo !== undefined
+        ? isoDaysAgo(nowMs, args.createdDaysAgo)
+        : plan
+          ? isoDaysAgo(nowMs, plan.takeDaysAgo)
+          : now;
+    // The body is written against the record as it stood when the Take was
+    // published, and it is built after this is set so `px`, `movePhrase` and
+    // `quote` all answer with that day's observation.
+    asOfInstant = Date.parse(createdAt);
+    asOf = viewAt(asOfInstant);
+    const body = typeof args.body === "function" ? args.body() : args.body;
     const market = marketOf(args.sym);
-    const proseText = `${args.title}\n${args.body}\n${args.invalidations.join("\n")}`;
+    const proseText = `${args.title}\n${body}\n${args.invalidations.join("\n")}`;
     proseProblems.push(
       ...checkSeededProse({
         label: `${args.sym}/${args.takeKey}`,
@@ -368,17 +434,16 @@ async function main() {
           high24h: market?.high_24h ?? null,
           low24h: market?.low_24h ?? null,
         },
-        basket,
-        derived: args.derived,
+        basket: basket(),
+        derived: typeof args.derived === "function" ? args.derived() : args.derived,
       }),
     );
-    const plan = planByKey.get(args.takeKey);
-    const createdAt =
-      args.createdDaysAgo !== undefined
-        ? isoDaysAgo(nowMs, args.createdDaysAgo)
-        : plan
-          ? isoDaysAgo(nowMs, plan.takeDaysAgo)
-          : now;
+    // The Take cites the snapshot of its own publication day. A baseline newer
+    // than the publication is not a starting price with a strange date; it is
+    // the wrong row, and the page now refuses to print one.
+    const forecast = typeof args.forecast === "function" ? args.forecast() : args.forecast;
+    const baseline = baselineAt(args.sym, asOfInstant);
+    if (!baseline) throw new Error(`${args.sym}/${args.takeKey}: no snapshot exists at or before its publication`);
     const horizonAt = args.horizonAt ?? new Date(nowMs + args.days * 86_400_000).toISOString();
     // A captured token's evidence is CoinGecko data whichever market the crypto
     // fallback used, and a pool claim is GeckoTerminal data. Neither is ever
@@ -393,19 +458,19 @@ async function main() {
       authorType: args.authorType,
       authorId: args.authorId,
       title: args.title,
-      body: args.body,
+      body,
       stance: args.stance,
       horizonAt,
       invalidationConditions: args.invalidations,
-      forecast: args.forecast
+      forecast: forecast
         ? {
-            metric: args.forecast.metric,
-            operator: args.forecast.operator as ">" | ">=" | "<" | "<=" | "between",
-            target: args.forecast.target,
-            quote_unit: args.forecast.quote_unit ?? "USD",
+            metric: forecast.metric,
+            operator: forecast.operator as ">" | ">=" | "<" | "<=" | "between",
+            target: forecast.target,
+            quote_unit: forecast.quote_unit ?? "USD",
           }
         : null,
-      baselineSnapshotId: tok.snapId,
+      baselineSnapshotId: baseline.id,
       parentTakeId: args.parent ?? null,
       isDemo: true,
       createdAt,
@@ -444,34 +509,46 @@ async function main() {
   const nvdaon = bySym.get("NVDAon");
   const jup = bySym.get("JUP");
 
-  // The two wrappers over NVDA, both priced at the same capture. This is the
-  // strongest argument in the data: same equity, two issuers, two prices.
-  const nvdaxQuote: WrapperQuote | null = nvdax
-    ? {
-        symbol: "NVDAx",
-        name: "NVIDIA xStock",
-        priceUsd: nvdax.market.current_price!,
-        observedAt: nvdax.market.last_updated ?? null,
-        retrievedAt: capture.capturedAt,
-      }
-    : null;
-  const nvdaonQuote: WrapperQuote | null = nvdaon
-    ? {
-        symbol: "NVDAon",
-        name: "NVIDIA (Ondo Tokenized)",
-        priceUsd: nvdaon.market.current_price!,
-        observedAt: nvdaon.market.last_updated ?? null,
-        retrievedAt: capture.capturedAt,
-      }
-    : null;
-  const basisPct =
-    nvdaxQuote && nvdaonQuote ? wrapperBasisPct(nvdaxQuote.priceUsd, nvdaonQuote.priceUsd) : null;
+  /**
+   * One wrapper's quote at the observation the Take in hand cites. Same equity,
+   * two issuers, two prices: the strongest argument in the data, and it is only
+   * an argument when both prices are read at the same instant.
+   */
+  const quote = (sym: string): WrapperQuote | null => {
+    const tok = bySym.get(sym);
+    const market = marketOf(sym);
+    if (!tok || !market || market.current_price === null) return null;
+    const at = market.last_updated ?? capture.capturedAt;
+    return {
+      symbol: sym,
+      name: market.name ?? tok.sym,
+      priceUsd: market.current_price,
+      observedAt: at,
+      retrievedAt: at,
+    };
+  };
+  const basisSentence = (a: string, b: string): string => {
+    const qa = quote(a);
+    const qb = quote(b);
+    if (!qa || !qb) throw new Error(`no stored quote for ${a} or ${b} at the Take's observation`);
+    return wrapperBasisSentence(qa, qb);
+  };
   /** The basis as the magnitude a body writes, with its direction in words. */
-  const basisMagnitude = basisPct === null ? null : Number(Math.abs(basisPct).toFixed(2));
+  const basisMagnitude = (): number | null => {
+    const qa = quote("NVDAx");
+    const qb = quote("NVDAon");
+    if (!qa || !qb) return null;
+    const pct = wrapperBasisPct(qa.priceUsd, qb.priceUsd);
+    return pct === null ? null : Number(Math.abs(pct).toFixed(2));
+  };
 
-  if (nvdaxQuote && nvdaonQuote) {
-    const basisFigure: DerivedFigure[] = [
-      { label: "NVDAx price against NVDAon, from both captured quotes", kind: "percent", value: basisMagnitude! },
+  if (nvdax && nvdaon) {
+    const basisFigure = (): DerivedFigure[] => [
+      {
+        label: "NVDAx price against NVDAon, from the closes both were quoted at",
+        kind: "percent",
+        value: basisMagnitude()!,
+      },
     ];
 
     await addTake({
@@ -480,25 +557,25 @@ async function main() {
       authorType: "human",
       authorId: people[0].id,
       title: "NVDAx reprices the US session after it closes, not during it",
-      body: `NVDAx trades at ${formatSeedPrice(px("NVDAx"))}, ${movePhrase("NVDAx", "24h")} on the day and ${movePhrase(
+      body: () => `NVDAx trades at ${formatSeedPrice(px("NVDAx"))}, ${movePhrase("NVDAx", "24h")} on the day and ${movePhrase(
         "NVDAx",
         "7d",
       )} on the week. The claim is about timing rather than direction. This token's day is the on-chain day: it contains the US session and the hours after it, so a move that happens in the last hour of the equity session reaches this price once the shares have stopped trading. If the token were the equity with a label on it, the two would print the same number at the same instant and the page would not need to tell you which clock it is on. My falsifier is a week in which the on-chain move and the equity session move have the same sign and the same size every day.`,
       stance: "bullish",
       days: 28,
-      forecast: {
+      forecast: () => ({
         metric: "price_usd",
         operator: ">=",
         target: Math.round((px("NVDAx") ?? 0) * 1.08 * 100) / 100,
         quote_unit: "USD",
-      },
+      }),
       invalidations: [
         "A full week in which the token prints the equity session's move at the same instant",
         "The wrapper basis to NVDAon closes within five basis points and stays there",
       ],
       evidence: [
         { claim: `NVDAx on-chain 24h ${movePhrase("NVDAx", "24h")} against 7d ${movePhrase("NVDAx", "7d")}`, source: "market" },
-        { claim: `The same equity at two prices: ${wrapperBasisSentence(nvdaxQuote, nvdaonQuote)}`, source: "market" },
+        { claim: `The same equity at two prices: ${basisSentence("NVDAx", "NVDAon")}`, source: "market" },
       ],
     });
 
@@ -524,9 +601,9 @@ async function main() {
       authorType: "human",
       authorId: people[2].id,
       title: "NVDAx and NVDAon are one equity at two prices, and the gap is the measurable fact",
-      body: `${wrapperBasisSentence(nvdaxQuote, nvdaonQuote)}, at the same capture: ${formatSeedPrice(
-        nvdaxQuote.priceUsd,
-      )} against ${formatSeedPrice(nvdaonQuote.priceUsd)}. Both tokens claim NVDA, so the ${basisMagnitude?.toFixed(
+      body: () => `${basisSentence("NVDAx", "NVDAon")}, at the same close: ${formatSeedPrice(
+        px("NVDAx")!,
+      )} against ${formatSeedPrice(px("NVDAon")!)}. Both tokens claim NVDA, so the ${basisMagnitude()?.toFixed(
         2,
       )}% gap is not a disagreement about the equity. It is a wrapper basis: two issuers, two custody arrangements, two redemption paths, and two pools a seller has to reach. I am not claiming which wrapper is right and I am not calling either one the share price. I am claiming the basis is the fact on this page you can measure, and that a month of it is worth more than a session of anyone's direction. My falsifier: a month in which the two trade inside five basis points of each other every day.`,
       stance: "neutral",
@@ -535,9 +612,9 @@ async function main() {
       derived: basisFigure,
       evidence: [
         {
-          claim: `${wrapperBasisSentence(nvdaxQuote, nvdaonQuote)}; ${formatSeedPrice(
-            nvdaxQuote.priceUsd,
-          )} and ${formatSeedPrice(nvdaonQuote.priceUsd)} observed at the same capture`,
+          claim: `${basisSentence("NVDAx", "NVDAon")}; ${formatSeedPrice(
+            px("NVDAx")!,
+          )} and ${formatSeedPrice(px("NVDAon")!)} observed at the same close`,
           source: "market",
         },
       ],
@@ -549,17 +626,17 @@ async function main() {
       authorType: "human",
       authorId: people[1].id,
       title: "NVDAon is the dearer wrapper on the thinner market",
-      body: `NVDAon trades at ${formatSeedPrice(px("NVDAon"))}, and ${wrapperBasisSentence(
-        nvdaonQuote,
-        nvdaxQuote,
-      )} at the same capture. An issuer's size is an argument about its balance sheet; it is not an argument about the market a holder can reach. What this capture can show is venue depth. NVDAx's deepest Solana pool carries seven figures of reserve with real 24h volume behind it, while all three NVDAon pools together carry four figures and none of them recorded a trade in the last 24 hours. A wrapper that is dearer and harder to exit is not thereby the safer one, and a premium that thin venues cannot arbitrage is a liquidity premium. My claim is about the basis, not about NVIDIA: NVDAon's premium closes only if its depth improves. The falsifier is NVDAon's pool volume exceeding NVDAx's for a full week.`,
+      body: () => `NVDAon trades at ${formatSeedPrice(px("NVDAon"))}, and ${basisSentence(
+        "NVDAon",
+        "NVDAx",
+      )} at the same close. An issuer's size is an argument about its balance sheet; it is not an argument about the market a holder can reach. What this capture can show is venue depth. NVDAx's deepest Solana pool carries seven figures of reserve with real 24h volume behind it, while all three NVDAon pools together carry four figures and none of them recorded a trade in the last 24 hours. A wrapper that is dearer and harder to exit is not thereby the safer one, and a premium that thin venues cannot arbitrage is a liquidity premium. My claim is about the basis, not about NVIDIA: NVDAon's premium closes only if its depth improves. The falsifier is NVDAon's pool volume exceeding NVDAx's for a full week.`,
       stance: "bearish",
       days: 30,
       invalidations: ["NVDAon pool volume exceeds NVDAx's for a full week"],
       derived: basisFigure,
       evidence: [
         {
-          claim: `${wrapperBasisSentence(nvdaonQuote, nvdaxQuote)} at the same capture`,
+          claim: `${basisSentence("NVDAon", "NVDAx")} at the same close`,
           source: "market",
         },
         {
@@ -580,18 +657,18 @@ async function main() {
     authorType: "human",
     authorId: people[2].id,
     title: "TSLAx recovers on its on-chain day while the week has not turned",
-    body: `TSLAx trades at ${formatSeedPrice(px("TSLAx"))}, ${movePhrase("TSLAx", "24h")} on the day against ${movePhrase(
+    body: () => `TSLAx trades at ${formatSeedPrice(px("TSLAx"))}, ${movePhrase("TSLAx", "24h")} on the day against ${movePhrase(
       "TSLAx",
       "7d",
     )} on the week. Those are two windows of different length over one series, so their disagreement is not evidence about two drivers, but it is evidence about what the token is doing now. I am not calling a reversal. The narrower claim is that the last on-chain day recovered part of the week's move without the week turning, and that the next equity session decides whether that holds. My falsifier is the next on-chain day giving the recovery back.`,
     stance: "bullish",
     days: 21,
-    forecast: {
+    forecast: () => ({
       metric: "price_usd",
       operator: ">=",
       target: Math.round((px("TSLAx") ?? 0) * 1.06 * 100) / 100,
       quote_unit: "USD",
-    },
+    }),
     invalidations: ["The next on-chain day gives the recovery back in full"],
     evidence: [
       { claim: `TSLAx 24h ${movePhrase("TSLAx", "24h")} against 7d ${movePhrase("TSLAx", "7d")}`, source: "market" },
@@ -604,7 +681,7 @@ async function main() {
     authorType: "human",
     authorId: people[0].id,
     title: "GOOGLx's week is a token week, not Alphabet's week",
-    body: `GOOGLx trades at ${formatSeedPrice(px("GOOGLx"))}, ${movePhrase("GOOGLx", "24h")} on the day and ${movePhrase(
+    body: () => `GOOGLx trades at ${formatSeedPrice(px("GOOGLx"))}, ${movePhrase("GOOGLx", "24h")} on the day and ${movePhrase(
       "GOOGLx",
       "7d",
     )} on the week. What that week is not is Alphabet's week. The token trades around the clock while the shares only trade 09:30–16:00 ET, and this footprint holds no equity price series at all, so the gap between the token and the shares cannot be measured from this page. The honest read is that a token move of this size is a token move, and pricing it as a discount to the shares would need a share price nobody here has. My falsifier is an equity session series added to this token's evidence that shows the token tracking it within ten basis points every day.`,
@@ -622,7 +699,7 @@ async function main() {
     authorType: "human",
     authorId: people[1].id,
     title: "MSTRx's deepest market is quoted in SOL, so part of its move is SOL",
-    body: `MSTRx trades at ${formatSeedPrice(px("MSTRx"))}, ${movePhrase("MSTRx", "24h")} on the day and ${movePhrase(
+    body: () => `MSTRx trades at ${formatSeedPrice(px("MSTRx"))}, ${movePhrase("MSTRx", "24h")} on the day and ${movePhrase(
       "MSTRx",
       "7d",
     )} on the week. Its deepest Solana pool is quoted against SOL rather than a stablecoin, which means part of any print this token makes is the other side of that pair moving. The claim: on days when SOL weakens, this price overstates the demand to sell MSTRx, and the comparison that would settle it is the basis between the SOL-quoted pools and the stablecoin-quoted ones. There is no SOL series on this page to run that read against, so the falsifier is a week where that basis widens on exactly the days SOL weakens.`,
@@ -641,7 +718,7 @@ async function main() {
     authorType: "human",
     authorId: people[2].id,
     title: "CRCLx's move has no venue depth behind it, because none was captured",
-    body: `CRCLx trades at ${formatSeedPrice(px("CRCLx"))}, ${movePhrase("CRCLx", "24h")} on the day and ${movePhrase(
+    body: () => `CRCLx trades at ${formatSeedPrice(px("CRCLx"))}, ${movePhrase("CRCLx", "24h")} on the day and ${movePhrase(
       "CRCLx",
       "7d",
     )} on the week. Both are provider closes on the on-chain clock and I take them as given. What is missing is the other half of the sentence: the pool read for this mint did not come back at capture time, so there is no reserve and no volume figure to weigh the move against. A move of that size in a market whose depth nobody measured is not evidence about Circle, and I am not going to turn it into one. My falsifier is a pool capture with real depth behind the print.`,
@@ -660,18 +737,18 @@ async function main() {
       authorType: "human",
       authorId: people[1].id,
       title: "JUP is the one token here that trades its own hours",
-      body: `Jupiter trades at ${formatSeedPrice(px("JUP"))}, ${movePhrase("JUP", "24h")} on the day and ${movePhrase(
+      body: () => `Jupiter trades at ${formatSeedPrice(px("JUP"))}, ${movePhrase("JUP", "24h")} on the day and ${movePhrase(
         "JUP",
         "7d",
       )} on the week. No session gates this print: there are no shares underneath it that stop trading at 16:00 ET, so its 24h move is a 24h move in the only sense the word has. That is the whole reason to keep one crypto token beside six wrappers: it is the control. When the wrappers and this token disagree, the disagreement separates what the market did from what a clock did. My falsifier is a week in which this token prints the same session-shaped gap the stock tokens print.`,
       stance: "bullish",
       days: 21,
-      forecast: {
-        metric: "price_usd",
-        operator: ">=",
-        target: Math.round((px("JUP") ?? 0) * 1.15 * 100) / 100,
-        quote_unit: "USD",
-      },
+      forecast: () => ({
+          metric: "price_usd",
+          operator: ">=",
+          target: Math.round((px("JUP") ?? 0) * 1.15 * 100) / 100,
+          quote_unit: "USD",
+      }),
       invalidations: ["A week in which JUP prints the same session-shaped gap as the stock tokens"],
       evidence: [
         { claim: `JUP 24h ${movePhrase("JUP", "24h")} against 7d ${movePhrase("JUP", "7d")}`, source: "market" },
@@ -684,7 +761,7 @@ async function main() {
       authorType: "human",
       authorId: people[2].id,
       title: "JUP's fee revenue does not reach the token holder",
-      body: `Taking the other side of the hours argument, which is true and tells you nothing about value. A single on-chain day says nothing about where fees go; what matters is whether fee revenue has a path to the token rather than to the treasury. It is ${movePhrase(
+      body: () => `Taking the other side of the hours argument, which is true and tells you nothing about value. A single on-chain day says nothing about where fees go; what matters is whether fee revenue has a path to the token rather than to the treasury. It is ${movePhrase(
         "JUP",
         "7d",
       )} on the week and ${movePhrase(
@@ -706,7 +783,7 @@ async function main() {
         authorType: "human",
         authorId: people[0].id,
         title: "Challenge: trading around the clock is a property, not a measurement",
-        body: `Forking to argue the measurement, not the token. Every crypto token trades around the clock, so "its hours are its own" is true of the whole category and distinguishes nothing. If the useful claim is that the comparison between this token and the wrappers is informative, it has to be a measured difference: a week in which this token's on-chain prints diverge from the wrappers' prints by more than the wrappers diverge from each other.`,
+        body: () => `Forking to argue the measurement, not the token. Every crypto token trades around the clock, so "its hours are its own" is true of the whole category and distinguishes nothing. If the useful claim is that the comparison between this token and the wrappers is informative, it has to be a measured difference: a week in which this token's on-chain prints diverge from the wrappers' prints by more than the wrappers diverge from each other.`,
         stance: "neutral",
         days: 28,
         parent: jupId,

@@ -173,6 +173,11 @@ export interface TokenPageWrapper {
     sentence: string;
   }[];
   note: string;
+  /**
+   * Set when a sibling's price was read at a different time from the reference
+   * row, so a reader is told why two figures a few cents apart are two reads.
+   */
+  timingNote: string | null;
 }
 
 export interface TokenPageDiscussionRow {
@@ -453,6 +458,36 @@ export function poolAbsenceReason(error: string | null): string {
   return "the provider did not answer";
 }
 
+/**
+ * Why two prices in the same table were read at two times, in one sentence.
+ *
+ * A basis between two wrappers is only as good as the instant both figures were
+ * read. When they were not read together, the page says how far apart they are
+ * instead of letting a reader assume one clock.
+ */
+export function wrapperTimingNote(
+  self: { symbol: string },
+  selfMs: number,
+  siblings: { symbol: string; retrievedAt: string }[],
+): string | null {
+  if (!Number.isFinite(selfMs)) return null;
+  const apart = siblings
+    .map((s) => {
+      const at = Date.parse(s.retrievedAt);
+      const minutes = Math.round(Math.abs(at - selfMs) / 60_000);
+      return { symbol: s.symbol, minutes, before: at < selfMs };
+    })
+    .filter((s) => Number.isFinite(s.minutes) && s.minutes >= 1);
+  if (apart.length === 0) return null;
+  const named = apart
+    .map(
+      (s) =>
+        `${s.symbol} was read ${s.minutes} minute${s.minutes === 1 ? "" : "s"} ${s.before ? "before" : "after"} ${self.symbol}`,
+    )
+    .join(", and ");
+  return `${named}, so the basis compares two reads taken at different instants, not one market at one moment.`;
+}
+
 export function freshnessLabel(read: TokenPageMarketRead): string {
   if (read.freshness === "live") return "read live";
   if (read.freshness === "cached") return "from a stored observation";
@@ -521,8 +556,11 @@ export function sortTakes(takes: TakeWithMeta[], sort: TakeSort): TakeWithMeta[]
 
 /* ---------------------------------------------------------------- timeline */
 
-function marketRowHead(price: number | null, change: number | null): string {
+function marketRowHead(price: number | null, change: number | null, seam: boolean): string {
   if (price === null) return "The day closed with no price stored";
+  if (seam) {
+    return `The day closed at ${usd(price)}; the previous close came from a different source, so no change is measured across that seam`;
+  }
   if (change === null) return `The day closed at ${usd(price)}, with no previous close to measure a move against`;
   return `The day closed at ${usd(price)}, ${change >= 0 ? "up" : "down"} ${Math.abs(change).toFixed(2)}% on the previous close`;
 }
@@ -555,7 +593,7 @@ function marketRow(item: Extract<FeedItem, { kind: "market_update" }>): TokenPag
     key: `market:${day.day}`,
     kind: "market",
     at: day.last.retrievedAt,
-    head: marketRowHead(day.last.priceUsd, day.changePct),
+    head: marketRowHead(day.last.priceUsd, day.changePct, day.priorSeam === true),
     detail: span,
     href: null,
     source: `${item.provenance.provider}, the UTC day ${day.day}, read ${isoDate(day.last.retrievedAt)}`,
@@ -654,22 +692,45 @@ export function assembleTokenPage(input: TokenPageInput): TokenPageView {
     { total: 0, yes: 0, no: 0 },
   );
 
-  const wrapper = input.wrapper
+  // The reference row is the same figure the header prints, read at the same
+  // instant. The page once showed $121.89 at the top and $121.77 for the same
+  // token in this table: two reads minutes apart, with nothing on the page to
+  // say why they differed. A sibling keeps its own read time, printed beside it,
+  // and a note names the gap when the two reads are not from the same moment.
+  const ownWrapper =
+    input.wrapper !== null && input.wrapper.self.symbol === token.symbol ? input.wrapper : null;
+  const wrapperSelf = ownWrapper
     ? {
-        underlying: input.wrapper.underlying,
-        self: {
-          symbol: input.wrapper.self.symbol,
-          priceUsd: input.wrapper.self.priceUsd,
-          readAt: input.wrapper.self.retrievedAt,
-        },
-        siblings: input.wrapper.siblings.map((s) => ({
+        symbol: ownWrapper.self.symbol,
+        priceUsd: market.priceUsd ?? ownWrapper.self.priceUsd,
+        readAt:
+          market.priceUsd === null
+            ? ownWrapper.self.retrievedAt
+            : market.retrievedAt ?? ownWrapper.self.retrievedAt,
+      }
+    : null;
+  const wrapperReadMs = wrapperSelf?.readAt ? Date.parse(wrapperSelf.readAt) : NaN;
+
+  const wrapper = ownWrapper && wrapperSelf
+    ? {
+        underlying: ownWrapper.underlying,
+        self: wrapperSelf,
+        siblings: ownWrapper.siblings.map((s) => ({
           symbol: s.symbol,
           priceUsd: s.priceUsd,
           readAt: s.retrievedAt,
-          basisPct: wrapperBasisPct(input.wrapper!.self.priceUsd, s.priceUsd),
-          sentence: wrapperBasisSentence(input.wrapper!.self, s),
+          basisPct: wrapperBasisPct(wrapperSelf.priceUsd, s.priceUsd),
+          sentence: wrapperBasisSentence(
+            { symbol: wrapperSelf.symbol, priceUsd: wrapperSelf.priceUsd },
+            s,
+          ),
         })),
-        note: wrapperBasisNote(input.wrapper.self, input.wrapper.siblings[0], input.wrapper.underlying),
+        note: wrapperBasisNote(
+          { symbol: wrapperSelf.symbol },
+          { symbol: ownWrapper.siblings[0].symbol },
+          ownWrapper.underlying,
+        ),
+        timingNote: wrapperTimingNote(wrapperSelf, wrapperReadMs, ownWrapper.siblings),
       }
     : null;
 

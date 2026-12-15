@@ -97,7 +97,13 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
     forks,
     evaluation,
     baseline: baseline
-      ? { priceUsd: baselineParsed?.current_price ?? null, retrievedAt: baseline.retrieved_at }
+      ? {
+          priceUsd: baselineParsed?.current_price ?? null,
+          retrievedAt: baseline.retrieved_at,
+          observedAt: baseline.observed_at,
+          provider: baseline.provider,
+          endpoint: baseline.source_endpoint,
+        }
       : null,
     parent: accountParent,
     priorVersion,
@@ -109,7 +115,8 @@ export default async function TakePage({ params }: { params: Promise<{ takeId: s
       priceUsd: market.payload?.current_price ?? null,
       retrievedAt: market.retrievedAt,
       freshness: market.freshness,
-      provider: "CoinGecko",
+      provider: market.provider ?? "CoinGecko",
+      endpoint: market.endpoint,
     },
     nowMs: Date.now(),
   });

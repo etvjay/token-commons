@@ -130,6 +130,40 @@ test("parseOnchainPoolsResponse sorts deepest-first and preserves null reserves 
   assert.equal(parsed[2].volume24hUsd, 454056.74);
 });
 
+test("a pool's creation date is not its observation time", () => {
+  const parsed = parseOnchainPoolsResponse({ data: SAMPLE_RAW_POOLS });
+  // The provider states when each pool was created. Reading that into
+  // `observedAt` once dated a GeckoTerminal evidence row months before the Take
+  // it appeared on, so the two times are kept apart.
+  assert.equal(parsed[0].poolCreatedAt, "2024-01-31T00:00:00Z");
+  assert.equal(parsed[0].observedAt, null, "a pool row carries no observation time of its own");
+  assert.equal(parsed[2].poolCreatedAt, null);
+});
+
+test("a stored pool is observed when this app read it, even if the row says otherwise", async () => {
+  const { db, close } = await createPoolDb();
+  const readAt = "2026-12-14T12:00:00.000Z";
+  // A row written before the fix holds the pool's creation date in observed_at.
+  // The read time is the one value that is true for every batch.
+  await db.execute(
+    `INSERT INTO pool_snapshots
+       (id, token_id, provider, source_endpoint, pool_address, pool_name, dex,
+        reserve_in_usd, volume_24h_usd, payload_json, observed_at, retrieved_at)
+     VALUES ($1,$2,'GeckoTerminal','/onchain/x','Pool1111111111111111111111111111111111111111','JUP / SOL','orca',
+        1234.5, 678.9, '{}'::jsonb, $3, $4)`,
+    ["pool_legacy", JUP_TOKEN.id, "2026-05-01T00:00:00.000Z", readAt],
+  );
+
+  const view = await poolsForToken(JUP_TOKEN.id, {
+    db,
+    getTokenById: async (id: string) => (id === JUP_TOKEN.id ? JUP_TOKEN : undefined),
+    now: () => Date.parse(readAt) + 1000,
+  });
+  assert.equal(view.freshness, "cached");
+  assert.equal(view.deepestPool?.observedAt, readAt, "the observation is the read, not the pool's birthday");
+  await close();
+});
+
 test("supported token caches pools in pool_snapshots (separate from market_snapshots) and makes 0 outbound calls on warm cache", async () => {
   const { db, close } = await createPoolDb();
   let fetchCalls = 0;

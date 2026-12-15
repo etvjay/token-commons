@@ -153,7 +153,12 @@ const POOLS: PoolContextView = {
   error: null,
 };
 
-function marketDay(day: string, changePct: number | null): FeedItem {
+function marketDay(
+  day: string,
+  changePct: number | null,
+  prior: { priceUsd: number; provider: string; sourceEndpoint: string; at: string } | null = null,
+  priorSeam = false,
+): FeedItem {
   const at = `${day}T23:59:00Z`;
   const update = {
     snapshotId: `snap_${day}`,
@@ -189,9 +194,24 @@ function marketDay(day: string, changePct: number | null): FeedItem {
       observations: 14,
       first: update,
       last: update,
-      prior: null,
-      intervalSeconds: null,
+      prior: prior
+        ? {
+            snapshotId: `snap_prior_${day}`,
+            provider: prior.provider,
+            sourceEndpoint: prior.sourceEndpoint,
+            retrievedAt: prior.at,
+            observedAt: prior.at,
+            ageSeconds: 60,
+            stale: false,
+            priceUsd: prior.priceUsd,
+            change24hPct: null,
+            volume24hUsd: null,
+            marketCapUsd: null,
+          }
+        : null,
+      intervalSeconds: prior ? 86_400 : null,
       changePct,
+      priorSeam,
     },
     update,
   };
@@ -519,10 +539,24 @@ test("two wrappers print both prices, the signed basis, and that a basis is not 
       { symbol: "NVDAon", name: "NVIDIA (Ondo Tokenized)", priceUsd: 124.59, observedAt: "2026-12-15T04:55:00Z", retrievedAt: "2026-12-15T04:59:00Z" },
     ],
   };
-  const view = assembleTokenPage(baseInput({ token: nvdax, wrapper }));
+  // The reference row is the page's own read of NVDAx, the same figure the
+  // header prints, so the table cannot disagree with the price above it.
+  const read = {
+    provider: "CoinGecko",
+    freshness: "live" as const,
+    retrievedAt: "2026-12-15T04:59:00Z",
+    observedAt: "2026-12-15T04:55:00Z",
+    error: null,
+    priceUsd: 124.2,
+    change24hPct: 0.4,
+    change7dPct: -1.2,
+    marketCapUsd: 3_000_000_000,
+    volume24hUsd: 40_000_000,
+  };
+  const view = assembleTokenPage(baseInput({ token: nvdax, wrapper, market: read }));
   assert.equal(view.wrapper!.siblings.length, 1);
   assert.ok(Math.abs(view.wrapper!.siblings[0].basisPct! - -0.313) < 0.01);
-  const html = render(baseInput({ token: nvdax, wrapper }));
+  const html = render(baseInput({ token: nvdax, wrapper, market: read }));
   assert.match(html, /\$124\.20/);
   assert.match(html, /\$124\.59/);
   assert.match(html, /-0\.31%/);
@@ -652,6 +686,51 @@ test("a Take's notional chip and the pool total agree on what they count", () =>
   assert.equal(view.takes.rows[0].notional, "500.00");
   assert.equal(view.notional.total, "500.00");
   assert.equal(toTokenPageTake(take("t1"), pots, undefined, NOW).notional, "500.00");
+});
+
+test("a market day measured across two records states the seam instead of a crash", () => {
+  const seam = marketDay("2026-12-14", null, {
+    priceUsd: 0.83,
+    provider: "demo-fixture",
+    sourceEndpoint: "/coins/markets?ids=jupiter-exchange-solana#demo-backfill",
+    at: "2026-12-13T12:00:00Z",
+  }, true);
+  const view = assembleTokenPage(baseInput({ timeline: [seam] }));
+  const row = view.timeline.rows[0];
+  assert.equal(row.head.includes("%"), false, "no percentage is printed across the seam");
+  assert.match(row.head, /previous close came from a different source/);
+  assert.match(row.head, /no change is measured across that seam/);
+});
+
+test("a wrapper read at a different time from the page's own read says so", () => {
+  const nvdax = token({ symbol: "NVDAx", name: "NVIDIA xStock", asset_class: "tokenized_equity", underlying_symbol: "NVDA" });
+  const read = {
+    provider: "CoinGecko",
+    freshness: "live" as const,
+    retrievedAt: "2026-12-15T16:26:00Z",
+    observedAt: "2026-12-15T16:25:00Z",
+    error: null,
+    priceUsd: 121.89,
+    change24hPct: 0.4,
+    change7dPct: -1.2,
+    marketCapUsd: 3_000_000_000,
+    volume24hUsd: 40_000_000,
+  };
+  const wrapper = {
+    underlying: "NVDA",
+    self: { symbol: "NVDAx", name: "NVIDIA xStock", priceUsd: 121.77, observedAt: "2026-12-15T16:19:00Z", retrievedAt: "2026-12-15T16:19:00Z" },
+    siblings: [
+      { symbol: "NVDAon", name: "NVIDIA (Ondo Tokenized)", priceUsd: 121.77, observedAt: "2026-12-15T16:19:00Z", retrievedAt: "2026-12-15T16:19:00Z" },
+    ],
+  };
+  const view = assembleTokenPage(baseInput({ token: nvdax, wrapper, market: read }));
+  // The reference row is the header's own figure, read at the header's own time.
+  assert.equal(view.wrapper!.self.priceUsd, 121.89);
+  assert.equal(view.wrapper!.self.readAt, "2026-12-15T16:26:00Z");
+  assert.match(view.wrapper!.timingNote ?? "", /NVDAon was read 7 minutes before NVDAx/);
+  const html = render(baseInput({ token: nvdax, wrapper, market: read }));
+  assert.match(html, /\$121\.89/);
+  assert.match(html, /NVDAon was read 7 minutes before NVDAx/);
 });
 
 /* ------------------------------------------------------- the conviction chart */

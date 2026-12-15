@@ -378,7 +378,17 @@ export interface CoinGeckoOnchainPool {
   dex: string;
   reserveInUsd: number | null;
   volume24hUsd: number | null;
+  /**
+   * When this app read the reserve and volume. A pool row carries no
+   * observation time of its own, so the read is the observation.
+   */
   observedAt: string | null;
+  /**
+   * When the pool itself was created, as the provider states it. A fact about
+   * the venue, not when anything was observed, so it is kept apart and never
+   * rendered as an evidence timestamp.
+   */
+  poolCreatedAt: string | null;
   raw: CoinGeckoOnchainPoolRaw;
 }
 
@@ -412,7 +422,12 @@ export function parseOnchainPoolsResponse(
       typeof row?.relationships?.dex?.data?.id === "string"
         ? row.relationships.dex.data.id.trim()
         : "";
-    const observedAt =
+    // `pool_created_at` is when the pool was made, which for a long-lived pool
+    // is months before the Take that cites it. Reading it into `observedAt`
+    // once dated a GeckoTerminal evidence row seven months before the Take it
+    // appeared on. The read time is the observation; the creation date is a
+    // separate fact.
+    const poolCreatedAt =
       typeof attrs?.pool_created_at === "string" && attrs.pool_created_at.trim()
         ? attrs.pool_created_at.trim()
         : null;
@@ -423,7 +438,8 @@ export function parseOnchainPoolsResponse(
       dex: rawDex || "unknown",
       reserveInUsd: parseOptionalUsd(attrs?.reserve_in_usd),
       volume24hUsd: parseOptionalUsd(attrs?.volume_usd?.h24),
-      observedAt,
+      observedAt: null,
+      poolCreatedAt,
       raw: row,
     });
   }

@@ -521,6 +521,8 @@ function LegendLine({
 }
 
 function Caption({ model, summary }: { model: ConvictionChartModel; summary: string }) {
+  const seams = model.price?.provenanceBreaks ?? 0;
+  const gaps = Math.max(0, (model.price?.breaks ?? 0) - seams);
   return (
     <div className="cjt-conv-foot">
       <p className="cjt-src">
@@ -531,8 +533,12 @@ function Caption({ model, summary }: { model: ConvictionChartModel; summary: str
       </p>
       {model.price && model.price.breaks > 0 ? (
         <p className="cjt-src">
-          The price line breaks at {model.price.breaks} gap{model.price.breaks === 1 ? "" : "s"} where
-          no snapshot was recorded. A straight segment across a hole would be an invented price.
+          {gaps > 0
+            ? `The price line breaks at ${gaps} gap${gaps === 1 ? "" : "s"} where no snapshot was recorded. A straight segment across a hole would be an invented price. `
+            : ""}
+          {seams > 0
+            ? `It also breaks at ${seams} point${seams === 1 ? "" : "s"} where the stored observations change source, between a demo fixture and a provider read. Joining those would show a move that neither record contains.`
+            : ""}
         </p>
       ) : null}
       {model.engagement ? (
