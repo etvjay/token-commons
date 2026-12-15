@@ -76,7 +76,6 @@ export function TokenIndexBody({
   return (
     <div className="cja-index">
       <header className="cja-title">
-        <p className="cj-eyebrow">The feed</p>
         <h1>Every token we track, and the arguments about it.</h1>
         <p className="cj-lede">
           One row per token: the market read stored for it, the depth of the pool that carries it, and how
@@ -197,21 +196,11 @@ export function IndexProvenance({
   return (
     <div className="cja-prov">
       <p className="cja-prov-facts cja-mono">
-        {facts.tokens} {facts.tokens === 1 ? "token" : "tokens"} stored
-        <span className="cja-dot">·</span>
-        {facts.withRead} with a readable market read
-        {facts.withoutRead > 0 ? (
-          <>
-            <span className="cja-dot">·</span>
-            {facts.withoutRead} without one
-          </>
-        ) : null}
-        <span className="cja-dot">·</span>
-        {facts.withDepth} with a stored pool read
-        <span className="cja-dot">·</span>
-        {facts.openTakes} open {facts.openTakes === 1 ? "Take" : "Takes"}
-        <span className="cja-dot">·</span>
-        newest market read {stampLabel(capturedAt)}
+        {facts.tokens} {facts.tokens === 1 ? "token" : "tokens"} stored, {facts.withRead} with a
+        readable market read
+        {facts.withoutRead > 0 ? `, ${facts.withoutRead} without one` : ""}, {facts.withDepth} with a
+        stored pool read and {facts.openTakes} open {facts.openTakes === 1 ? "Take" : "Takes"}. The
+        newest market read is {stampLabel(capturedAt)}.
       </p>
       {children ? <div className="cja-prov-attr">{children}</div> : null}
     </div>
@@ -242,12 +231,12 @@ function DeepestPool({ row, facts }: { row: TokenIndexRow | null; facts: TokenIn
       <p className="cja-record-k">Deepest stored pool</p>
       <p className="cja-record-v cja-tnum">{depthUsd(depth.reserveUsd)}</p>
       <p className="cja-record-sub">
-        <Link href={`/token/${row.network}/${row.address}`}>{row.symbol}</Link> · {depth.poolName}
-        {row.underlying ? ` · wraps ${row.underlying}` : ""}
+        <Link href={`/token/${row.network}/${row.address}`}>{row.symbol}</Link>, {depth.poolName}
+        {row.underlying ? `, wrapping ${row.underlying}` : ""}
       </p>
       <p className="cja-record-foot">
-        On-chain data provided by <Provider source="onchain" /> · read {stampLabel(depth.retrievedAt)}
-        {depth.volume24hUsd === null ? " · no 24 h volume stored" : ` · 24 h volume ${usd(depth.volume24hUsd)}`}
+        On-chain data provided by <Provider source="onchain" />, read {stampLabel(depth.retrievedAt)}
+        {depth.volume24hUsd === null ? ", no 24 h volume stored" : `, 24 h volume ${usd(depth.volume24hUsd)}`}
       </p>
     </div>
   );
@@ -265,7 +254,6 @@ function EntryPoint({
   if (row) {
     return (
       <div className="cj-card cja-entry">
-        <p className="cj-eyebrow">Where to start</p>
         <h2 className="cja-entry-h">
           <Link href={`/token/${row.network}/${row.address}`}>{row.symbol}</Link> carries the most open
           arguments.
@@ -291,7 +279,6 @@ function EntryPoint({
 
   return (
     <div className="cj-card cja-entry">
-      <p className="cj-eyebrow">Where to start</p>
       <h2 className="cja-entry-h">No Take is on record yet.</h2>
       <p className="cja-entry-copy">
         {total} {total === 1 ? "token is" : "tokens are"} stored with market context, and none has an
@@ -328,7 +315,7 @@ function IndexRow({ row, nowMs }: { row: TokenIndexRow; nowMs: number }) {
           </span>
           <span className="cja-kind">
             {row.assetClass === "tokenized_equity" ? "tokenized equity" : "crypto"}
-            {row.underlying ? ` · wraps ${row.underlying}` : ""}
+            {row.underlying ? ` wrapping ${row.underlying}` : ""}
           </span>
         </div>
 
@@ -348,12 +335,10 @@ function IndexRow({ row, nowMs }: { row: TokenIndexRow; nowMs: number }) {
               </span>
               <span className="cja-clock">
                 {row.read.fixture ? (
-                  <>
-                    embedded app fixture · observed {shortStamp(row.read.observedAt)}
-                  </>
+                  <>app fixture, observed {shortStamp(row.read.observedAt)}</>
                 ) : (
                   <>
-                    via <Provider source="market" /> · read {shortStamp(row.read.retrievedAt)}
+                    via <Provider source="market" />, read {shortStamp(row.read.retrievedAt)}
                   </>
                 )}
               </span>
@@ -369,7 +354,7 @@ function IndexRow({ row, nowMs }: { row: TokenIndexRow; nowMs: number }) {
               <span className="cja-depth cja-tnum">{depthUsd(row.depth.reserveUsd)}</span>
               <span className="cja-depth-lbl">{row.depth.poolName}</span>
               <span className="cja-clock">
-                via <Provider source="onchain" /> · read {shortStamp(row.depth.retrievedAt)}
+                via <Provider source="onchain" />, read {shortStamp(row.depth.retrievedAt)}
               </span>
             </>
           ) : (
@@ -417,7 +402,6 @@ function IndexVoid({ error }: { error: string | null }) {
   if (error) {
     return (
       <div className="cj-card cja-void">
-        <p className="cj-eyebrow">No read</p>
         <h2>The token read did not complete.</h2>
         <p>
           The database did not answer, so no row on this page carries a figure. This is a failed read and
@@ -428,7 +412,6 @@ function IndexVoid({ error }: { error: string | null }) {
   }
   return (
     <div className="cj-card cja-void">
-      <p className="cj-eyebrow">Nothing stored</p>
       <h2>No token is stored.</h2>
       <p>
         The database answered and returned no token rows, so there is no market read, no pool depth and no
@@ -454,7 +437,6 @@ function NoMatch({
   const cleared = indexHref(query, { q: "", klass: "all" });
   return (
     <div className="cj-card cja-void">
-      <p className="cj-eyebrow">No match</p>
       <h2>
         {query.q ? <>No token matches “{query.q}”.</> : <>No token is in this class.</>}
       </h2>

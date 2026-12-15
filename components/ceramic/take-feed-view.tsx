@@ -40,15 +40,11 @@ export function TakeFeedBody({
   return (
     <div className="cjf-page">
       <header className="cja-title">
-        <p className="cj-eyebrow">The record</p>
         <h1>What people are claiming, and what came of it.</h1>
         <p className="cj-lede">
           Every claim here names a level and a date, so it can be scored against the market instead of
-          argued about forever. Newest first. Open one to read the argument behind it.
-        </p>
-        <p className="cjf-note">
-          Every price is the market read stored when that claim was published, so the age on the row is the
-          age of the figure as well as of the claim.
+          argued about forever. Newest first, and every price is the read stored when that claim was
+          published, so the age on a row is the age of its figure too.
         </p>
       </header>
 
@@ -70,7 +66,6 @@ export function TakeFeedBody({
 
       {error ? (
         <div className="cj-card cja-void">
-          <p className="cj-eyebrow">Nothing was read</p>
           <h2>The record could not be read just now.</h2>
           <p>
             This is a failed read, not an empty one: the database did not answer, so this page cannot say
@@ -79,7 +74,6 @@ export function TakeFeedBody({
         </div>
       ) : facts.onRecord === 0 ? (
         <div className="cj-card cja-void cjf-empty">
-          <p className="cj-eyebrow">Nothing on the record yet</p>
           <h2>No claim has been published on this deployment.</h2>
           <p>
             The feed fills as people and agents state a level, a date and a falsifier against a tracked
@@ -94,7 +88,6 @@ export function TakeFeedBody({
         </div>
       ) : rows.length === 0 ? (
         <div className="cj-card cja-void cjf-empty">
-          <p className="cj-eyebrow">Nothing here yet</p>
           <h2>No claim matches this filter.</h2>
           <p>
             The record holds {facts.onRecord} {facts.onRecord === 1 ? "claim" : "claims"}, and none of them

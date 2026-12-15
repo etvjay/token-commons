@@ -73,19 +73,15 @@ export default async function NewTakePage({
   // with "stance" or "horizon" would be asking the reader to learn our words
   // before they have said anything.
   const intent = revision
-    ? "This restates the version below in your own words and gets its own date and its own verdict. The version you are revising stays exactly as it was published."
+    ? `This restates the version below in your own words${preselectedSymbol ? ` on ${preselectedSymbol}` : ""}, with its own date and verdict. The version you are revising stays exactly as published.`
     : parentTakeId
-      ? "This answers the claim below, and it is a claim of its own: its own date, its own verdict, and its own record."
-      : "Three answers: what happens, by when, and what would prove you wrong. When the date arrives the market settles it and the verdict stays on your record. Nothing here is edited afterwards.";
+      ? `This answers the claim below${preselectedSymbol ? ` on ${preselectedSymbol}` : ""}, and it is a claim of its own: its own date, its own verdict, its own record.`
+      : `Three answers: what happens${preselectedSymbol ? ` to ${preselectedSymbol}` : ""}, by when, and what would prove you wrong. When the date arrives the market settles it and the verdict stays on your record.`;
 
   return (
     <AppShell current="/new">
       <div className="cjn-page">
         <header className="cja-title">
-          <p className="cj-eyebrow">
-            {revision ? "A revision" : parentTakeId ? "A fork" : "A new argument"}
-            {preselectedSymbol ? ` · ${preselectedSymbol}` : ""}
-          </p>
           <h1>{heading}</h1>
           <p className="cj-lede">{intent}</p>
           {revision ? (
@@ -97,7 +93,6 @@ export default async function NewTakePage({
 
         {tokens.length === 0 ? (
           <div className="cj-card cja-void">
-            <p className="cj-eyebrow">Nothing stored</p>
             <h2>No token is registered, so there is nothing to write about yet.</h2>
             <p>
               A Take is attached to a token by network and mint. The token read returned no rows, so this

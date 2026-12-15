@@ -38,7 +38,6 @@ export function NewTakeGate({
 
       {parentTitle || revisingTitle ? (
         <div className="cj-card cjn-intent">
-          <p className="cj-eyebrow">Kept for you</p>
           <p className="cjw-note">
             {revisingTitle
               ? `The revision of "${revisingTitle}" stays attached to this page through the sign-in. The composer opens with that version's words.`
@@ -49,7 +48,6 @@ export function NewTakeGate({
 
       <section className="cjn-gate-grid">
         <div className="cj-card cjn-gate">
-          <p className="cj-eyebrow">What you are about to write</p>
           <h2 className="cjw-h2">A Take is a claim, not a post</h2>
           <ul className="cjc-list">
             <li>One token, named by network and mint rather than by ticker.</li>
@@ -66,7 +64,6 @@ export function NewTakeGate({
         </div>
 
         <div className="cj-card cjn-gate">
-          <p className="cj-eyebrow">Before you start</p>
           <h2 className="cjw-h2">Read what publishing discloses</h2>
           <p className="cjw-note">
             An author&apos;s address is on every Take, challenge and endorsement they publish, and a Take is

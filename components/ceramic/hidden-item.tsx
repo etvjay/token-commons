@@ -27,7 +27,6 @@ export function HiddenItem({
   return (
     <div className="cjt cjtk">
       <header className="cjtk-head">
-        <p className="cj-eyebrow">Hidden by a moderator</p>
         <h1>This {kind} is not being shown.</h1>
         <p className="cj-lede cjtk-lede">
           A moderator hid this {kind} from the public record {relativeTime(hiddenAt, nowMs)}. The

@@ -84,7 +84,6 @@ export function OnboardingView({
     return (
       <div className="cjo">
         <header className="cja-title">
-          <p className="cj-eyebrow">First run</p>
           <h1>It starts with a signature.</h1>
           <p className="cj-lede">
             Onboarding is three optional steps: a handle, what that signature discloses, and the way to a
@@ -116,7 +115,6 @@ export function OnboardingView({
       </header>
 
       <section className="cj-card cjo-step" aria-labelledby="cjo-step-1">
-        <p className="cj-eyebrow">Step one</p>
         <h2 id="cjo-step-1" className="cjw-h2">
           Choose a display handle
         </h2>
@@ -181,7 +179,6 @@ export function OnboardingView({
       </section>
 
       <section className="cj-card cjo-step" aria-labelledby="cjo-step-2">
-        <p className="cj-eyebrow">Step two</p>
         <h2 id="cjo-step-2" className="cjw-h2" ref={disclosureHeading} tabIndex={-1}>
           What this address has already put on the record
         </h2>
@@ -222,7 +219,6 @@ export function OnboardingView({
       </section>
 
       <section className="cj-card cjo-step cjo-next" aria-labelledby="cjo-step-3">
-        <p className="cj-eyebrow">Step three</p>
         <h2 id="cjo-step-3" className="cjw-h2">
           Write something, or read first
         </h2>

@@ -17,7 +17,6 @@ export function NewsBriefFeed({ briefs }: { briefs: FeedBrief[] }) {
       <section className="cjbr-feed" aria-labelledby="cjbr-feed-h">
         <div className="cj-sechead">
           <div className="cj-l">
-            <p className="cj-eyebrow">News briefs</p>
             <h2 id="cjbr-feed-h">No brief has been written yet</h2>
             <p className="cj-lede">
               A brief appears here only after a news item is ingested, attached to a token by a
@@ -33,7 +32,6 @@ export function NewsBriefFeed({ briefs }: { briefs: FeedBrief[] }) {
     <section className="cjbr-feed" aria-labelledby="cjbr-feed-h">
       <div className="cj-sechead">
         <div className="cj-l">
-          <p className="cj-eyebrow">News briefs</p>
           <h2 id="cjbr-feed-h">The newest briefs, and the sources behind them</h2>
           <p className="cj-lede">
             One brief per token per window. Each is written by a model from the items listed beneath

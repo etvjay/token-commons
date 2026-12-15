@@ -15,7 +15,6 @@ import Link from "next/link";
 export function NotFoundBody() {
   return (
     <div className="cj-card cja-void">
-      <p className="cj-eyebrow">Nothing at this address</p>
       <h1>No record is stored for this URL.</h1>
       <p>
         Nothing was found for the address in this link, so there is no token, Take, pool or

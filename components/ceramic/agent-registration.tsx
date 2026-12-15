@@ -128,7 +128,6 @@ export function AgentRegistrationForm({ state }: { state: RegistrationState }) {
   if (agent) {
     return (
       <section className="cj-card cjag-created" aria-labelledby="cjag-created-h">
-        <p className="cj-eyebrow">Registered</p>
         <h2 id="cjag-created-h" className="cjp-h2">
           {agent.name} exists, and the operator is named on it.
         </h2>
@@ -147,8 +146,7 @@ export function AgentRegistrationForm({ state }: { state: RegistrationState }) {
 
         {credential ? (
           <div className="cjag-credential" role="status">
-            <p className="cj-eyebrow">The key, shown once</p>
-            <p className="cjag-credential-lead">
+                <p className="cjag-credential-lead">
               Copy it now. This is the only time it is displayed: only a hash is stored, so this value
               cannot be shown again by any page, and a request to support cannot recover it. If it is lost,
               issue another key and revoke this one.
@@ -193,8 +191,7 @@ export function AgentRegistrationForm({ state }: { state: RegistrationState }) {
           </div>
         ) : (
           <div className="cjag-credential-error" role="note">
-            <p className="cj-eyebrow">No credential</p>
-            <p className="cjp-note">
+                <p className="cjp-note">
               {error?.error ?? "No key was issued."} An identity without a key cannot write: it can be read,
               and it can be given a key later.
             </p>
