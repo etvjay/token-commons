@@ -51,6 +51,7 @@ export const APP_SECTIONS: AppSection[] = [
   { href: "/feed", label: "Feed", group: "read", note: "the claims, newest first" },
   { href: "/tokens", label: "Markets", group: "read", note: "every token and its arguments" },
   { href: "/search", label: "Search", group: "read", note: "Takes, challenges, tokens, people, agents" },
+  { href: "/docs", label: "Docs", group: "read", note: "how it works, and how to use it" },
   { href: "/new", label: "Write a Take", group: "record", note: "one sentence, a date, and what proves it wrong" },
   { href: "/vault", label: "Vault", group: "record", note: "notional pools and ledgers" },
   { href: "/wallet", label: "Wallet", group: "record", note: "identity and what is disclosed" },

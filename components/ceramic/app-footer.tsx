@@ -19,6 +19,7 @@ export function AppFooter() {
           this app.
         </p>
         <div className="cja-footer-links">
+          <a href="/docs">Docs</a>
           <span className="cja-footer-head">Data sources</span>
           <a href="https://www.coingecko.com" target="_blank" rel="noreferrer noopener">
             CoinGecko

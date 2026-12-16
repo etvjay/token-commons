@@ -29,7 +29,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { TokenPageBody } from "../components/ceramic/token-page-view";
 import { TokenIndexBody } from "../components/ceramic/token-index-view";
 import { AppHeader } from "../components/ceramic/app-header";
+import { AppFooter } from "../components/ceramic/app-footer";
+import { LandingPageBody } from "../components/ceramic/landing-page";
+import { SectionRail } from "../components/ceramic/section-rail";
 import { DocsHeader } from "../components/docs/docs-header";
+import { assembleLanding, type LandingInput } from "./landing";
 import { APP_SECTIONS, CERAMIC_SHELL_ROUTES, HEADER_SECTIONS, sectionActive } from "./shell-routes";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { EM_DASH, emDashCopyLines, emDashCount, renderedEmDashes, stripProviderQuotes } from "./copy-guard";
@@ -388,4 +392,80 @@ test("the docs header keeps one explicit way back into the app", () => {
       CERAMIC_SHELL_ROUTES.some((route) => href === route || href.startsWith(`${route}/`)),
     );
   assert.ok(intoApp.length >= 1, "no link in the docs header returns to a page in the shell");
+});
+
+/* ---------------------------------------------- a way into the documentation */
+
+/**
+ * The docs were written, published and serving at `/docs` while nothing in the
+ * product linked to them, so the owner concluded they had been lost. Typing the
+ * URL was the only way in. Reading found this class of defect three times and a
+ * test found it never, so the guard renders the surfaces a reader starts from
+ * and reads their anchors rather than asserting that a string exists somewhere.
+ *
+ * The landing page is rendered from the same assembler a request uses, with an
+ * empty record: the link is chrome and must be there whether or not the database
+ * answered.
+ */
+const EMPTY_LANDING: LandingInput = {
+  snapshots: [],
+  takes: [],
+  counts: {
+    instruments: {
+      stored: 0,
+      devnet: 0,
+      market: 0,
+      equities: 0,
+      crypto: 0,
+      unreadable: 0,
+      withRead: 0,
+      withPoolRead: 0,
+    },
+    takes: {
+      roots: 0,
+      forks: 0,
+      revisions: 0,
+      onRecord: 0,
+      open: 0,
+      openRoots: 0,
+      resolved: 0,
+      withdrawn: 0,
+      superseded: 0,
+      challenges: 0,
+      replies: 0,
+    },
+  },
+  pools: [],
+  closes: new Map(),
+  recordedSettlement: null,
+  pots: new Map(),
+  nowMs: NOW,
+};
+
+test("the rail, the app footer and the landing page each carry a link to /docs", () => {
+  const surfaces: [string, string][] = [
+    ["the rail", renderToStaticMarkup(createElement(SectionRail, { current: "/feed" }))],
+    ["the app footer", renderToStaticMarkup(createElement(AppFooter))],
+    [
+      "the landing page",
+      renderToStaticMarkup(createElement(LandingPageBody, { view: assembleLanding(EMPTY_LANDING) })),
+    ],
+  ];
+  for (const [name, markup] of surfaces) {
+    assert.ok(
+      anchors(markup).some((anchor) => anchor.href === "/docs"),
+      `${name} carries no link to /docs, so the documentation is reachable only by typing the URL`,
+    );
+  }
+});
+
+test("docs is one entry in the rail and stays out of the header nav", () => {
+  const docs = APP_SECTIONS.filter((section) => section.href === "/docs");
+  assert.equal(docs.length, 1, "the rail lists Docs once");
+  assert.equal(docs[0].group, "read");
+  assert.ok(docs[0].note.trim().length > 0, "the rail prints a note beside it");
+  assert.ok(
+    !(HEADER_SECTIONS as readonly string[]).includes("/docs"),
+    "the header nav keeps the three sections it shows",
+  );
 });
