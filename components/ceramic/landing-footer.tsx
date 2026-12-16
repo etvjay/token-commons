@@ -89,6 +89,7 @@ export function LandingFooter({
               </a>
               .
             </span>
+            <a href="/docs">Docs</a>
           </div>
         </div>
       </div>

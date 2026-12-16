@@ -38,6 +38,7 @@ export function LandingNav() {
           <a href="#basis">One share, two prices</a>
           <a href="#settlement">Settlement</a>
           <a href="#method">Verdicts</a>
+          <a href="/docs">Docs</a>
         </div>
         <div className="cj-navright">
           {/* Labelled the feed, so it goes to the feed. It pointed at `/tokens`,
